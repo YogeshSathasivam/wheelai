@@ -3,7 +3,7 @@ use crate::ui::*;
 use crate::views::paint;
 use rune::{
     Cx, DoublePress, El, Key, KeyEvent, LoopSpec, ScrollSpec, Shortcut, ShortcutModifier, Tx, col,
-    el, row, text,
+    el, icon, row, text,
 };
 use wheelai_core::{Binding, Check};
 
@@ -150,23 +150,6 @@ impl State {
             self.toggle_pause();
             return;
         }
-        if self.paused || self.job.is_some() {
-            return;
-        }
-        if self.tab == Tab::Start && self.practice.focused && self.practice.selected() == ai::SAMPLE
-        {
-            self.demo = true;
-            if id == "wheel" {
-                self.wheel()
-            } else {
-                self.run(&id, "")
-            }
-            return;
-        }
-        if !self.settings.onboarding_done {
-            self.status = format!("Recognized {}. Select the full practice draft.", show(key));
-            return;
-        }
         self.activate(&id)
     }
     fn begin_record(&mut self, id: String, old: Option<String>) {
@@ -300,16 +283,16 @@ pub fn caps(key: &str) -> Vec<String> {
 /// The centred card shown while recording or testing a shortcut.
 fn capture(s: &State, p: Paint, title: String, detail: &str, keys: El, actions: El) -> El {
     let pulse = el()
-        .size(76., 76.)
+        .size(64., 64.)
         .center()
         .child(
             el().absolute(0., 0.)
-                .size(76., 76.)
-                .radius(38.)
-                .fill(p.soft)
-                .looping(LoopSpec::scale(1.6, 0., 0.86, 1.08)),
+                .size(64., 64.)
+                .radius(32.)
+                .border(1., p.t.control_off)
+                .looping(LoopSpec::scale(1.4, 0., 0.9, 1.06)),
         )
-        .child(logo(p, 48.).radius(24.));
+        .child(icon(&KEYBOARD, 26.).color(p.t.text));
     col()
         .key("capture")
         .w_full()
@@ -323,7 +306,7 @@ fn capture(s: &State, p: Paint, title: String, detail: &str, keys: El, actions: 
             col()
                 .gap(4.)
                 .items_center()
-                .child(text(title).font(HEADING).color(p.t.text))
+                .child(text(title).font(TITLE).color(p.t.text))
                 .child(note(p, detail)),
         )
         .child(
@@ -430,7 +413,7 @@ fn action_row(s: &State, p: Paint, id: String, name: String) -> El {
             })
         }))
     }
-    icon_item(p, action_icon(&id), name, "", controls).key(id.as_str())
+    item(p, name, "", controls).key(id.as_str())
 }
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let p = paint(s, cx);
@@ -441,7 +424,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let heard = if s.status.starts_with("Recognized") {
             text(s.status.clone())
                 .key(s.status.as_str())
-                .font(STRONG)
+                .font(MEDIUM)
                 .color(p.accent)
                 .transition(pop())
         } else {
@@ -474,10 +457,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .zip(["General", "Quick actions", "Saved actions"])
     {
         if !rows.is_empty() {
-            list = list.child(section(p, title, title, rows))
+            list = list.child(group(p, title, title, rows))
         }
     }
-    let footer = section(
+    let footer = group(
         p,
         "timing",
         "",
@@ -517,7 +500,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w(220.)
         .gap(6.)
         .center_y()
-        .child(glyph(p, &SEARCH, 15.))
+        .child(glyph(p, &SEARCH, 14.))
         .child(
             field(
                 p,
@@ -547,7 +530,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .gap(4.)
                         .grow(1.)
                         .shrink()
-                        .child(text("Keyboard Shortcuts").font(HEADING).color(p.t.text))
+                        .child(text("Keyboard Shortcuts").font(TITLE).color(p.t.text))
                         .child(note(p, "Click a shortcut to record a new one.")),
                 )
                 .child(search),

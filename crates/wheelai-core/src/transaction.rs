@@ -8,6 +8,10 @@ pub trait Selection: Sized {
     fn text(&self) -> &str;
     fn current(&self) -> bool;
     fn replace(&self, value: &str) -> Check<Self>;
+    /// Whether the control accepts edits; read-only selections can still be copied.
+    fn writable(&self) -> bool {
+        true
+    }
 }
 
 pub struct Transaction<S> {
@@ -36,8 +40,11 @@ impl<S: Selection> Transaction<S> {
     pub fn text(&self) -> &str {
         self.target.text()
     }
+    pub fn writable(&self) -> bool {
+        self.target.writable()
+    }
     pub fn apply(self, result: &str, seconds: u64) -> Check<Undo<S>> {
-        validate_output(self.text(), result)?;
+        validate_output(self.text(), result, true)?;
         if !self.current() {
             return Err("Selection changed or timed out");
         }

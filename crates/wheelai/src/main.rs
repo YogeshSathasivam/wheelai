@@ -25,13 +25,13 @@ use wheelai_platform::{Marker, Snapshot};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
-    Start,
-    General,
+    Home,
     Actions,
-    Privacy,
-    Connection,
+    Settings,
     About,
 }
+/// The text the Try it field starts with.
+const SAMPLE: &str = "hey, i looked at the new designs and they mostly look fine but the header feels off, can we chat tmrw?";
 
 struct State {
     app: Option<AppHandle<State>>,
@@ -51,16 +51,18 @@ struct State {
     language: TextEdit,
     exclusion: TextEdit,
     slot: usize,
-    practice: TextEdit,
-    demo: bool,
-    undo_demo: Option<(String, Instant)>,
+    scratch: TextEdit,
+    local: Option<workflow::Local>,
+    local_undo: Option<workflow::LocalUndo>,
     pending: Option<Transaction<Snapshot>>,
     undo: Option<Undo<Snapshot>>,
+    result: Option<String>,
     job: Option<Arc<AtomicBool>>,
+    stage: workflow::Stage,
+    since: Instant,
     marker: Option<(Marker, Instant)>,
     floating_visible: bool,
     suppressed: bool,
-    notification: Option<Instant>,
 }
 impl State {
     fn new() -> Self {
@@ -81,11 +83,7 @@ impl State {
             keys: None,
             overlay: None,
             location: path,
-            tab: if settings.onboarding_done {
-                Tab::General
-            } else {
-                Tab::Start
-            },
+            tab: Tab::Home,
             status,
             health: "Checking Codex…".into(),
             paused: false,
@@ -97,16 +95,18 @@ impl State {
             language: TextEdit::new(&settings.language),
             exclusion: TextEdit::new(""),
             slot: 0,
-            practice: TextEdit::new(ai::SAMPLE),
-            demo: false,
-            undo_demo: None,
+            scratch: TextEdit::new(SAMPLE),
+            local: None,
+            local_undo: None,
             pending: None,
             undo: None,
+            result: None,
             job: None,
+            stage: workflow::Stage::Hidden,
+            since: Instant::now(),
             marker: None,
             floating_visible: false,
             suppressed: false,
-            notification: None,
             settings,
         }
     }
@@ -201,11 +201,10 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
     }
     let icon = TrayIcon::rgba(44, 44, pixels).template(true);
     let menu = vec![
-        TrayItem::action("open", "WheelAI Preferences"),
+        TrayItem::action("open", "Open WheelAI"),
         TrayItem::action("keys", "Keyboard Shortcuts…"),
-        TrayItem::action("ai", "Codex connection…"),
         TrayItem::Separator,
-        TrayItem::action("pause", "Pause or resume"),
+        TrayItem::action("pause", "Pause or Resume"),
         TrayItem::action("quit", "Quit WheelAI"),
     ];
     Tray::new(
@@ -220,10 +219,6 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
                 }),
                 "pause" => h.update(|s, _| s.toggle_pause()),
                 "keys" => h.update(|s, _| s.open_keys()),
-                "ai" => {
-                    h.update(|s, _| s.tab = Tab::Connection);
-                    h.open()
-                }
                 _ => h.open(),
             },
             TrayEvent::Activate { .. } => h.open(),
@@ -235,11 +230,9 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = &[
-    ("start", |s| s.tab = Tab::Start),
-    ("general", |s| s.tab = Tab::General),
+    ("home", |s| s.tab = Tab::Home),
     ("actions", |s| s.tab = Tab::Actions),
-    ("connection", |s| s.tab = Tab::Connection),
-    ("privacy", |s| s.tab = Tab::Privacy),
+    ("settings", |s| s.tab = Tab::Settings),
     ("about", |s| s.tab = Tab::About),
 ];
 fn main() {
@@ -247,12 +240,12 @@ fn main() {
     let quiet = state.settings.onboarding_done;
     let mut app = App::new(AppSpec {
         scenes: SCENES,
-        ..AppSpec::new("WheelAI", (780., 600.), State::new, views::view)
+        ..AppSpec::new("WheelAI", (720., 560.), State::new, views::view)
     })
     .keep_running()
     .accessory()
     .on_close(|s, _| {
-        if s.demo {
+        if s.local.is_some() || s.local_undo.is_some() {
             s.cancel()
         }
     });
@@ -266,9 +259,13 @@ fn main() {
                 }),
                 input: OverlayInput::Regions,
                 keys: KeyPolicy::OnDemand,
-                exclude_from_capture: true,
+                // Debug builds may opt in to screen recording for visual testing.
+                exclude_from_capture: !cfg!(debug_assertions)
+                    || std::env::var_os("WHEELAI_CAPTURE").is_none(),
+                prewarm: true,
                 ..Default::default()
             })
+            .animate_reveal()
             .on_key(panel::key),
         Panel::new(h.clone()),
     );
@@ -283,7 +280,6 @@ fn main() {
     let init = h.clone();
     let app = app.init(move || State {
         app: Some(init),
-
         overlay: Some(overlay),
         ..state
     });

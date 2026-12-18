@@ -1,8 +1,11 @@
-//! AX objects stay on their owning thread. Read only a verified TextEdit selection.
+//! Selections through the macOS Accessibility API. AX objects stay on their owning thread.
+//! Password fields, WheelAI itself and excluded apps are refused, and every edit is read back.
 use accessibility_sys::*;
 use core_foundation::{
     base::{CFRange, CFType, CFTypeRef, TCFType},
+    bundle::CFBundle,
     string::CFString,
+    url::CFURL,
 };
 use std::ptr;
 use wheelai_core::{Check, Selection, validate_text};
@@ -97,56 +100,96 @@ fn set(obj: &CFType, key: &str, value: &CFType) -> Check<()> {
 pub struct Focus {
     pid: i32,
     field: CFType,
-    window: CFType,
+    writable: bool,
+}
+fn settable(field: &CFType, name: &str) -> bool {
+    let mut yes = 0;
+    element(field).is_ok_and(|e| unsafe {
+        AXUIElementIsAttributeSettable(e, CFString::new(name).as_concrete_TypeRef(), &mut yes) == 0
+    }) && yes != 0
+}
+/// The app bundle that owns `pid`: its folder name and bundle identifier.
+fn app(pid: i32) -> Check<(String, String, String)> {
+    let mut buf = [0u8; 4096];
+    if unsafe { proc_pidpath(pid, buf.as_mut_ptr().cast(), 4096) } <= 0 {
+        return Err("Cannot verify source");
+    }
+    let path = std::ffi::CStr::from_bytes_until_nul(&buf)
+        .map_err(|_| "Unknown source")?
+        .to_str()
+        .map_err(|_| "Unknown source")?;
+    let exe = path.rsplit('/').next().unwrap_or_default().to_string();
+    let Some(end) = path.find(".app/") else {
+        return Ok((exe.clone(), String::new(), exe));
+    };
+    let dir = &path[..end + 4];
+    let name = dir
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(".app");
+    let id = CFURL::from_path(dir, true)
+        .and_then(CFBundle::new)
+        .and_then(|b| {
+            b.info_dictionary()
+                .find(CFString::new("CFBundleIdentifier"))
+                .map(|v| v.clone())
+        })
+        .and_then(|v| v.downcast::<CFString>())
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    Ok((name.to_string(), id, exe))
 }
 fn focus(excluded: &[String]) -> Check<Focus> {
     if !trusted() {
-        return Err("Allow Accessibility in System Settings");
+        return Err("Allow Accessibility for WheelAI in System Settings");
     }
     let front = objc2_app_kit::NSWorkspace::sharedWorkspace()
         .frontmostApplication()
-        .ok_or("Missing front application")?;
-    let app = owned(unsafe { AXUIElementCreateApplication(front.processIdentifier()).cast() })?;
-    let field = attr(&app, "AXFocusedUIElement")?;
-    let mut pid = 0;
-    let mut buf = [0u8; 4096];
-    if unsafe { AXUIElementGetPid(element(&field)?, &mut pid) } != 0
-        || unsafe { proc_pidpath(pid, buf.as_mut_ptr().cast(), 4096) } <= 0
-    {
+        .ok_or("No active app")?;
+    let pid = front.processIdentifier();
+    if pid as u32 == std::process::id() {
+        return Err("Select text in another app");
+    }
+    let root = owned(unsafe { AXUIElementCreateApplication(pid).cast() })?;
+    let field = attr(&root, "AXFocusedUIElement").map_err(|_| "Click into some text first")?;
+    let mut owner = 0;
+    if unsafe { AXUIElementGetPid(element(&field)?, &mut owner) } != 0 || owner != pid {
         return Err("Cannot verify source");
     }
-    let path = std::ffi::CStr::from_bytes_until_nul(&buf).map_err(|_| "Unknown source")?;
-    if path.to_bytes() != b"/System/Applications/TextEdit.app/Contents/MacOS/TextEdit"
-        || excluded.iter().any(|e| {
-            ["com.apple.TextEdit", "TextEdit", "TextEdit.app"]
-                .iter()
-                .any(|s| s.eq_ignore_ascii_case(e))
-        })
-    {
-        return Err("App excluded or unverified");
+    let (name, id, exe) = app(pid)?;
+    if excluded.iter().any(|e| {
+        [&name, &id, &exe]
+            .iter()
+            .any(|v| !v.is_empty() && v.eq_ignore_ascii_case(e.trim()))
+    }) {
+        return Err("WheelAI is off in this app");
     }
-    if string(attr(&field, "AXRole")?)? != "AXTextArea"
-        || attr(&field, "AXSubrole").is_ok_and(|v| string(v).as_deref() != Ok("AXStandardTextArea"))
-    {
-        return Err("Unsupported control");
+    let role = string(attr(&field, "AXRole")?)?;
+    let subrole = attr(&field, "AXSubrole")
+        .and_then(string)
+        .unwrap_or_default();
+    if role == "AXSecureTextField" || subrole == "AXSecureTextField" {
+        return Err("Password fields are never read");
     }
-    for name in ["AXSelectedText", "AXSelectedTextRange"] {
-        let mut yes = 0;
-        if unsafe {
-            AXUIElementIsAttributeSettable(
-                element(&field)?,
-                CFString::new(name).as_concrete_TypeRef(),
-                &mut yes,
-            )
-        } != 0
-            || yes == 0
-        {
-            return Err("Read-only control");
+    if !matches!(role.as_str(), "AXTextArea" | "AXTextField" | "AXComboBox") {
+        return Err("Select text in an editable field");
+    }
+    let writable = settable(&field, "AXSelectedText");
+    Ok(Focus {
+        pid,
+        field,
+        writable,
+    })
+}
+/// The text in `r`: by range where the app supports it, else the live selection.
+fn read(field: &CFType, r: CFRange) -> Check<String> {
+    read_at(field, r).or_else(|_| {
+        if range(field)? != r {
+            return Err("Unverifiable selection");
         }
-    }
-    let window = attr(&field, "AXWindow")?;
-    element(&window)?;
-    Ok(Focus { pid, field, window })
+        string(attr(field, "AXSelectedText")?)
+    })
 }
 #[derive(PartialEq)]
 pub struct Marker {
@@ -155,9 +198,12 @@ pub struct Marker {
 }
 pub fn marker(excluded: &[String]) -> Check<Marker> {
     let focus = focus(excluded)?;
-    let r = range(&focus.field)?;
-    if !(1..=20000).contains(&r.length) {
-        return Err("Select a shorter, nonempty passage");
+    let r = range(&focus.field).map_err(|_| "Select some text first")?;
+    if r.length == 0 {
+        return Err("Select some text first");
+    }
+    if r.length > 20000 {
+        return Err("Select a shorter passage");
     }
     Ok(Marker { focus, range: r })
 }
@@ -165,66 +211,73 @@ pub fn marker(excluded: &[String]) -> Check<Marker> {
 pub struct Snapshot {
     source: Focus,
     span: CFRange,
-    expected: CFRange,
     content: String,
 }
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
     let Marker { focus, range: r } = marker(excluded)?;
-    let content = read_at(&focus.field, r)?;
+    let content = read(&focus.field, r)?;
     validate_text(&content)?;
-    let snap = Snapshot {
+    Ok(Snapshot {
         source: focus,
         span: r,
-        expected: r,
         content,
-    };
-    if !snap.current() {
-        return Err("Selection changed");
+    })
+}
+/// Reads `span` back until it shows `value`; some apps apply edits a moment later.
+fn settled(field: &CFType, span: CFRange, value: &str) -> bool {
+    for _ in 0..8 {
+        let shown = read_at(field, span).map(|v| v == value).or_else(|_| {
+            attr(field, "AXValue")
+                .and_then(string)
+                .map(|v| v.contains(value))
+        });
+        if shown == Ok(true) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25))
     }
-    Ok(snap)
+    false
 }
 impl Selection for Snapshot {
     fn text(&self) -> &str {
         &self.content
     }
+    fn writable(&self) -> bool {
+        self.source.writable
+    }
     fn current(&self) -> bool {
         focus(&[]).is_ok_and(|f| f == self.source)
-            && range(&self.source.field) == Ok(self.expected)
-            && read_at(&self.source.field, self.span).as_ref() == Ok(&self.content)
+            && read(&self.source.field, self.span).as_ref() == Ok(&self.content)
     }
     fn replace(&self, value: &str) -> Check<Self> {
         validate_text(value)?;
+        if !self.source.writable {
+            return Err("This app doesn't allow edits");
+        }
         if !self.current() {
-            return Err("Selection changed");
+            return Err("Text changed. Original kept.");
         }
         let field = &self.source.field;
-        if self.span != self.expected {
-            set(field, "AXSelectedTextRange", &range_value(self.span)?)?
+        if range(field) != Ok(self.span) {
+            set(field, "AXSelectedTextRange", &range_value(self.span)?)?;
+            if range(field) != Ok(self.span) || !self.current() {
+                return Err("Text changed. Original kept.");
+            }
         }
-        let now = capture(&[])?;
-        if now.source != self.source || now.span != self.span || now.content != self.content {
-            return Err("Draft changed");
-        }
-        let text = CFString::new(value).as_CFType();
-        if !now.current() {
-            return Err("Focus changed");
-        }
-        set(field, "AXSelectedText", &text)?;
+        set(field, "AXSelectedText", &CFString::new(value).as_CFType())?;
         let span = CFRange::init(self.span.location, value.encode_utf16().count() as isize);
-        let expected = range(field)?;
-        if expected != span && expected != CFRange::init(span.location + span.length, 0) {
-            return Err("Check the draft. Unexpected caret position.");
+        if !settled(field, span, value) {
+            return Err("Edit uncertain. Check your text.");
         }
-        let after = Self {
-            source: now.source,
+        Ok(Self {
+            source: Focus {
+                pid: self.source.pid,
+                field: self.source.field.clone(),
+                writable: true,
+            },
             span,
-            expected,
             content: value.into(),
-        };
-        if !after.current() {
-            return Err("Edit uncertain. Check your draft.");
-        }
-        Ok(after)
+        })
     }
 }
 

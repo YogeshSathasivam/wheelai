@@ -76,9 +76,12 @@ fn validation() {
         "ok 14",
         "ok 14 x@y.net",
     ] {
-        assert!(validate_output("ok 14 x@y.com", s).is_err())
+        assert!(validate_output("ok 14 x@y.com", s, false).is_err())
     }
-    assert!(validate_output("ok 14 x@y.com", "OK 14 x@y.com").is_ok())
+    assert!(validate_output("ok 14 x@y.com", "OK 14 x@y.com", false).is_ok());
+    assert!(validate_output("ok 14 x@y.com.", "Fine, 14 x@y.com", false).is_ok());
+    assert!(validate_output("ok 14 x@y.com", "OK, 14", true).is_ok());
+    assert!(validate_output("ok 14", "OK, 15", true).is_err())
 }
 #[test]
 fn persistence() {

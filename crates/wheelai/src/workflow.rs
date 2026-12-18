@@ -1,10 +1,56 @@
+//! The rewrite flow: capture, choose, rewrite, replace and undo.
 use super::*;
 use crate::panel::Mode;
 use std::sync::atomic::Ordering;
+
+/// Text selected in WheelAI's own "Try it" field, which stands in for another app's selection.
+pub struct Local {
+    start: usize,
+    original: String,
+}
+#[cfg(test)]
+impl Local {
+    pub fn new(start: usize, original: &str) -> Self {
+        Self {
+            start,
+            original: original.into(),
+        }
+    }
+}
+pub struct LocalUndo {
+    start: usize,
+    answer: String,
+    original: String,
+    expiry: Instant,
+}
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub enum Stage {
+    Hidden,
+    Floating,
+    Picking,
+    Busy,
+    Done,
+    Note,
+}
+/// Actions allowed to drop details, as a summary does. They still cannot invent any.
+fn condense(id: &str) -> bool {
+    !matches!(
+        id,
+        "rephrase" | "grammar" | "professional" | "friendly" | "translate" | "assertive" | "simple"
+    )
+}
 impl State {
     pub fn display(&mut self, mode: Mode) {
         let Some(overlay) = &self.overlay else { return };
-        let keys = matches!(mode, Mode::Wheel | Mode::Input(_));
+        let stage = match mode {
+            Mode::Floating => Stage::Floating,
+            Mode::Wheel | Mode::Input(_) => Stage::Picking,
+            Mode::Busy(_) => Stage::Busy,
+            Mode::Done => Stage::Done,
+            _ => Stage::Note,
+        };
+        let keys = stage == Stage::Picking;
+        let input = matches!(mode, Mode::Input(_));
         let actions = self
             .settings
             .wheel
@@ -13,59 +59,70 @@ impl State {
             .collect();
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
-        let shift = match &mode {
-            Mode::Floating => (-190., -190.),
-            _ => (-220., -220.),
-        };
+        let fresh = self.stage == Stage::Hidden || stage == Stage::Floating;
         overlay.update(move |panel, tx| {
             tx.animated();
+            if fresh {
+                panel.at = 0;
+                panel.turn = 0.;
+            }
             panel.actions = actions;
             panel.mode = mode;
             panel.list = list;
             panel.appearance = appearance;
-            panel.at = 0;
-            panel.input = TextEdit::new("")
+            panel.input = TextEdit::new("");
+            if input {
+                tx.focus("instruction", true)
+            }
         });
-        overlay.set_placement(Some(OverlayPlacement::AtPointer { offset: shift }));
+        if fresh {
+            let shift = if stage == Stage::Floating {
+                (-196., -196.)
+            } else {
+                (-220., -220.)
+            };
+            overlay.set_placement(Some(OverlayPlacement::AtPointer { offset: shift }));
+        }
         overlay.show();
         if keys {
             overlay.request_keys()
         } else {
             overlay.release_keys()
         }
+        self.stage = stage;
+        self.since = Instant::now();
     }
     pub fn wheel(&mut self) {
-        self.notification = None;
         self.display(Mode::Wheel)
     }
-    fn hide(&mut self) {
-        if let Some(o) = &self.overlay {
+    pub fn hide(&mut self) {
+        if let Some(o) = &self.overlay
+            && self.stage != Stage::Hidden
+        {
             o.release_keys();
-            o.update(|p, _| p.input = TextEdit::new(""));
-            o.hide()
+            o.fade_out(Duration::from_millis(140))
         }
-        self.notification = None;
+        self.stage = Stage::Hidden;
         self.floating_visible = false;
     }
-    fn message(&mut self, msg: &str) {
-        self.status = msg.into();
-        self.notification = Some(Instant::now() + Duration::from_secs(4));
+    pub fn message(&mut self, msg: &str) {
         self.display(Mode::Message(msg.into()))
     }
     pub fn dismiss_button(&mut self) {
         self.hide();
         self.suppressed = true;
     }
+    /// Stops any request and forgets every pending selection, undo and result.
     pub fn cancel(&mut self) {
         if let Some(job) = self.job.take() {
             job.store(true, Ordering::Release)
         }
-        self.status.clear();
         self.pending = None;
+        self.local = None;
         self.marker = None;
         self.undo = None;
-        self.undo_demo = None;
-        self.demo = false;
+        self.local_undo = None;
+        self.result = None;
         self.hide();
     }
     pub fn toggle_pause(&mut self) {
@@ -77,175 +134,177 @@ impl State {
             "WheelAI resumed"
         })
     }
+    /// Starts from a shortcut: the Try it field when it holds a selection, else the front app.
     pub fn activate(&mut self, id: &str) {
         if self.paused || self.job.is_some() {
             return;
         }
         self.cancel();
-        match wheelai_platform::capture(&self.settings.excluded).and_then(Transaction::begin) {
-            Ok(tx) => {
-                self.pending = Some(tx);
-                if id == "wheel" {
-                    self.wheel()
-                } else {
-                    self.run(id, "")
-                }
+        let (start, end) = self.scratch.range();
+        if self.scratch.focused && start < end {
+            self.local = Some(Local {
+                start,
+                original: self.scratch.text[start..end].to_string(),
+            })
+        } else {
+            match wheelai_platform::capture(&self.settings.excluded).and_then(Transaction::begin) {
+                Ok(tx) => self.pending = Some(tx),
+                Err(e) => return self.message(e),
             }
-            Err(e) => self.message(e),
         }
+        if id == "wheel" {
+            self.wheel()
+        } else {
+            self.run(id, "")
+        }
+    }
+    fn selection(&self) -> Option<String> {
+        self.local
+            .as_ref()
+            .map(|l| l.original.clone())
+            .or_else(|| self.pending.as_ref().map(|t| t.text().to_string()))
     }
     pub fn run(&mut self, id: &str, input: &str) {
         if self.paused || self.job.is_some() {
             return;
         }
+        let Some(text) = self.selection() else {
+            return self.message("Select some text first");
+        };
         if input.is_empty()
             && (id == "custom" || id == "translate" && self.settings.language.is_empty())
         {
-            self.display(Mode::Input(id.into()));
-            return;
+            return self.display(Mode::Input(id.into()));
         }
-        if let Err(e) = self.settings.instruction(id, input) {
-            self.cancel();
-            self.message(e);
-            return;
-        }
-        if !self.demo
-            && !self
-                .pending
-                .as_ref()
-                .is_some_and(|t| t.current() && t.text() == ai::SAMPLE)
-        {
-            self.cancel();
-            self.message(ai::BLOCKED);
-            return;
-        }
-        self.start_sample(id, input)
-    }
-    pub fn sample(&mut self) {
-        if self.job.is_some() || self.paused {
-            return;
-        }
-        self.cancel();
-        self.demo = true;
-        self.start_sample("rephrase", "")
-    }
-    fn start_sample(&mut self, id: &str, input: &str) {
-        if self.demo && self.practice.text != ai::SAMPLE {
-            self.cancel();
-            self.message("Reset the practice sample first");
-            return;
-        }
-        if !wheelai_core::ACTIONS[2..].iter().any(|a| a.0 == id) || id == "custom" {
-            self.cancel();
-            self.message(ai::BLOCKED);
-            return;
-        }
+        let instruction = match self.settings.instruction(id, input) {
+            Ok(i) => i,
+            Err(e) => {
+                self.cancel();
+                return self.message(e);
+            }
+        };
         let token = Arc::new(AtomicBool::new(false));
         self.job = Some(token.clone());
-        self.notification = None;
-        self.status = "Codex is rewriting the fixed sample…".into();
-        self.display(Mode::Busy);
+        let name = self.settings.name(id);
+        self.display(Mode::Busy(name));
         let h = self.handle();
-        let action = id.to_owned();
-        let language = if input.is_empty() {
-            self.settings.language.clone()
-        } else {
-            input.to_string()
-        };
+        let shrink = condense(id);
         std::thread::spawn(move || {
-            let answer = ai::practice(&action, &language, &token);
+            let answer = ai::rewrite(&instruction, &text, shrink, &token);
             h.update(move |s, _| {
                 if !s.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &token)) {
                     return;
                 }
                 s.job = None;
-                let tx = s.pending.take();
-                let demo = std::mem::take(&mut s.demo);
-                let answer = match answer {
-                    Ok(a) => a,
+                match answer {
+                    Ok(a) => s.finish(a),
                     Err(e) => {
-                        s.message(e);
-                        return;
+                        s.pending = None;
+                        s.local = None;
+                        s.message(e)
                     }
-                };
-                if demo {
-                    if s.practice.text != ai::SAMPLE {
-                        s.message("Practice text changed");
-                        return;
-                    }
-                    s.practice = TextEdit::new(&answer);
-                    s.undo_demo = Some((
-                        answer,
-                        Instant::now() + Duration::from_secs(s.settings.undo_seconds),
-                    ));
-                } else if let Some(tx) = tx {
-                    match tx.apply(&answer, s.settings.undo_seconds) {
-                        Ok(u) => s.undo = Some(u),
-                        Err(e) => {
-                            s.message(e);
-                            return;
-                        }
-                    }
-                } else {
-                    return;
                 }
-                s.status = "Sample updated".into();
-                s.display(Mode::Done)
             });
         });
     }
+    fn finish(&mut self, answer: String) {
+        let seconds = self.settings.undo_seconds;
+        let expiry = Instant::now() + Duration::from_secs(seconds);
+        if let Some(Local { start, original }) = self.local.take() {
+            let end = start + original.len();
+            if self.scratch.text.get(start..end) != Some(original.as_str()) {
+                return self.message("Text changed. Original kept.");
+            }
+            self.scratch.set_selection(start, end);
+            self.scratch.insert(&answer);
+            self.scratch.set_selection(start, start + answer.len());
+            self.local_undo = Some(LocalUndo {
+                start,
+                answer,
+                original,
+                expiry,
+            });
+            return self.display(Mode::Done);
+        }
+        let Some(tx) = self.pending.take() else {
+            return self.hide();
+        };
+        if !tx.writable() {
+            self.result = Some(answer);
+            return self.display(Mode::Copy);
+        }
+        match tx.apply(&answer, seconds) {
+            Ok(u) => {
+                self.undo = Some(u);
+                self.display(Mode::Done)
+            }
+            Err(e) => {
+                self.result = Some(answer);
+                self.display(Mode::Failed(e.into()))
+            }
+        }
+    }
+    #[cfg(test)]
+    pub fn finish_for_test(&mut self, answer: &str) {
+        self.finish(answer.into())
+    }
+    /// Copies a result the app would not take; only ever on a press.
+    pub fn copy_result(&mut self, tx: &mut rune::Tx) {
+        if let Some(r) = self.result.take() {
+            tx.copy(r)
+        }
+        self.cancel()
+    }
     pub fn restore(&mut self) {
-        self.hide();
-        if let Some((answer, expires)) = self.undo_demo.take() {
-            if answer == self.practice.text && Instant::now() < expires {
-                self.practice = TextEdit::new(ai::SAMPLE);
-                self.status = "Restored".into()
+        if let Some(u) = self.local_undo.take() {
+            let end = u.start + u.answer.len();
+            if Instant::now() < u.expiry
+                && self.scratch.text.get(u.start..end) == Some(u.answer.as_str())
+            {
+                self.scratch.set_selection(u.start, end);
+                self.scratch.insert(&u.original);
             } else {
-                self.message("Practice draft changed or expired")
+                return self.message("Text changed. Undo unavailable.");
             }
         }
-        if let Some(u) = self.undo.take() {
-            if u.expired() {
-                return;
-            }
-            if let Err(e) = u.restore() {
-                self.status = e.into();
-                self.display(Mode::Recover);
-                self.notification = Some(Instant::now() + Duration::from_secs(4))
-            } else {
-                self.status = "Restored".into()
-            }
+        if let Some(u) = self.undo.take()
+            && let Err(e) = u.restore()
+        {
+            return self.message(e);
         }
+        self.hide()
     }
     pub fn tick(&mut self) -> bool {
         if self.recording_timeout() {
             return true;
         }
-        if self.notification.is_some_and(|t| Instant::now() >= t)
-            || self.undo.as_ref().is_some_and(Undo::expired)
-            || self
-                .undo_demo
-                .as_ref()
-                .is_some_and(|u| Instant::now() >= u.1)
-        {
+        let shown = self.since.elapsed();
+        let expired = match self.stage {
+            Stage::Done => shown >= Duration::from_secs(self.settings.undo_seconds),
+            Stage::Note => shown >= Duration::from_millis(3200),
+            Stage::Picking => shown >= Duration::from_secs(45),
+            _ => false,
+        };
+        if expired {
             self.cancel();
             return true;
         }
-        if self.pending.as_ref().is_some_and(|tx| !tx.current()) {
+        // Clicking elsewhere or editing the text closes the wheel; during a rewrite it cancels.
+        if matches!(self.stage, Stage::Picking | Stage::Busy)
+            && self.pending.as_ref().is_some_and(|t| !t.current())
+        {
+            let busy = self.stage == Stage::Busy;
             self.cancel();
-            self.message("Selection changed. Rewrite cancelled.");
+            if busy {
+                self.message("Text changed. Rewrite cancelled.")
+            }
             return true;
         }
         if self.paused
             || self.editor.busy()
             || !self.settings.floating
             || !self.settings.onboarding_done
-            || self.job.is_some()
-            || self.undo.is_some()
-            || self.pending.is_some()
-            || self.notification.is_some()
-            || self.demo
-            || self.undo_demo.is_some()
+            || !matches!(self.stage, Stage::Hidden | Stage::Floating)
         {
             return false;
         }

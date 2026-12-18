@@ -1,35 +1,38 @@
-//! Ignored interactive tests. Use a dedicated unsent sample in the foreground.
+//! App flow tests. The ignored one edits a real document and needs a foreground TextEdit window.
 use super::*;
 
 #[test]
-#[ignore = "Sends only the fixed sample, replaces the selected fixture and immediately undoes it"]
-fn fixture_round_trip() {
-    let prefs = Preferences::default();
-    let tx = Transaction::begin(wheelai_platform::capture(&prefs.excluded).unwrap()).unwrap();
-    assert!(
-        tx.text() == ai::SAMPLE,
-        "Select only the exact synthetic fixture"
-    );
+#[ignore = "Rewrites the selected text in the frontmost TextEdit document, then undoes it"]
+fn textedit_round_trip() {
+    let tx = Transaction::begin(wheelai_platform::capture(&[]).unwrap()).unwrap();
+    let original = tx.text().to_string();
     let start = Instant::now();
-    let answer = ai::practice("rephrase", "", &AtomicBool::new(false)).unwrap();
+    let answer = ai::rewrite(
+        "Improve clarity and natural wording.",
+        &original,
+        false,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     let inference = start.elapsed();
     let undo = tx.apply(&answer, 8).unwrap();
-    let apply = start.elapsed() - inference;
     undo.restore().unwrap();
     eprintln!(
-        "Probe {inference:?}, verified application {apply:?}, Undo {:?}",
-        start.elapsed() - inference - apply
+        "Rewrite {inference:?}, apply and undo {:?}",
+        start.elapsed() - inference
     );
 }
 
+fn local(s: &mut State, text: &str, from: usize, to: usize) {
+    s.scratch = TextEdit::new(text);
+    s.scratch.focused = true;
+    s.scratch.set_selection(from, to);
+}
 #[test]
-fn invalid_draft_does_not_start_a_request() {
+fn nothing_selected_starts_nothing() {
     let mut s = State::new();
-    s.practice = TextEdit::new("unsent sample other than the fixture");
-    s.demo = true;
     s.run("rephrase", "");
     assert!(s.job.is_none());
-    assert!(s.status.contains("Reset"));
 }
 #[test]
 fn pause_supersedes_an_inflight_request() {
@@ -41,10 +44,25 @@ fn pause_supersedes_an_inflight_request() {
     assert!(s.job.is_none());
 }
 #[test]
-fn newer_practice_edits_survive_undo() {
+fn local_rewrite_replaces_only_the_selection_and_undoes() {
     let mut s = State::new();
-    s.practice = TextEdit::new("newer writing");
-    s.undo_demo = Some(("old result".into(), Instant::now() + Duration::from_secs(5)));
+    local(&mut s, "keep this. fix me. keep that.", 11, 18);
+    let (start, end) = s.scratch.range();
+    assert_eq!(&s.scratch.text[start..end], "fix me.");
+    s.local = Some(workflow::Local::new(start, "fix me."));
+    s.finish_for_test("Fixed it.");
+    assert_eq!(s.scratch.text, "keep this. Fixed it. keep that.");
     s.restore();
-    assert_eq!(s.practice.text, "newer writing");
+    assert_eq!(s.scratch.text, "keep this. fix me. keep that.");
+}
+#[test]
+fn newer_edits_survive_undo() {
+    let mut s = State::new();
+    local(&mut s, "one two", 4, 7);
+    s.local = Some(workflow::Local::new(4, "two"));
+    s.finish_for_test("2!");
+    assert_eq!(s.scratch.text, "one 2!");
+    s.scratch = TextEdit::new("rewritten by hand");
+    s.restore();
+    assert_eq!(s.scratch.text, "rewritten by hand");
 }

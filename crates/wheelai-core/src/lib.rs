@@ -65,26 +65,26 @@ pub fn validate_text(text: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn protected(input: &str) -> Vec<String> {
-    let mut values = vec![];
-    for token in input.split_whitespace() {
-        let word = token.trim_matches(&['.', ',', '!', '?', ';', ':', '(', ')', '"'][..]);
-        if word.contains("://")
-            || word.contains('@')
-            || word.contains('{')
-            || word.contains('_')
-            || word.chars().any(char::is_numeric)
-        {
-            values.push(word.to_string());
-        }
-    }
-    values.sort();
-    values
+/// Tokens a rewrite must not invent or lose: links, emails, mentions, numbers, placeholders, ids.
+fn protected(input: &str) -> std::collections::BTreeSet<String> {
+    input
+        .split_whitespace()
+        .map(|t| t.trim_matches(|c: char| ".,!?;:()[]\"'’“”".contains(c)))
+        .filter(|w| {
+            w.contains("://")
+                || w.contains('@')
+                || w.contains('{')
+                || w.contains('_')
+                || w.chars().any(char::is_numeric)
+        })
+        .map(str::to_string)
+        .collect()
 }
-pub fn validate_output(source: &str, result: &str) -> Result<(), &'static str> {
+/// Rejects commentary, invented details and, unless `condense`, lost details.
+pub fn validate_output(source: &str, result: &str, condense: bool) -> Result<(), &'static str> {
     validate_text(result).map_err(|_| "Invalid or oversized response")?;
-    if result == source {
-        return Err("No changes needed");
+    if result.trim() == source.trim() {
+        return Err("Already looks good. Nothing to change.");
     }
     if result.contains("```")
         || [
@@ -100,8 +100,9 @@ pub fn validate_output(source: &str, result: &str) -> Result<(), &'static str> {
     {
         return Err("Unexpected commentary");
     }
-    if protected(source) != protected(result) {
-        return Err("Important details changed");
+    let (before, after) = (protected(source), protected(result));
+    if !after.is_subset(&before) || !condense && !before.is_subset(&after) {
+        return Err("Important details changed. Original kept.");
     }
     Ok(())
 }

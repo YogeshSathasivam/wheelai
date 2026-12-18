@@ -1,18 +1,20 @@
-//! The floating overlay: the action wheel, its list form, prompts and status pills.
+//! The floating overlay: the action wheel, its list form, the instruction prompt and status.
 use super::*;
 use crate::ui::{self, *};
 use rune::{
-    Color, Cx, El, Key, KeyEvent, SystemMaterial, Transition, Tx, col, el, icon, row, text,
-    text_input,
-    tok::{motion, type_},
+    Color, Cx, El, Icon, Key, KeyEvent, Spring, SpringPair, SystemMaterial, Transition, Tx, col,
+    el, icon, row, text, text_input,
 };
+use std::f32::consts::FRAC_PI_4;
+
 pub enum Mode {
     Floating,
     Wheel,
     Input(String),
-    Busy,
+    Busy(String),
     Done,
-    Recover,
+    Copy,
+    Failed(String),
     Message(String),
 }
 pub struct Panel {
@@ -21,6 +23,8 @@ pub struct Panel {
     pub input: TextEdit,
     pub actions: Vec<(String, String)>,
     pub at: usize,
+    /// The highlight's angle, unwrapped so it always takes the short way round.
+    pub turn: f32,
     pub list: bool,
     pub appearance: String,
 }
@@ -32,6 +36,7 @@ impl Panel {
             input: TextEdit::new(""),
             actions: vec![],
             at: 0,
+            turn: 0.,
             list: false,
             appearance: "System".into(),
         };
@@ -48,17 +53,23 @@ impl Panel {
         let p = Preferences::default();
         self.actions = p.wheel.iter().map(|id| (id.clone(), p.name(id))).collect();
         self.list = mode == "list";
-        self.at = 1;
+        self.select(1);
         self.mode = match mode.as_str() {
             "wheel" | "list" => Mode::Wheel,
             "input" => Mode::Input("translate".into()),
-            "busy" => Mode::Busy,
+            "busy" => Mode::Busy("Rephrase".into()),
             "done" => Mode::Done,
-            "recover" => Mode::Recover,
-            "message" => Mode::Message(ai::BLOCKED.into()),
+            "copy" => Mode::Copy,
+            "message" => Mode::Message("Select some text first".into()),
             _ => Mode::Floating,
         };
         self
+    }
+    fn select(&mut self, i: usize) {
+        let step = (i as i32 - self.at as i32).rem_euclid(8);
+        let step = if step > 4 { step - 8 } else { step };
+        self.turn += step as f32 * FRAC_PI_4;
+        self.at = i
     }
     fn choose(&self, i: usize) {
         if let Some((id, _)) = self.actions.get(i) {
@@ -84,155 +95,122 @@ pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
         Key::Escape => p.cancel(),
         Key::Enter if matches!(p.mode, Mode::Input(_)) => p.submit(),
         Key::Enter if wheel => p.choose(p.at),
-        Key::Right | Key::Down if wheel => p.at = (p.at + 1) % n,
-        Key::Left | Key::Up if wheel => p.at = (p.at + n - 1) % n,
-        Key::Text(t)
-            if wheel && matches!(t.as_str(), "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8") =>
-        {
-            let i = t.parse::<usize>().unwrap_or(1) - 1;
-            p.at = i;
-            p.choose(i)
-        }
+        Key::Right | Key::Down if wheel => p.select((p.at + 1) % n),
+        Key::Left | Key::Up if wheel => p.select((p.at + n - 1) % n),
+        Key::Text(t) if wheel => match t.parse::<usize>() {
+            Ok(k @ 1..=8) if k <= n => {
+                p.select(k - 1);
+                p.choose(k - 1)
+            }
+            _ => return false,
+        },
         _ => return false,
     }
     true
 }
 
-const DISC: f32 = 372.;
-const RADIUS: f32 = 128.;
-const ITEM: (f32, f32) = (88., 66.);
-const TILE: f32 = 42.;
-const HALO: f32 = 54.;
+const DISC: f32 = 300.;
+const RADIUS: f32 = 104.;
+const SLOT: f32 = 50.;
+const HUB: f32 = 112.;
+/// How the highlight travels round the ring.
+const TRAVEL: Spring = Spring::new(0.3, 0.1);
 
 /// The frosted surface every overlay shape sits on.
 fn glass(p: Paint, e: El) -> El {
-    let rim = if p.dark {
-        (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.03))
-    } else {
-        (Color::WHITE.alpha(0.9), Color::BLACK.alpha(0.08))
-    };
-    e.system_material(SystemMaterial::Glass)
-        .fill(p.t.bg.alpha(if p.dark { 0.84 } else { 0.86 }))
-        .border_gradient(1., rim.0, rim.1)
-        .shadow(18., 44., p.t.shadow)
-        .shadow(2., 6., p.t.shadow_soft)
+    e.system_material(SystemMaterial::Popover)
+        .fill(p.t.bg.alpha(if p.dark { 0.78 } else { 0.82 }))
+        .border(1., p.t.card_border)
+        .shadow(16., 40., p.t.shadow)
 }
 fn slot(i: usize) -> (f32, f32) {
-    let a = std::f32::consts::FRAC_PI_4 * i as f32;
-    (DISC / 2. + a.sin() * RADIUS, DISC / 2. - a.cos() * RADIUS)
+    let a = FRAC_PI_4 * i as f32;
+    (a.sin(), -a.cos())
 }
 fn radial(panel: &Panel, p: Paint) -> El {
-    let (hx, hy) = slot(panel.at);
+    let c = DISC / 2.;
     let mut disc = glass(p, el())
         .key("disc")
         .role("menu")
         .label("WheelAI actions")
         .size(DISC, DISC)
-        .radius(DISC / 2.)
-        .motion(motion::POP)
-        .transition(pop())
-        .child(
-            el().key("track")
-                .absolute(DISC / 2. - 84., DISC / 2. - 84.)
-                .size(168., 168.)
-                .radius(84.)
-                .border(1., p.t.separator)
-                .a11y_hidden(),
+        .radius(c)
+        .transition(
+            Transition::scale(0.86)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(ARRIVE, LEAVE)),
         )
         .child(
-            el().key("halo")
-                .absolute(hx - HALO / 2., hy - ITEM.1 / 2. + TILE / 2. - HALO / 2.)
-                .size(HALO, HALO)
-                .radius(HALO / 2.)
-                .fill(p.accent)
-                .linear_gradient(2.4, [(0., p.accent), (1., p.accent2)])
-                .shadow(6., 18., p.accent.alpha(0.45))
-                .lead(motion::LEAD, motion::POP)
-                .a11y_hidden(),
+            // A full-size arm turned to the selection; its circle rides the ring.
+            el().key("arm")
+                .absolute(0., 0.)
+                .size(DISC, DISC)
+                .rotate(panel.turn)
+                .rotate_motion(TRAVEL)
+                .a11y_hidden()
+                .child(
+                    el().absolute(c - SLOT / 2., c - RADIUS - SLOT / 2.)
+                        .size(SLOT, SLOT)
+                        .radius(SLOT / 2.)
+                        .fill(p.t.text.alpha(if p.dark { 0.14 } else { 0.08 })),
+                ),
         );
     for (i, (id, name)) in panel.actions.iter().enumerate() {
         let (x, y) = slot(i);
         let on = panel.at == i;
         disc = disc.child(
-            col()
-                .key(format!("slot-{i}"))
+            el().key(format!("slot-{i}"))
                 .role("menuitem")
                 .label(name.clone())
                 .focusable(true)
-                .absolute(x - ITEM.0 / 2., y - ITEM.1 / 2.)
-                .size(ITEM.0, ITEM.1)
-                .gap(5.)
-                .items_center()
-                .press_scale(0.92)
-                .hover_scale(1.06)
-                .on_hover(move |p: &mut Panel| p.at = i)
+                .absolute(c + x * RADIUS - SLOT / 2., c + y * RADIUS - SLOT / 2.)
+                .size(SLOT, SLOT)
+                .radius(SLOT / 2.)
+                .center()
+                .press_scale(0.9)
+                .on_hover(move |p: &mut Panel| p.select(i))
                 .on_press(move |p: &mut Panel| p.choose(i))
                 .transition(
-                    Transition::scale(0.4)
+                    Transition::offset(-x * 26., -y * 26.)
                         .combined(Transition::opacity())
-                        .springs(motion::pair::POP),
+                        .combined(Transition::scale(0.6))
+                        .springs(SpringPair::new(ARRIVE, LEAVE)),
                 )
-                .enter_delay(0.03 + 0.022 * i as f32)
-                .child(
-                    el().size(TILE, TILE)
-                        .radius(TILE / 2.)
-                        .center()
-                        .fill(if on {
-                            Color::TRANSPARENT
-                        } else {
-                            p.t.control_track
-                        })
-                        .child(icon(action_icon(id), 19.).color(if on {
-                            Color::WHITE
-                        } else {
-                            p.t.text
-                        })),
-                )
-                .child(
-                    text(name.clone())
-                        .font(type_::LABEL)
-                        .color(if on { p.t.text } else { p.t.text_secondary })
-                        .max_w(ITEM.0)
-                        .truncate()
-                        .a11y_hidden(),
-                ),
+                .enter_delay(0.02 + 0.014 * i as f32)
+                .child(icon(action_icon(id), 20.).color(if on {
+                    p.t.text
+                } else {
+                    p.t.text_secondary
+                })),
         );
     }
-    let (id, name) = panel.actions.get(panel.at).cloned().unwrap_or_default();
+    let name = panel
+        .actions
+        .get(panel.at)
+        .map(|a| a.1.clone())
+        .unwrap_or_default();
     let hub = col()
         .key("hub")
-        .absolute(DISC / 2. - 56., DISC / 2. - 56.)
-        .size(112., 112.)
-        .radius(56.)
+        .absolute(c - HUB / 2., c - HUB / 2.)
+        .size(HUB, HUB)
+        .radius(HUB / 2.)
         .center()
-        .gap(4.)
-        .fill(p.t.card)
+        .gap(3.)
         .border(1., p.t.card_border)
-        .shadow(2., 10., p.t.shadow_soft)
         .child(
-            icon(action_icon(&id), 18.)
-                .key(format!("hub-{id}"))
-                .color(p.accent)
-                .transition(pop()),
-        )
-        .child(
-            text(name)
-                .font(STRONG)
+            text(name.clone())
+                .key(format!("name-{name}"))
+                .font(MEDIUM)
                 .color(p.t.text)
-                .max_w(96.)
-                .truncate(),
+                .max_w(HUB - 16.)
+                .truncate()
+                .transition(
+                    Transition::offset(0., 4.)
+                        .combined(Transition::opacity())
+                        .springs(SpringPair::new(ARRIVE, LEAVE)),
+                ),
         )
-        .child(
-            row()
-                .gap(3.)
-                .role("button")
-                .label("Close")
-                .focusable(true)
-                .press_scale(0.94)
-                .on_press(|p: &mut Panel| p.cancel())
-                .help("Close")
-                .child(keycap(p, "esc")),
-        );
+        .child(text("esc to close").font(KEY).color(p.t.text_secondary));
     disc.child(hub)
 }
 fn list(panel: &Panel, p: Paint) -> El {
@@ -240,10 +218,10 @@ fn list(panel: &Panel, p: Paint) -> El {
         .key("list")
         .role("menu")
         .label("WheelAI actions")
-        .w(248.)
-        .padding(6.)
-        .gap(2.)
-        .radius(14.)
+        .w(232.)
+        .padding(5.)
+        .gap(1.)
+        .radius(12.)
         .transition(pop());
     for (i, (id, name)) in panel.actions.iter().enumerate() {
         let on = panel.at == i;
@@ -253,101 +231,106 @@ fn list(panel: &Panel, p: Paint) -> El {
                 .role("menuitem")
                 .label(name.clone())
                 .focusable(true)
-                .h(34.)
+                .h(32.)
                 .px(10.)
                 .gap(10.)
-                .radius(8.)
+                .radius(7.)
                 .center_y()
-                .fill(if on { p.soft } else { Color::TRANSPARENT })
-                .on_hover(move |p: &mut Panel| p.at = i)
+                .fill(if on {
+                    p.t.text.alpha(if p.dark { 0.12 } else { 0.07 })
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_hover(move |p: &mut Panel| p.select(i))
                 .on_press(move |p: &mut Panel| p.choose(i))
-                .transition(rise())
-                .enter_delay(0.02 * i as f32)
-                .child(icon(action_icon(id), 16.).color(if on {
-                    p.accent
+                .child(icon(action_icon(id), 15.).color(if on {
+                    p.t.text
                 } else {
                     p.t.text_secondary
                 }))
                 .child(label(p, name.clone()).grow(1.).truncate())
-                .child(keycap(p, &(i + 1).to_string())),
+                .child(
+                    text((i + 1).to_string())
+                        .font(KEY)
+                        .color(p.t.text_secondary),
+                ),
         )
     }
     menu
 }
-/// A compact status capsule.
-fn pill(p: Paint, key: &str) -> El {
-    glass(p, row())
+/// A compact status capsule: a mark, a few words and at most one action.
+fn pill(p: Paint, key: &str, mark: El, words: &str, action: Option<El>) -> El {
+    let mut r = glass(p, row())
         .key(key)
         .role("status")
-        .min_h(48.)
-        .pl(10.)
-        .pr(8.)
-        .py(8.)
+        .h(42.)
+        .pl(14.)
+        .pr(if action.is_some() { 6. } else { 16. })
         .gap(10.)
-        .radius(24.)
+        .radius(21.)
         .center_y()
         .transition(pop())
+        .child(mark)
+        .child(label(p, words).max_w(260.).truncate());
+    if let Some(a) = action {
+        r = r.child(a)
+    }
+    r
 }
-fn badge(c: Color, i: &'static rune::Icon) -> El {
-    el().size(30., 30.)
-        .radius(15.)
-        .center()
-        .fill(c)
-        .child(icon(i, 16.).color(Color::WHITE))
-}
-fn words(p: Paint, title: &str, detail: &str) -> El {
-    col().gap(1.).child(strong(p, title)).child(
-        text(detail.to_string())
-            .font(CAPTION)
-            .color(p.t.text_secondary),
+fn mark(i: &'static Icon, c: Color) -> El {
+    icon(i, 16.).color(c).transition(
+        Transition::scale(0.4)
+            .combined(Transition::opacity())
+            .springs(SpringPair::new(Spring::new(0.4, 0.3), LEAVE)),
     )
+}
+fn small<M>(p: Paint, name: &str, f: impl rune::IntoPressHandler<M>) -> El {
+    button(p, name, f).h(30.).radius(15.)
 }
 fn prompt(panel: &Panel, p: Paint, action: &str) -> El {
     let translate = action == "translate";
-    let name = if translate {
-        "Target language"
-    } else {
-        "Custom instruction"
-    };
-    let field = text_input(&panel.input, type_::BODY)
+    let field = text_input(&panel.input, BODY)
         .key("instruction")
-        .label(name)
+        .label(if translate { "Language" } else { "Instruction" })
         .placeholder(
             if translate {
-                "Type a language"
+                "Language"
             } else {
                 "Describe the change"
             },
             p.t.text_secondary,
         )
         .color(p.t.text)
-        .min_h(36.)
-        .padding(9.)
+        .min_h(32.)
+        .padding(8.)
         .radius(8.)
         .fill(p.t.control_track)
-        .border(1., p.t.card_border)
         .focus_border(p.accent)
         .on_edit(|p: &mut Panel| &mut p.input);
     let mut card = glass(p, col())
         .key("prompt")
-        .w(320.)
-        .gap(12.)
-        .padding(14.)
-        .radius(16.)
+        .w(300.)
+        .gap(10.)
+        .padding(12.)
+        .radius(14.)
         .transition(pop())
         .child(
-            line()
-                .child(badge(p.accent, if translate { &GLOBE } else { &PEN }))
-                .child(words(p, name, "Press Return to run, Escape to cancel.")),
+            text(if translate {
+                "Translate into"
+            } else {
+                "Rewrite with your own instruction"
+            })
+            .font(MEDIUM)
+            .color(p.t.text),
         )
         .child(field);
     if translate {
         let query = panel.input.text.trim().to_lowercase();
-        let mut chips = row().gap(6.).flex_wrap();
+        let mut chips = row().gap(4.).flex_wrap();
         for language in ai::LANGUAGES
             .iter()
             .copied()
-            .filter(|l| l.to_lowercase().contains(&query))
+            .filter(|l| l.to_lowercase().starts_with(&query))
             .take(6)
         {
             chips = chips.child(
@@ -356,12 +339,11 @@ fn prompt(panel: &Panel, p: Paint, action: &str) -> El {
                     .role("button")
                     .label(language)
                     .focusable(true)
-                    .h(26.)
-                    .px(10.)
-                    .radius(13.)
+                    .h(24.)
+                    .px(9.)
+                    .radius(12.)
                     .center()
-                    .fill(p.t.control_track)
-                    .hover_fill(p.soft)
+                    .hover_fill(p.t.control_track)
                     .press_scale(0.94)
                     .on_press(move |p: &mut Panel| {
                         p.input = TextEdit::new(language);
@@ -369,8 +351,8 @@ fn prompt(panel: &Panel, p: Paint, action: &str) -> El {
                     })
                     .child(
                         text(language)
-                            .font(type_::LABEL)
-                            .color(p.t.text)
+                            .font(SMALL)
+                            .color(p.t.text_secondary)
                             .a11y_hidden(),
                     ),
             )
@@ -379,9 +361,13 @@ fn prompt(panel: &Panel, p: Paint, action: &str) -> El {
     }
     card.child(
         row()
-            .gap(8.)
-            .child(el().grow(1.))
-            .child(button(p, "Cancel", |p: &mut Panel| p.cancel()))
+            .center_y()
+            .justify_between()
+            .child(
+                text("return to run · esc to cancel")
+                    .font(KEY)
+                    .color(p.t.text_secondary),
+            )
             .child(primary(p, "Run", |p: &mut Panel| p.submit())),
     )
 }
@@ -393,69 +379,62 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
         Mode::Input(action) => prompt(panel, p, action),
         Mode::Floating => glass(p, row())
             .key("floating")
-            .gap(2.)
-            .padding(4.)
-            .radius(22.)
+            .gap(0.)
+            .padding(3.)
+            .radius(19.)
             .center_y()
             .transition(pop())
             .child(
-                logo(p, 34.)
-                    .radius(17.)
+                el().size(32., 32.)
+                    .radius(16.)
+                    .center()
                     .role("button")
                     .label("Open WheelAI")
                     .focusable(true)
-                    .hover_scale(1.08)
-                    .press_scale(0.92)
+                    .hover_fill(p.t.control_track)
+                    .press_scale(0.9)
                     .help("Open the action wheel")
-                    .on_press(|p: &mut Panel| p.app.update(|s, _| s.activate("wheel"))),
+                    .on_press(|p: &mut Panel| p.app.update(|s, _| s.activate("wheel")))
+                    .child(icon(&WHEEL, 18.).color(p.t.text)),
             )
-            .child(tool(
-                p,
-                &CLOSE,
-                "Hide for this selection",
-                |p: &mut Panel| p.app.update(|s, _| s.dismiss_button()),
-            )),
-        Mode::Busy => pill(p, "busy")
-            .child(
-                el().size(30., 30.)
-                    .radius(15.)
-                    .center()
-                    .fill(p.soft)
-                    .child(spinner(p, 18.)),
-            )
-            .child(words(p, "Rewriting", "Codex is working on your text"))
-            .child(button(p, "Cancel", |p: &mut Panel| p.cancel())),
-        Mode::Done => pill(p, "done")
-            .child(
-                badge(p.good, &CHECK).transition(
-                    Transition::scale(0.3)
-                        .combined(Transition::opacity())
-                        .springs(motion::pair::POP),
-                ),
-            )
-            .child(words(p, "Replaced", "Undo is available for a few seconds"))
-            .child(primary(p, "Undo", |p: &mut Panel| {
+            .child(tool(p, &CLOSE, "Hide", |p: &mut Panel| {
+                p.app.update(|s, _| s.dismiss_button())
+            })),
+        Mode::Busy(name) => pill(
+            p,
+            "busy",
+            spinner(p, 16.),
+            &format!("{name}…"),
+            Some(small(p, "Cancel", |p: &mut Panel| p.cancel())),
+        ),
+        Mode::Done => pill(
+            p,
+            "done",
+            mark(&CHECK, p.good),
+            "Replaced",
+            Some(small(p, "Undo", |p: &mut Panel| {
                 p.app.update(|s, _| s.restore())
             })),
-        Mode::Message(m) => pill(p, "message")
-            .child(badge(p.warn, &ALERT))
-            .child(label(p, m).max_w(250.).wrap())
-            .child(tool(p, &CLOSE, "Close", |p: &mut Panel| p.cancel())),
-        Mode::Recover => pill(p, "recover")
-            .child(badge(p.danger, &ALERT))
-            .child(words(
-                p,
-                "Check your draft",
-                "Undo could not verify the text",
-            ))
-            .child(button(p, "Copy original", |p: &mut Panel| {
-                p.app.update(|s, tx| {
-                    if matches!(s.notification, Some(t) if t > Instant::now()) {
-                        tx.copy(ai::SAMPLE)
-                    }
-                    s.cancel()
-                })
+        ),
+        Mode::Copy => pill(
+            p,
+            "copy",
+            mark(&INFO, p.t.text_secondary),
+            "This field can't be edited",
+            Some(small(p, "Copy result", |p: &mut Panel| {
+                p.app.update(|s, tx| s.copy_result(tx))
             })),
+        ),
+        Mode::Failed(m) => pill(
+            p,
+            "failed",
+            mark(&ALERT, p.warn),
+            m,
+            Some(small(p, "Copy result", |p: &mut Panel| {
+                p.app.update(|s, tx| s.copy_result(tx))
+            })),
+        ),
+        Mode::Message(m) => pill(p, "message", mark(&ALERT, p.warn), m, None),
     };
     col().w_full().h_full().center().child(content)
 }
