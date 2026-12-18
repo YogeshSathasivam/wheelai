@@ -1,6 +1,10 @@
 use super::*;
-use crate::views::*;
-use rune::{Cx, DoublePress, El, Key, KeyEvent, ScrollSpec, Shortcut, ShortcutModifier, Tx, col};
+use crate::ui::*;
+use crate::views::paint;
+use rune::{
+    Cx, DoublePress, El, Key, KeyEvent, LoopSpec, ScrollSpec, Shortcut, ShortcutModifier, Tx, col,
+    el, row, text,
+};
 use wheelai_core::{Binding, Check};
 
 pub struct Editor {
@@ -263,145 +267,299 @@ pub fn record_key(s: &mut State, e: &KeyEvent, _: &mut Tx) -> bool {
     }
     true
 }
-pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = theme(s, cx);
-    let p = &s.settings;
-    let mut v = col()
-        .gap(12.)
-        .px(24.)
-        .py(22.)
+/// A shortcut as keycaps: `ctrl+shift+space` is ⌃ ⇧ Space on a Mac.
+pub fn caps(key: &str) -> Vec<String> {
+    let mac = cfg!(target_os = "macos");
+    let word = |w: &str| {
+        let mut c = w.chars();
+        c.next()
+            .map(|h| h.to_uppercase().chain(c).collect())
+            .unwrap_or_default()
+    };
+    let modifier = |m: &str| -> String {
+        match (m, mac) {
+            ("ctrl", true) => "⌃".into(),
+            ("alt", true) => "⌥".into(),
+            ("shift", true) => "⇧".into(),
+            ("super", true) => "⌘".into(),
+            ("super", false) => "Win".into(),
+            ("space", _) => "Space".into(),
+            (k, _) if k.chars().count() == 1 => k.to_uppercase(),
+            (k, _) => word(k),
+        }
+    };
+    if let Some(m) = key.strip_prefix("double:") {
+        let (side, name) = m.split_once('_').unwrap_or(("", m));
+        return vec![format!("{} {} ×2", word(side), modifier(name))];
+    }
+    key.split('+')
+        .filter(|k| !k.is_empty())
+        .map(modifier)
+        .collect()
+}
+/// The centred card shown while recording or testing a shortcut.
+fn capture(s: &State, p: Paint, title: String, detail: &str, keys: El, actions: El) -> El {
+    let pulse = el()
+        .size(76., 76.)
+        .center()
+        .child(
+            el().absolute(0., 0.)
+                .size(76., 76.)
+                .radius(38.)
+                .fill(p.soft)
+                .looping(LoopSpec::scale(1.6, 0., 0.86, 1.08)),
+        )
+        .child(logo(p, 48.).radius(24.));
+    col()
+        .key("capture")
         .w_full()
         .h_full()
-        .fill(t.bg)
-        .child(title(t, "Keyboard Shortcuts"));
-    if let Some(id) = &s.editor.active {
-        return v
-            .child(label(t, format!("Record a shortcut for {}", p.name(id))))
-            .child(note(
-                t,
-                "Press a combination or double-tap a left or right modifier.",
-            ))
-            .child(title(t, &show(&s.editor.candidate)))
-            .child(note(t, &s.status))
-            .child(
-                line()
-                    .child(button(t, "Cancel", State::end_recording))
-                    .child(button(
-                        t,
-                        if s.editor.conflict {
-                            "Reassign"
-                        } else {
-                            "Save"
-                        },
-                        State::save_key,
-                    )),
-            );
+        .center()
+        .gap(16.)
+        .fill(p.t.bg)
+        .transition(pop())
+        .child(pulse)
+        .child(
+            col()
+                .gap(4.)
+                .items_center()
+                .child(text(title).font(HEADING).color(p.t.text))
+                .child(note(p, detail)),
+        )
+        .child(
+            row()
+                .min_h(48.)
+                .min_w(260.)
+                .px(16.)
+                .radius(12.)
+                .center()
+                .fill(p.t.card)
+                .border(1., p.t.card_border)
+                .child(keys),
+        )
+        .child(note(p, &s.status))
+        .child(actions)
+}
+fn recording(s: &State, p: Paint, id: &str) -> El {
+    let keys = if s.editor.candidate.is_empty() {
+        note(p, "Waiting for keys…")
+    } else {
+        keycaps(p, &caps(&s.editor.candidate))
+            .key(s.editor.candidate.as_str())
+            .transition(pop())
+    };
+    let save = if s.editor.conflict {
+        danger(p, "Reassign", State::save_key)
+    } else {
+        primary(p, "Save", State::save_key)
+    };
+    capture(
+        s,
+        p,
+        format!("Shortcut for {}", s.settings.name(id)),
+        "Press a combination, or double-tap a left or right modifier. Escape cancels.",
+        keys,
+        line()
+            .child(button(p, "Cancel", State::end_recording))
+            .child(save),
+    )
+}
+fn binding_row(p: Paint, index: usize, b: &Binding, action: &str) -> El {
+    let key = b.key.clone();
+    let a = action.to_string();
+    line()
+        .key(b.key.as_str())
+        .gap(4.)
+        .child(
+            keycaps(p, &caps(&b.key))
+                .role("button")
+                .label(format!("Change {}", show(&b.key)))
+                .focusable(true)
+                .padding(3.)
+                .radius(7.)
+                .hover(p.t.hover)
+                .press_scale(0.95)
+                .opacity(if b.enabled { 1. } else { 0.45 })
+                .help("Record a new shortcut")
+                .on_press(move |s: &mut State| s.begin_record(a.clone(), Some(key.clone()))),
+        )
+        .child(switch(p, "Enabled", b.enabled, move |s: &mut State| {
+            s.change(|p| p.bindings[index].enabled = !p.bindings[index].enabled)
+        }))
+        .child(tool(p, &CLOSE, "Remove shortcut", move |s: &mut State| {
+            s.change(|p| {
+                p.bindings.remove(index);
+            })
+        }))
+}
+fn action_row(s: &State, p: Paint, id: String, name: String) -> El {
+    let ps = &s.settings;
+    let mut keys = col().gap(6.).center_y();
+    let mut any = false;
+    for (index, b) in ps
+        .bindings
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.action == id)
+    {
+        keys = keys.child(binding_row(p, index, b, &id));
+        any = true
     }
-    if s.editor.test {
-        return v
-            .child(label(t, "Try a registered shortcut. No text will be sent."))
-            .child(title(t, &s.status))
-            .child(button(t, "Done", State::end_recording));
+    if !any {
+        keys = keys.child(note(p, "No shortcut"))
     }
-    v = v.child(input(t, "Search actions", &s.editor.search, |s| {
-        &mut s.editor.search
-    }));
-    let mut list = col()
-        .gap(8.)
-        .grow(1.)
-        .min_h(0.)
-        .scroll(ScrollSpec::default());
-    for (i, (id, name)) in p.actions().into_iter().enumerate() {
-        if !name
-            .to_lowercase()
-            .contains(&s.editor.search.text.to_lowercase())
-        {
-            continue;
-        }
-        if matches!(i, 0 | 2 | 15) {
-            list = list.child(note(
-                t,
-                match i {
-                    0 => "GENERAL",
-                    2 => "QUICK ACTIONS",
-                    _ => "SAVED ACTIONS",
-                },
-            ))
-        }
-        let add = id.clone();
-        let reset = id.clone();
-        let mut header = line()
-            .key(id.as_str())
-            .child(label(t, name).grow(1.))
-            .child(button(t, "+ Add", move |s| {
+    let add = id.clone();
+    let reset = id.clone();
+    let mut controls =
+        line()
+            .gap(4.)
+            .child(keys)
+            .child(tool(p, &PLUS, "Add shortcut", move |s: &mut State| {
                 s.begin_record(add.clone(), None)
             }));
-        if p.bindings.iter().any(|b| b.action == id) || matches!(id.as_str(), "wheel" | "rephrase")
-        {
-            header = header.child(button(t, "Reset", move |s| {
-                s.change(|p| {
-                    p.bindings.retain(|b| b.action != reset);
-                    p.bindings.extend(
-                        Preferences::default()
-                            .bindings
-                            .into_iter()
-                            .filter(|b| b.action == reset),
-                    )
-                })
-            }))
-        }
-        list = list.child(header);
-        for (index, b) in p
-            .bindings
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| b.action == id)
-        {
-            let key = b.key.clone();
-            let a = id.clone();
-            let binding = line()
-                .key(b.key.as_str())
-                .child(button(t, show(&key), move |s| {
-                    s.begin_record(a.clone(), Some(key.clone()))
-                }))
-                .child(button(
-                    t,
-                    if b.enabled { "Disable" } else { "Enable" },
-                    move |s| s.change(|p| p.bindings[index].enabled = !p.bindings[index].enabled),
-                ))
-                .child(button(t, "Clear", move |s| {
-                    s.change(|p| {
-                        p.bindings.remove(index);
-                    })
-                }));
-            list = list.child(binding);
+    if any || matches!(id.as_str(), "wheel" | "rephrase") {
+        controls = controls.child(tool(p, &UNDO, "Restore default", move |s: &mut State| {
+            s.change(|p| {
+                p.bindings.retain(|b| b.action != reset);
+                p.bindings.extend(
+                    Preferences::default()
+                        .bindings
+                        .into_iter()
+                        .filter(|b| b.action == reset),
+                )
+            })
+        }))
+    }
+    icon_item(p, action_icon(&id), name, "", controls).key(id.as_str())
+}
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let p = paint(s, cx);
+    if let Some(id) = &s.editor.active {
+        return recording(s, p, id);
+    }
+    if s.editor.test {
+        let heard = if s.status.starts_with("Recognized") {
+            text(s.status.clone())
+                .key(s.status.as_str())
+                .font(STRONG)
+                .color(p.accent)
+                .transition(pop())
+        } else {
+            note(p, "Waiting for a shortcut…")
+        };
+        return capture(
+            s,
+            p,
+            "Test your shortcuts".into(),
+            "Press any registered shortcut. No text will be sent.",
+            heard,
+            primary(p, "Done", State::end_recording),
+        );
+    }
+    let query = s.editor.search.text.trim().to_lowercase();
+    let mut groups: [Vec<El>; 3] = Default::default();
+    for (i, (id, name)) in s.settings.actions().into_iter().enumerate() {
+        if name.to_lowercase().contains(&query) {
+            groups[match i {
+                0 | 1 => 0,
+                2..15 => 1,
+                _ => 2,
+            }]
+            .push(action_row(s, p, id, name))
         }
     }
-    let speed = line()
-        .child(label(t, format!("Double-press interval    {} ms", p.tap_ms)).grow(1.))
-        .child(button(t, "Faster", |s| {
-            s.change(|p| p.tap_ms = (p.tap_ms - 25).max(200))
-        }))
-        .child(button(t, "Slower", |s| {
-            s.change(|p| p.tap_ms = (p.tap_ms + 25).min(600))
-        }));
-    let footer = line()
-        .child(button(t, "Test shortcuts", |s| {
-            s.cancel();
-            s.editor.test = true;
-            s.editor.deadline = Some(Instant::now() + Duration::from_secs(30));
-            s.status = "Waiting for a shortcut…".into()
-        }))
-        .child(button(t, "Restore defaults", |s| {
-            s.change(|p| {
-                p.bindings = Preferences::default().bindings;
-                p.tap_ms = 350
-            })
-        }));
-    v.child(list)
-        .child(speed)
+    let mut list = col().gap(22.).pb(8.);
+    for (rows, title) in groups
+        .into_iter()
+        .zip(["General", "Quick actions", "Saved actions"])
+    {
+        if !rows.is_empty() {
+            list = list.child(section(p, title, title, rows))
+        }
+    }
+    let footer = section(
+        p,
+        "timing",
+        "",
+        [
+            item(
+                p,
+                "Double-press interval",
+                "How quickly a modifier must be tapped twice.",
+                stepper(
+                    p,
+                    format!("{} ms", s.settings.tap_ms),
+                    |s: &mut State| s.change(|p| p.tap_ms = (p.tap_ms - 25).max(200)),
+                    |s: &mut State| s.change(|p| p.tap_ms = (p.tap_ms + 25).min(600)),
+                ),
+            ),
+            row()
+                .px(14.)
+                .py(10.)
+                .gap(8.)
+                .center_y()
+                .child(note(p, &s.status).grow(1.).shrink())
+                .child(button(p, "Restore defaults", |s: &mut State| {
+                    s.change(|p| {
+                        p.bindings = Preferences::default().bindings;
+                        p.tap_ms = 350
+                    })
+                }))
+                .child(primary(p, "Test shortcuts", |s: &mut State| {
+                    s.cancel();
+                    s.editor.test = true;
+                    s.editor.deadline = Some(Instant::now() + Duration::from_secs(30));
+                    s.status = "Waiting for a shortcut…".into()
+                })),
+        ],
+    );
+    let search = row()
+        .w(220.)
+        .gap(6.)
+        .center_y()
+        .child(glyph(p, &SEARCH, 15.))
+        .child(
+            field(
+                p,
+                "Search actions",
+                &s.editor.search,
+                "Search actions",
+                |s| &mut s.editor.search,
+            )
+            .grow(1.),
+        );
+    col()
+        .key("shortcuts")
+        .w_full()
+        .h_full()
+        .px(24.)
+        .pt(22.)
+        .pb(18.)
+        .gap(18.)
+        .fill(p.t.bg)
+        .transition(rise())
+        .child(
+            row()
+                .gap(16.)
+                .center_y()
+                .child(
+                    col()
+                        .gap(4.)
+                        .grow(1.)
+                        .shrink()
+                        .child(text("Keyboard Shortcuts").font(HEADING).color(p.t.text))
+                        .child(note(p, "Click a shortcut to record a new one.")),
+                )
+                .child(search),
+        )
+        .child(
+            col()
+                .grow(1.)
+                .min_h(0.)
+                .scroll(ScrollSpec::default())
+                .child(list),
+        )
         .child(footer)
-        .child(note(t, &s.status))
 }
 #[cfg(test)]
 mod tests {
@@ -415,5 +573,7 @@ mod tests {
         for m in MODS {
             assert_eq!(m.parse::<ShortcutModifier>().unwrap().to_string(), m)
         }
+        assert_eq!(caps("double:right_shift").len(), 1);
+        assert_eq!(caps("ctrl+shift+space").len(), 3);
     }
 }

@@ -14,10 +14,11 @@ impl State {
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
         let shift = match &mode {
-            Mode::Floating => (-170., -170.),
-            _ => (-200., -200.),
+            Mode::Floating => (-190., -190.),
+            _ => (-220., -220.),
         };
-        overlay.update(move |panel, _| {
+        overlay.update(move |panel, tx| {
+            tx.animated();
             panel.actions = actions;
             panel.mode = mode;
             panel.list = list;

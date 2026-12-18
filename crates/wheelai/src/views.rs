@@ -1,512 +1,643 @@
+//! The preferences window: sidebar, page header, toast and the general pages.
 use super::*;
+use crate::ui::{self, *};
 use rune::{
-    Cx, El, ScrollSpec, col, row, text, text_input,
-    tok::{self, Theme, type_},
+    Cx, El, Icon, ScrollSpec, col, el, icon, row, text, text_input,
+    tok::{motion, type_},
 };
-pub fn theme(s: &State, cx: &Cx<State>) -> Theme {
-    tok::theme(match s.settings.appearance.as_str() {
-        "Dark" => true,
-        "Light" => false,
-        _ => cx.system_dark(),
-    })
+
+pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
+    ui::paint(&s.settings.appearance, cx.system_dark())
 }
-pub fn line() -> El {
-    row().gap(8.).center_y()
-}
-pub fn label(t: Theme, name: impl Into<String>) -> El {
-    text(name.into()).font(type_::BODY).color(t.text)
-}
-pub fn note(t: Theme, name: impl Into<String>) -> El {
-    text(name.into()).font(type_::LABEL).color(t.text_secondary)
-}
-pub fn title(t: Theme, name: &str) -> El {
-    text(name.to_string()).font(type_::TITLE).color(t.text)
-}
-pub fn button(t: Theme, name: impl Into<String>, f: impl Fn(&mut State) + 'static) -> El {
-    let name = name.into();
-    let accent = tok::accent(0, true);
-    row()
-        .role("button")
-        .label(name.clone())
-        .focusable(true)
-        .center()
-        .h(30.)
-        .px(10.)
-        .radius(7.)
-        .fill(t.card)
-        .hover(accent.alpha(0.16))
-        .border(1., t.card_border)
-        .on_press(f)
-        .child(label(t, name))
-}
-pub fn input(
-    t: Theme,
-    key: &'static str,
-    value: &TextEdit,
-    edit: fn(&mut State) -> &mut TextEdit,
+const TABS: [(Tab, &str, &Icon); 6] = [
+    (Tab::Start, "Get started", &SPARK),
+    (Tab::General, "General", &SLIDERS),
+    (Tab::Actions, "Actions", &GRID),
+    (Tab::Connection, "AI connection", &PLUG),
+    (Tab::Privacy, "Privacy", &SHIELD),
+    (Tab::About, "About", &INFO),
+];
+const NAV_H: f32 = 32.;
+const NAV_GAP: f32 = 2.;
+const SIDE_W: f32 = 212.;
+
+fn nav_item<M>(
+    p: Paint,
+    name: &'static str,
+    i: &'static Icon,
+    on: bool,
+    f: impl rune::IntoPressHandler<M>,
 ) -> El {
     row()
-        .h(36.)
-        .w_full()
-        .px(9.)
-        .radius(7.)
-        .fill(t.card)
-        .border(1., t.card_border)
+        .key(name)
+        .role("tab")
+        .label(name)
+        .checked(on)
+        .focusable(true)
+        .h(NAV_H)
+        .px(10.)
+        .gap(10.)
+        .radius(8.)
         .center_y()
+        .hover(p.t.hover)
+        .press_scale(0.98)
+        .on_press(f)
+        .child(icon(i, 16.).color(if on { p.accent } else { p.t.text_secondary }))
         .child(
-            text_input(value, type_::BODY)
-                .key(key)
-                .label(key)
-                .placeholder(key, t.text_secondary)
-                .color(t.text)
-                .on_edit(edit),
+            text(name)
+                .font(if on { STRONG } else { type_::BODY })
+                .color(if on { p.t.text } else { p.t.text_secondary })
+                .a11y_hidden(),
         )
 }
-fn page(t: Theme, name: &str) -> El {
-    col().gap(12.).child(title(t, name))
-}
-fn nav(s: &State, t: Theme) -> El {
-    let mut bar = col()
-        .w(154.)
-        .gap(8.)
-        .child(title(t, "wheelai"))
-        .child(note(t, "Your AI, one action away."));
-    for (tab, name) in [
-        (Tab::Start, "Practice"),
-        (Tab::General, "General"),
-        (Tab::Actions, "Actions"),
-        (Tab::Connection, "AI connection"),
-        (Tab::Privacy, "Privacy"),
-        (Tab::About, "About"),
-    ] {
-        let mut b = button(t, name, move |s| {
+fn nav(s: &State, p: Paint) -> El {
+    let at = TABS.iter().position(|t| t.0 == s.tab).unwrap_or(0);
+    let mut items = col()
+        .key("nav")
+        .role("tablist")
+        .gap(NAV_GAP)
+        .motion(motion::SNAP)
+        .child(
+            el().key("nav-indicator")
+                .absolute(0., at as f32 * (NAV_H + NAV_GAP))
+                .size(SIDE_W - 24., NAV_H)
+                .radius(8.)
+                .fill(p.soft)
+                .lead(motion::LEAD, motion::POP)
+                .a11y_hidden(),
+        );
+    for (tab, name, i) in TABS {
+        items = items.child(nav_item(p, name, i, s.tab == tab, move |s: &mut State| {
             if s.demo {
                 s.cancel()
             }
             s.tab = tab;
             s.status.clear()
-        });
-        if s.tab == tab {
-            b = b.fill(tok::accent(0, true).alpha(0.22)).border(0., t.bg)
-        }
-        bar = bar.child(b.key(name));
+        }))
     }
-    bar.child(button(t, "Keyboard Shortcuts", State::open_keys))
-        .child(button(
-            t,
-            if s.paused { "Resume" } else { "Pause" },
-            State::toggle_pause,
+    let brand = line().gap(10.).px(4.).child(logo(p, 30.)).child(
+        col().gap(1.).child(strong(p, "WheelAI")).child(
+            text("Writing tools on a wheel")
+                .font(CAPTION)
+                .color(p.t.text_secondary),
+        ),
+    );
+    let state = if s.paused {
+        chip(p, "Paused", p.warn)
+    } else {
+        chip(p, "Active", p.good)
+    };
+    let footer = col()
+        .gap(8.)
+        .child(nav_item(
+            p,
+            "Keyboard Shortcuts",
+            &KEYBOARD,
+            false,
+            State::open_keys,
         ))
+        .child(
+            row()
+                .px(6.)
+                .center_y()
+                .justify_between()
+                .child(state)
+                .child(if s.paused {
+                    tool(p, &PLAY, "Resume WheelAI", State::toggle_pause)
+                } else {
+                    tool(p, &PAUSE, "Pause WheelAI", State::toggle_pause)
+                }),
+        );
+    col()
+        .w(SIDE_W)
+        .h_full()
+        .px(12.)
+        .pt(20.)
+        .pb(14.)
+        .gap(22.)
+        .fill(p.side)
+        .child(brand)
+        .child(items)
+        .child(el().grow(1.))
+        .child(footer)
+}
+fn header(tab: Tab) -> (&'static str, &'static str) {
+    match tab {
+        Tab::Start => (
+            "Welcome to WheelAI",
+            "Rewrite selected text from any shortcut. Try it safely on the sample below.",
+        ),
+        Tab::General => ("General", "Appearance, timing and how the wheel behaves."),
+        Tab::Actions => (
+            "Actions",
+            "Choose what sits on each of the wheel's eight positions.",
+        ),
+        Tab::Connection => (
+            "AI connection",
+            "WheelAI uses your own Codex CLI sign-in and plan.",
+        ),
+        Tab::Privacy => ("Privacy", "What WheelAI can see, and the apps it ignores."),
+        Tab::About => ("About", "Version, build and support."),
+    }
+}
+fn toast(s: &State, p: Paint) -> El {
+    let bar = row().h(46.).w_full().center();
+    if s.status.is_empty() {
+        return bar;
+    }
+    let ok = matches!(s.status.as_str(), "Saved" | "Restored");
+    bar.child(
+        row()
+            .key(s.status.as_str())
+            .role("status")
+            .h(30.)
+            .px(12.)
+            .gap(8.)
+            .radius(15.)
+            .center_y()
+            .fill(p.t.card)
+            .border(1., p.t.card_border)
+            .shadow(4., 14., p.t.shadow_soft)
+            .transition(rise())
+            .child(icon(if ok { &CHECK } else { &INFO }, 14.).color(if ok {
+                p.good
+            } else {
+                p.accent
+            }))
+            .child(
+                text(s.status.clone())
+                    .font(type_::LABEL)
+                    .color(p.t.text)
+                    .max_w(420.)
+                    .truncate(),
+            ),
+    )
 }
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = theme(s, cx);
+    #[cfg(debug_assertions)]
+    if std::env::var("WHEELAI_PREVIEW").as_deref() == Ok("keys") {
+        return shortcuts::view(s, cx);
+    }
+    let p = paint(s, cx);
     let body = match s.tab {
-        Tab::Start => welcome(s, t),
-        Tab::General => general(s, t),
-        Tab::Actions => actions(s, t),
-        Tab::Connection => connection(s, t),
-        Tab::Privacy => privacy(s, t),
-        Tab::About => page(t, "WheelAI  0.1.0")
-            .child(label(t, "Private development build • Rune + Rust"))
-            .child(note(
-                t,
-                "No automatic updates. Install only verified builds.",
-            ))
-            .child(note(
-                t,
-                "For help, see the local README and compatibility guide.",
-            ))
-            .child(button(t, "Quit WheelAI", |s| {
-                s.cancel();
-                s.handle().quit()
-            })),
+        Tab::Start => welcome(s, p),
+        Tab::General => general(s, p),
+        Tab::Actions => pages::actions(s, p),
+        Tab::Connection => connection(s, p),
+        Tab::Privacy => pages::privacy(s, p),
+        Tab::About => about(p),
     };
+    let (title, sub) = header(s.tab);
+    let page = col()
+        .key(format!("page-{}", s.tab as u8))
+        .gap(22.)
+        .px(28.)
+        .pt(26.)
+        .pb(12.)
+        .transition(rise())
+        .child(
+            col()
+                .gap(4.)
+                .child(text(title).font(HEADING).color(p.t.text))
+                .child(note(p, sub)),
+        )
+        .child(body);
     let content = col()
         .grow(1.)
-        .gap(10.)
+        .min_w(0.)
+        .h_full()
         .child(
-            body.key(format!("tab-{}", s.tab as u8))
-                .scroll(ScrollSpec::default())
+            col()
                 .grow(1.)
-                .min_h(0.),
+                .min_h(0.)
+                .scroll(ScrollSpec::default())
+                .child(page),
         )
-        .child(note(t, &s.status));
+        .child(toast(s, p));
     row()
         .w_full()
         .h_full()
-        .px(22.)
-        .py(22.)
-        .gap(24.)
-        .fill(t.bg)
-        .child(nav(s, t))
+        .fill(p.t.bg)
+        .child(nav(s, p))
+        .child(el().w(1.).h_full().fill(p.t.separator))
         .child(content)
 }
-fn welcome(s: &State, t: Theme) -> El {
-    let mut view = page(t, "Try WheelAI")
-        .child(label(
-            t,
-            "WheelAI is free. Codex uses your existing plan and limits.",
-        ))
-        .child(note(
-            t,
-            "Practice sends only the fixed sample to Codex in the cloud.",
-        ))
-        .child(note(t, ai::BLOCKED))
-        .child(label(t, &s.health))
-        .child(label(
-            t,
-            if wheelai_platform::trusted() {
-                "Accessibility available"
-            } else {
-                "Accessibility required for external selections"
+pub fn health_chip(s: &State, p: Paint) -> El {
+    let c = if s.health.contains("signed in") {
+        p.good
+    } else if s.health.starts_with("Checking") {
+        p.t.text_secondary
+    } else {
+        p.warn
+    };
+    chip(p, &s.health, c)
+}
+pub fn access_chip(p: Paint) -> El {
+    if wheelai_platform::trusted() {
+        chip(p, "Allowed", p.good)
+    } else {
+        chip(p, "Required", p.warn)
+    }
+}
+fn binding(s: &State, action: &str) -> Vec<String> {
+    s.settings
+        .bindings
+        .iter()
+        .find(|b| b.action == action && b.enabled)
+        .map(|b| shortcuts::caps(&b.key))
+        .unwrap_or_else(|| vec!["Not set".into()])
+}
+fn heading(p: Paint, s: &str) -> El {
+    text(s.to_uppercase())
+        .font(type_::SECTION.tracking(0.4))
+        .color(p.t.text_secondary)
+        .ml(4.)
+}
+fn welcome(s: &State, p: Paint) -> El {
+    let practice = text_input(&s.practice, type_::BODY.lh(20.))
+        .key("practice")
+        .label("Practice draft")
+        .color(p.t.text)
+        .padding(14.)
+        .min_h(96.)
+        .radius(10.)
+        .fill(p.t.control_track)
+        .border(1., p.t.card_border)
+        .focus_border(p.accent)
+        .on_edit(|s: &mut State| &mut s.practice);
+    let run = if s.job.is_some() {
+        line()
+            .child(spinner(p, 16.))
+            .child(note(p, "Codex is rewriting…"))
+            .child(button(p, "Cancel", State::cancel))
+    } else if s.undo_demo.is_some() {
+        line()
+            .child(icon(&CHECK, 16.).color(p.good))
+            .child(note(p, "Rewritten"))
+            .child(primary(p, "Undo", State::restore))
+    } else {
+        line().child(primary(p, "Rewrite sample", State::sample))
+    };
+    let tools = row()
+        .gap(8.)
+        .center_y()
+        .child(run.key("run").transition(pop()))
+        .child(el().grow(1.))
+        .child(button(
+            p,
+            "Select all",
+            |s: &mut State, tx: &mut rune::Tx| {
+                tx.focus("practice", true);
+                s.practice.set_selection(0, s.practice.text.len())
             },
         ))
-        .child(button(t, "Permissions and exclusions", |s| {
-            s.tab = Tab::Privacy
+        .child(button(p, "Reset", |s: &mut State| {
+            s.cancel();
+            s.practice = TextEdit::new(ai::SAMPLE)
         }))
-        .child(title(t, "Quick Rephrase"))
-        .child(note(
-            t,
-            "Select the whole sample and double-tap Right Shift.",
-        ))
-        .child(note(t, "Control + Shift + Space opens the wheel."))
-        .child(
-            text_input(&s.practice, type_::BODY)
-                .padding(12.)
-                .radius(9.)
-                .fill(t.card)
-                .border(1., t.card_border)
-                .key("practice")
-                .label("Practice draft")
-                .color(t.text)
-                .min_h(74.)
-                .on_edit(|s: &mut State| &mut s.practice),
-        );
-    let controls = if s.job.is_some() {
-        button(t, "Cancel", State::cancel)
-    } else if s.undo_demo.is_some() {
-        button(t, "Undo", State::restore)
-    } else {
-        button(t, "Run sample", State::sample).fill(tok::accent(0, true).alpha(0.28))
-    };
-    view = view.child(
-        line()
-            .child(controls)
-            .child(
-                row()
-                    .h(30.)
-                    .px(8.)
-                    .radius(7.)
-                    .fill(t.card)
-                    .role("button")
-                    .label("Select sample")
-                    .focusable(true)
-                    .on_press(|s: &mut State, tx: &mut rune::Tx| {
-                        tx.focus("practice", true);
-                        s.practice.set_selection(0, s.practice.text.len())
-                    })
-                    .child(label(t, "Select sample"))
-                    .center(),
-            )
-            .child(button(t, "Reset sample", |s| {
+        .child(button(p, "Open wheel", |s: &mut State| {
+            if s.job.is_none() && !s.paused {
                 s.cancel();
-                s.practice = TextEdit::new(ai::SAMPLE)
-            }))
-            .child(button(t, "Try wheel", |s| {
-                if s.job.is_none() && !s.paused {
-                    s.cancel();
-                    s.demo = true;
-                    s.wheel()
-                }
-            })),
-    );
-    if !s.settings.onboarding_done {
-        view = view.child(button(t, "Enable shortcuts and finish setup", |s| {
-            s.change(|p| p.onboarding_done = true);
-            if s.settings.onboarding_done {
-                s.tab = Tab::General;
-                s.handle().hide()
+                s.demo = true;
+                s.wheel()
             }
-        }))
+        }));
+    let editor = col()
+        .key("try")
+        .gap(12.)
+        .padding(14.)
+        .radius(12.)
+        .fill(p.t.card)
+        .border(1., p.t.card_border)
+        .shadow(1., 2., p.t.shadow_soft)
+        .child(practice)
+        .child(tools);
+    let notice = line()
+        .px(4.)
+        .child(icon(&INFO, 13.).color(p.t.text_secondary))
+        .child(note(
+            p,
+            "Only this fixed sample is sent to Codex while drafts stay disabled.",
+        ));
+    let mut view = col()
+        .gap(22.)
+        .child(
+            col()
+                .gap(8.)
+                .child(heading(p, "Try it"))
+                .child(editor)
+                .child(notice),
+        )
+        .child(section(
+            p,
+            "how",
+            "Shortcuts",
+            [
+                icon_item(
+                    p,
+                    &REPHRASE,
+                    "Quick Rephrase",
+                    "Select text, then double-tap.",
+                    keycaps(p, &binding(s, "rephrase")),
+                ),
+                icon_item(
+                    p,
+                    &WHEEL,
+                    "Action wheel",
+                    "Pick any of eight actions.",
+                    keycaps(p, &binding(s, "wheel")),
+                ),
+            ],
+        ))
+        .child(section(
+            p,
+            "status",
+            "Setup",
+            [
+                icon_item(
+                    p,
+                    &PLUG,
+                    "Codex CLI",
+                    "Signed in with your own account.",
+                    health_chip(s, p),
+                ),
+                icon_item(
+                    p,
+                    &SHIELD,
+                    "Accessibility",
+                    "Lets WheelAI read and replace the selection.",
+                    access_chip(p),
+                ),
+            ],
+        ));
+    if !s.settings.onboarding_done {
+        view = view.child(
+            row()
+                .justify_between()
+                .center_y()
+                .child(note(p, "Shortcuts work everywhere once setup is finished."))
+                .child(primary(p, "Finish setup", |s: &mut State| {
+                    s.change(|p| p.onboarding_done = true);
+                    if s.settings.onboarding_done {
+                        s.tab = Tab::General;
+                        s.handle().hide()
+                    }
+                })),
+        )
     }
     view
 }
-fn connection(s: &State, t: Theme) -> El {
-    page(t, "AI connection")
-        .child(label(t, &s.health))
-        .child(note(
-            t,
-            "Use the official Codex CLI to sign in. WheelAI stores no credentials.",
-        ))
-        .child(note(t, ai::BLOCKED))
-        .child(label(
-            t,
-            "The test sends a fixed sample and may use your quota.",
-        ))
-        .child(
-            line()
-                .child(button(t, "Check again", State::health))
-                .child(if s.job.is_some() {
-                    button(t, "Cancel", State::cancel)
-                } else {
-                    button(t, "Test with sample", |s| {
-                        s.tab = Tab::Start;
-                        s.sample()
-                    })
-                }),
-        )
-}
-fn general(s: &State, t: Theme) -> El {
-    let p = &s.settings;
-    let mut styles = line();
-    for name in ["System", "Light", "Dark"] {
-        styles = styles.child(button(t, name, move |s| {
-            s.change(|p| p.appearance = name.into())
-        }))
-    }
-    page(t, "General")
-        .child(label(t, format!("Appearance · {}", p.appearance)))
-        .child(styles)
-        .child(button(
-            t,
-            if p.login {
-                "Disable launch at login"
-            } else {
-                "Launch at login"
-            },
-            |s| s.change(|p| p.login = !p.login),
-        ))
-        .child(button(
-            t,
-            if p.list {
-                "Use radial menu"
-            } else {
-                "Use accessible list"
-            },
-            |s| s.change(|p| p.list = !p.list),
-        ))
-        .child(button(
-            t,
-            if p.floating {
-                "Disable floating button"
-            } else {
-                "Enable floating button in TextEdit"
-            },
-            |s| s.change(|p| p.floating = !p.floating),
-        ))
-        .child(
-            line()
-                .child(label(t, format!("Selection delay   {} ms", p.delay_ms)))
-                .child(button(t, "−", |s| {
-                    s.change(|p| p.delay_ms = (p.delay_ms - 50).max(100))
-                }))
-                .child(button(t, "+", |s| {
-                    s.change(|p| p.delay_ms = (p.delay_ms + 50).min(2000))
-                })),
-        )
-        .child(
-            line()
-                .child(label(t, format!("Undo   {} seconds", p.undo_seconds)))
-                .child(button(t, "−", |s| {
-                    s.change(|p| p.undo_seconds = (p.undo_seconds - 1).max(3))
-                }))
-                .child(button(t, "+", |s| {
-                    s.change(|p| p.undo_seconds = (p.undo_seconds + 1).min(30))
-                })),
-        )
-        .child(label(t, "Translation language · leave blank to ask"))
-        .child(input(t, "Language", &s.language, |s| &mut s.language))
-        .child(note(
-            t,
-            ai::LANGUAGES
-                .iter()
-                .filter(|v| {
-                    v.to_lowercase()
-                        .contains(&s.language.text.trim().to_lowercase())
+fn language_chips(s: &State, p: Paint) -> El {
+    let query = s.language.text.trim().to_lowercase();
+    let mut chips = row().gap(6.).flex_wrap();
+    for l in ai::LANGUAGES
+        .iter()
+        .copied()
+        .filter(|v| v.to_lowercase().contains(&query))
+        .take(8)
+    {
+        let on = s.settings.language == l;
+        chips = chips.child(
+            row()
+                .key(l)
+                .role("button")
+                .label(l)
+                .focusable(true)
+                .h(26.)
+                .px(10.)
+                .radius(13.)
+                .center()
+                .fill(if on { p.soft } else { p.t.control_track })
+                .hover_fill(if on { p.soft } else { p.t.control_off })
+                .press_scale(0.95)
+                .on_press(move |s: &mut State| {
+                    s.language = TextEdit::new(l);
+                    s.change(|p| p.language = l.into())
                 })
-                .copied()
-                .take(6)
-                .collect::<Vec<_>>()
-                .join(" · "),
-        ))
-        .child(button(t, "Save language", |s| {
+                .child(
+                    text(l)
+                        .font(type_::LABEL)
+                        .color(if on { p.accent } else { p.t.text })
+                        .a11y_hidden(),
+                ),
+        )
+    }
+    chips
+}
+fn general(s: &State, p: Paint) -> El {
+    let ps = &s.settings;
+    let theme = ["System", "Light", "Dark"];
+    let at = theme.iter().position(|v| *v == ps.appearance).unwrap_or(0);
+    let language = row()
+        .gap(8.)
+        .center_y()
+        .child(
+            col()
+                .gap(2.)
+                .grow(1.)
+                .shrink()
+                .child(label(p, "Default language"))
+                .child(note(
+                    p,
+                    if ps.language.is_empty() {
+                        "Translate asks every time."
+                    } else {
+                        "Translate uses this language."
+                    },
+                )),
+        )
+        .child(
+            field(p, "Language", &s.language, "Ask every time", |s| {
+                &mut s.language
+            })
+            .w(160.),
+        )
+        .child(button(p, "Save", |s: &mut State| {
             let l = s.language.text.trim().to_string();
             if l.is_empty() || ai::LANGUAGES.iter().any(|v| v.eq_ignore_ascii_case(&l)) {
                 s.change(|p| p.language = l)
             } else {
                 s.status = "Choose a listed language".into()
             }
-        }))
+        }));
+    col()
+        .gap(22.)
+        .child(section(
+            p,
+            "look",
+            "Appearance",
+            [item(
+                p,
+                "Theme",
+                "Match macOS or choose a fixed look.",
+                segmented(p, "theme", &theme, at, |s: &mut State, v| {
+                    s.change(|p| p.appearance = v.into())
+                }),
+            )],
+        ))
+        .child(section(
+            p,
+            "behaviour",
+            "Behaviour",
+            [
+                item(
+                    p,
+                    "Launch at login",
+                    "Start quietly in the menu bar.",
+                    switch(p, "Launch at login", ps.login, |s: &mut State| {
+                        s.change(|p| p.login = !p.login)
+                    }),
+                ),
+                item(
+                    p,
+                    "Accessible list",
+                    "Show actions as a list instead of a wheel.",
+                    switch(p, "Accessible list", ps.list, |s: &mut State| {
+                        s.change(|p| p.list = !p.list)
+                    }),
+                ),
+                item(
+                    p,
+                    "Floating button",
+                    "Offer the wheel next to a selection in TextEdit.",
+                    switch(p, "Floating button", ps.floating, |s: &mut State| {
+                        s.change(|p| p.floating = !p.floating)
+                    }),
+                ),
+                item(
+                    p,
+                    "Selection delay",
+                    "Wait before showing the floating button.",
+                    stepper(
+                        p,
+                        format!("{} ms", ps.delay_ms),
+                        |s: &mut State| s.change(|p| p.delay_ms = (p.delay_ms - 50).max(100)),
+                        |s: &mut State| s.change(|p| p.delay_ms = (p.delay_ms + 50).min(2000)),
+                    ),
+                ),
+                item(
+                    p,
+                    "Undo window",
+                    "How long Undo stays available.",
+                    stepper(
+                        p,
+                        format!("{} s", ps.undo_seconds),
+                        |s: &mut State| s.change(|p| p.undo_seconds = (p.undo_seconds - 1).max(3)),
+                        |s: &mut State| s.change(|p| p.undo_seconds = (p.undo_seconds + 1).min(30)),
+                    ),
+                ),
+            ],
+        ))
+        .child(section(
+            p,
+            "translate",
+            "Translation",
+            [col()
+                .px(14.)
+                .py(12.)
+                .gap(12.)
+                .child(language)
+                .child(language_chips(s, p))],
+        ))
 }
-fn privacy(s: &State, t: Theme) -> El {
-    let mut v = page(t, "Privacy")
-        .child(label(
-            t,
-            "Accessibility identifies and verifies the selected range.",
-        ))
-        .child(note(
-            t,
-            "No draft history, clipboard monitoring or content analytics.",
-        ))
-        .child(note(t, "Only use approved accounts for work content."));
-    #[cfg(target_os = "macos")]
-    {
-        v = v.child(button(t, "Open Accessibility Settings", |_| {
-            let _ = std::process::Command::new("/usr/bin/open")
-                .arg(
-                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-                )
-                .spawn();
-        }));
-    }
-    v = v
-        .child(label(t, "Excluded app name or bundle identifier"))
-        .child(input(t, "Excluded app", &s.exclusion, |s| &mut s.exclusion))
-        .child(button(t, "Exclude application", |s| {
-            let name = s.exclusion.text.trim().to_string();
-            s.change(|p| {
-                if !p.excluded.contains(&name) {
-                    p.excluded.push(name)
-                }
-            });
-            s.exclusion = TextEdit::new("")
-        }));
-    for (i, e) in s.settings.excluded.iter().enumerate() {
-        v = v.child(
-            line()
-                .child(label(t, e))
-                .child(button(t, "Remove", move |s| {
-                    s.change(|p| {
-                        p.excluded.remove(i);
-                    })
-                })),
-        )
-    }
-    v.child(button(t, "Reset local preferences…", |s| {
-        if s.status == "Click reset again to confirm" {
-            s.cancel();
-            s.change(|p| *p = Preferences::default());
+fn connection(s: &State, p: Paint) -> El {
+    let test = if s.job.is_some() {
+        line()
+            .child(spinner(p, 16.))
+            .child(button(p, "Cancel", State::cancel))
+    } else {
+        line().child(primary(p, "Test with sample", |s: &mut State| {
             s.tab = Tab::Start;
-            s.language = TextEdit::new("")
-        } else {
-            s.status = "Click reset again to confirm".into()
-        }
-    }))
-}
-fn actions(s: &State, t: Theme) -> El {
-    let mut v = page(t, "Action library").child(label(
-        t,
-        "Select a wheel position, then choose an action to pin.",
-    ));
-    let mut slots = line();
-    for i in 0..8 {
-        slots = slots.child(button(t, format!("{}", i + 1), move |s| s.slot = i))
-    }
-    v = v.child(slots).child(note(
-        t,
-        format!(
-            "Position {} · {}",
-            s.slot + 1,
-            s.settings.name(&s.settings.wheel[s.slot])
-        ),
-    ));
-    v = v
-        .child(input(t, "Action name", &s.name, |s| &mut s.name))
-        .child(input(t, "Instruction", &s.instruction, |s| {
-            &mut s.instruction
+            s.sample()
         }))
-        .child(button(
-            t,
-            if s.editing.is_some() {
-                "Update action"
-            } else {
-                "Save custom action"
-            },
-            save_action,
-        ));
-    for (id, name) in s.settings.actions().into_iter().skip(2) {
-        let b = button(t, "Pin", move |s| {
-            let slot = s.slot;
-            s.change(|p| {
-                if let Some(old) = p.wheel.iter().position(|v| v == &id) {
-                    p.wheel.swap(old, slot)
-                } else {
-                    p.wheel[slot] = id.clone()
-                }
-            })
-        });
-        v = v.child(line().child(label(t, name).grow(1.)).child(b))
-    }
-    for (i, a) in s.settings.saved.iter().enumerate() {
-        let row = line()
-            .child(label(t, &a.name).grow(1.))
-            .child(button(t, "Edit", move |s| {
-                let a = &s.settings.saved[i];
-                s.name = TextEdit::new(&a.name);
-                s.instruction = TextEdit::new(&a.instruction);
-                s.editing = Some(a.id.clone())
-            }))
-            .child(button(t, "↑", move |s| {
-                s.change(|p| p.saved.swap(i, i.saturating_sub(1)))
-            }))
-            .child(button(
-                t,
-                if a.enabled { "Disable" } else { "Enable" },
-                move |s| {
-                    s.change(|p| {
-                        let a = &mut p.saved[i];
-                        a.enabled = !a.enabled;
-                        if !a.enabled {
-                            let id = a.id.clone();
-                            p.unpin(&id)
-                        }
-                    })
-                },
-            ))
-            .child(button(t, "Delete", move |s| {
-                let confirm = format!("Confirm deletion of {}", s.settings.saved[i].name);
-                if s.status == confirm {
-                    s.change(|p| {
-                        let a = p.saved.remove(i);
-                        p.unpin(&a.id)
-                    });
-                    s.editing = None
-                } else {
-                    s.status = confirm
-                }
-            }));
-        v = v.child(row)
-    }
-    v
+    };
+    col()
+        .gap(22.)
+        .child(section(
+            p,
+            "codex",
+            "Codex CLI",
+            [
+                icon_item(
+                    p,
+                    &PLUG,
+                    "Status",
+                    "Signed executable, pinned version.",
+                    health_chip(s, p),
+                ),
+                item(
+                    p,
+                    "Sign in",
+                    "Use the official Codex CLI. WheelAI stores no credentials.",
+                    button(p, "Check again", State::health),
+                ),
+                item(
+                    p,
+                    "Test",
+                    "Sends the fixed sample and may use your quota.",
+                    test,
+                ),
+            ],
+        ))
+        .child(section(
+            p,
+            "isolation",
+            "Isolation",
+            [
+                icon_item(
+                    p,
+                    &SHIELD,
+                    "Read-only sandbox",
+                    "No shell, apps, plugins, web search or project files.",
+                    el(),
+                ),
+                icon_item(
+                    p,
+                    &CHECK,
+                    "Strict replies",
+                    "Unexpected events or extra commentary are rejected.",
+                    el(),
+                ),
+                icon_item(p, &ALERT, "Drafts disabled", ai::BLOCKED, el()),
+            ],
+        ))
 }
-fn save_action(s: &mut State) {
-    let id = s.editing.clone().unwrap_or_else(|| {
-        format!(
-            "user-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        )
-    });
-    let name = s.name.text.trim().to_string();
-    let instruction = s.instruction.text.trim().to_string();
-    s.change(|p| {
-        if let Some(a) = p.saved.iter_mut().find(|a| a.id == id) {
-            a.name = name;
-            a.instruction = instruction
-        } else {
-            p.saved.push(wheelai_core::Saved {
-                id,
-                name,
-                instruction,
-                enabled: true,
-            })
-        }
-    });
-    if s.status == "Saved" {
-        s.editing = None;
-        s.name = TextEdit::new("");
-        s.instruction = TextEdit::new("")
-    }
+fn about(p: Paint) -> El {
+    let hero = line().gap(16.).child(logo(p, 56.).hover_scale(1.06)).child(
+        col()
+            .gap(4.)
+            .child(text("WheelAI 0.1.0").font(HEADING).color(p.t.text))
+            .child(note(p, "Private development build · Rune and Rust"))
+            .child(row().child(chip(p, "macOS", p.accent))),
+    );
+    col().gap(22.).child(hero).child(section(
+        p,
+        "notes",
+        "",
+        [
+            icon_item(
+                p,
+                &SHIELD,
+                "Updates",
+                "No automatic updates. Install only verified builds.",
+                el(),
+            ),
+            icon_item(
+                p,
+                &INFO,
+                "Help",
+                "See the local README and compatibility guide.",
+                el(),
+            ),
+            item(
+                p,
+                "Quit WheelAI",
+                "Shortcuts stop until you open it again.",
+                danger(p, "Quit", |s: &mut State| {
+                    s.cancel();
+                    s.handle().quit()
+                }),
+            ),
+        ],
+    ))
 }

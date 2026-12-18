@@ -1,8 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 #[cfg(test)]
 mod native_tests;
+mod pages;
 mod panel;
 mod shortcuts;
+mod ui;
 mod views;
 mod workflow;
 use panel::Panel;
@@ -230,15 +232,23 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
     )
     .ok()
 }
+/// Headless previews of each page: `wheelai --snap out.png --scene actions`.
+type Scene = (&'static str, fn(&mut State));
+const SCENES: &[Scene] = &[
+    ("start", |s| s.tab = Tab::Start),
+    ("general", |s| s.tab = Tab::General),
+    ("actions", |s| s.tab = Tab::Actions),
+    ("connection", |s| s.tab = Tab::Connection),
+    ("privacy", |s| s.tab = Tab::Privacy),
+    ("about", |s| s.tab = Tab::About),
+];
 fn main() {
     let state = State::new();
     let quiet = state.settings.onboarding_done;
-    let mut app = App::new(AppSpec::new(
-        "WheelAI",
-        (700., 600.),
-        State::new,
-        views::view,
-    ))
+    let mut app = App::new(AppSpec {
+        scenes: SCENES,
+        ..AppSpec::new("WheelAI", (780., 600.), State::new, views::view)
+    })
     .keep_running()
     .accessory()
     .on_close(|s, _| {
@@ -248,11 +258,11 @@ fn main() {
     });
     let h = app.handle();
     let overlay = app.overlay(
-        OverlaySpec::new("WheelAI actions", (400., 400.), panel::view)
+        OverlaySpec::new("WheelAI actions", (440., 440.), panel::view)
             .options(OverlayOptions {
                 display: DisplayTarget::UnderPointer,
                 placement: Some(OverlayPlacement::AtPointer {
-                    offset: (-200., -200.),
+                    offset: (-220., -220.),
                 }),
                 input: OverlayInput::Regions,
                 keys: KeyPolicy::OnDemand,
