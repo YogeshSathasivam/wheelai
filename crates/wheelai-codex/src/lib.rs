@@ -183,6 +183,10 @@ pub fn rewrite(
     if !model_id(&model.id) {
         return Err("Choose a model");
     }
+    // Cancelled before it started: don't look for or start a provider at all.
+    if cancel.load(Ordering::Acquire) {
+        return Err("Cancelled");
+    }
     #[cfg(debug_assertions)]
     if std::env::var_os("WHEELAI_OFFLINE").is_some() {
         thread::sleep(Duration::from_millis(1200));
