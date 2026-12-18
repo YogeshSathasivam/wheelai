@@ -158,6 +158,10 @@ pub fn steps(s: &State, p: Paint) -> El {
             "Allow Accessibility",
             if done[0] {
                 "WheelAI can read and replace the text you select.".to_string()
+            } else if s.asked_access {
+                // After an update the old entry stays switched on but no longer matches.
+                "Already on in the list? Select WheelAI, click −, then click Allow… again."
+                    .to_string()
             } else {
                 "So WheelAI can read and replace the text you select.".to_string()
             },

@@ -24,7 +24,6 @@ use std::{
 pub use warm::shutdown;
 use wheelai_core::{validate_output, validate_text};
 
-pub use codex::VERSION;
 pub type Check<T> = Result<T, &'static str>;
 
 const RULES: &str = "You are WheelAI, a text rewriting tool. Apply `instruction` to `text` and \

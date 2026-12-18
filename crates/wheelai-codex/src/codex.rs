@@ -1,7 +1,8 @@
-//! Codex CLI: a signed, version-pinned executable with every feature switched off but request
-//! compression and fast mode. Rewrites run `exec` with no user config, rules or project docs,
-//! web search off, a read-only sandbox and one exact event sequence. Models, plan and usage come
-//! from the app server's `model/list`, `account/read` and `account/rateLimits/read`.
+//! Codex CLI: OpenAI's signed executable, whatever its version, with every feature switched off
+//! but request compression and fast mode. Rewrites run `exec` with no user config, rules or
+//! project docs, web search off and a read-only sandbox, and the reply must be one final answer
+//! with no tool use. Models, plan and usage come from the app server's `model/list`,
+//! `account/read` and `account/rateLimits/read`.
 use super::*;
 use serde_json::json;
 use std::{
@@ -9,7 +10,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-pub const VERSION: &str = "codex-cli 0.147.0";
 /// Enabled features this build keeps. Every other enabled feature is turned off per request.
 const KEEP: [&str; 2] = ["enable_request_compression", "fast_mode"];
 
@@ -47,11 +47,9 @@ fn provider(cancel: &AtomicBool) -> Check<Arc<Provider>> {
     }
     let executable = binary()?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    // Any release runs: what keeps it safe is reading its own feature list and switching off
+    // everything enabled, so a feature added later is off too.
     let probe = Session::new(&executable, 15, cancel)?;
-    let (_, version) = probe.invoke(dir.path(), &["--version"], "")?;
-    if version.trim_ascii() != VERSION.as_bytes() {
-        return Err("Codex version outside the tested range");
-    }
     let (ok, list) = probe.invoke(dir.path(), &["features", "list"], "")?;
     if !ok {
         return Err("Cannot read Codex features");
@@ -75,7 +73,8 @@ fn features(raw: &[u8]) -> Check<Vec<String>> {
             || !matches!(state, "true" | "false")
             || !name
                 .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                // Newer releases name sub-features with a dot (`guardianv3.shadow_enabled`).
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.'))
         {
             return Err("Unexpected Codex features");
         }
@@ -197,13 +196,30 @@ fn parse(raw: &[u8]) -> Check<String> {
         }
         let event: Value = serde_json::from_slice(line).map_err(|_| "Malformed event")?;
         let item = &event["item"];
+        let kind = item["type"].as_str();
+        let item_event = matches!(
+            event["type"].as_str(),
+            Some("item.started" | "item.updated" | "item.completed")
+        );
         match event["type"].as_str() {
             Some("thread.started") if phase == 0 => phase = 1,
-            // Start-up notices, such as a disabled feature, arrive before the turn.
-            Some("item.completed") if phase == 1 && item["type"] == "error" => {}
+            // Notices, such as a disabled feature, which newer releases label as warnings.
+            Some("item.completed") if matches!(phase, 1 | 2) && kind == Some("error") => {}
             Some("turn.started") if phase == 1 => phase = 2,
             Some("turn.completed") if phase == 3 => phase = 4,
-            Some("item.completed") if item["type"] == "agent_message" && phase == 2 => {
+            // Newer releases stream the model's reasoning and the message as it's written, and
+            // may add commentary before the final answer. None of it is the reply or a tool.
+            _ if phase == 2 && item_event && kind == Some("reasoning") => {}
+            _ if phase == 2
+                && item_event
+                && kind == Some("agent_message")
+                && (event["type"] != "item.completed" || item["phase"] == "commentary") => {}
+            // The reply: a message with no phase (older releases) or the final answer.
+            Some("item.completed")
+                if phase == 2
+                    && kind == Some("agent_message")
+                    && item.get("phase").is_none_or(|p| *p == "final_answer") =>
+            {
                 let value = item["text"].as_str().ok_or("Missing response")?;
                 phase = 3;
                 result = Some(reply(value)?)
@@ -287,6 +303,45 @@ mod tests {
 {"type":"item.completed","item":{"type":"agent_message","text":"{\"text\":\"OK\"}"}}
 {"type":"turn.completed"}"#;
         assert_eq!(parse(raw.as_bytes()).unwrap(), "OK");
+        // Newer releases: a warning-severity notice, reasoning, a streamed message and
+        // commentary before the final answer.
+        let newer = r#"{"type":"thread.started","thread_id":"t"}
+{"type":"item.completed","item":{"type":"error","message":"notice","severity":"warning"}}
+{"type":"turn.started"}
+{"type":"item.started","item":{"type":"reasoning","text":""}}
+{"type":"item.completed","item":{"type":"reasoning","text":"thinking"}}
+{"type":"item.completed","item":{"type":"error","message":"notice","severity":"warning"}}
+{"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"working"}}
+{"type":"item.started","item":{"type":"agent_message","phase":"final_answer","text":""}}
+{"type":"item.updated","item":{"type":"agent_message","phase":"final_answer","text":"{\"te"}}
+{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"{\"text\":\"OK\"}"}}
+{"type":"turn.completed","usage":{}}"#;
+        assert_eq!(parse(newer.as_bytes()).unwrap(), "OK");
+        // Tools fail at any point, as does a phase that isn't the answer or commentary, and a
+        // second answer.
+        for bad in [
+            r#"{"type":"item.started","item":{"type":"command_execution"}}"#,
+            r#"{"type":"item.completed","item":{"type":"web_search"}}"#,
+            r#"{"type":"item.completed","item":{"type":"file_change"}}"#,
+            r#"{"type":"item.completed","item":{"type":"mcp_tool_call"}}"#,
+            r#"{"type":"item.completed","item":{"type":"agent_message","phase":1,"text":"{\"text\":\"OK\"}"}}"#,
+            r#"{"type":"item.completed","item":{"type":"agent_message","phase":null,"text":"{\"text\":\"OK\"}"}}"#,
+        ] {
+            let tampered = newer.replace(
+                r#"{"type":"item.completed","item":{"type":"reasoning","text":"thinking"}}"#,
+                bad,
+            );
+            assert!(parse(tampered.as_bytes()).is_err(), "{bad}");
+        }
+        let twice = newer.replace(
+            r#"{"type":"turn.completed","usage":{}}"#,
+            concat!(
+                r#"{"type":"item.completed","item":{"type":"agent_message","text":"{\"text\":\"NO\"}"}}"#,
+                "\n",
+                r#"{"type":"turn.completed"}"#
+            ),
+        );
+        assert!(parse(twice.as_bytes()).is_err());
         assert!(parse(raw.replace("completed", "failed").as_bytes()).is_err());
         let limit = r#"{"type":"thread.started"}
 {"type":"turn.started"}
@@ -301,6 +356,16 @@ mod tests {
         let raw = b"apps  stable  true\nshell_tool stable true\nfast_mode stable true\nold removed true\nx under development false\na stable false\nb stable false\nc stable false\nd stable false\ne stable false\n";
         assert_eq!(features(raw).unwrap(), ["apps", "shell_tool"]);
         assert!(features(b"apps stable maybe\n").is_err());
+        let dotted = [
+            &raw[..],
+            b"guardianv3.shadow_enabled under development true\n",
+        ]
+        .concat();
+        assert_eq!(
+            features(&dotted).unwrap(),
+            ["apps", "shell_tool", "guardianv3.shadow_enabled"]
+        );
+        assert!(features(b"Bad-Name stable true\n").is_err());
         assert!(features(b"").is_err());
     }
     #[test]

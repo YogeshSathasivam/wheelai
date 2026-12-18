@@ -41,8 +41,10 @@ Any step that sees something unexpected stops without editing and says why.
 `wheelai-codex` runs the providers' own signed command-line tools, never their APIs or
 credentials:
 
-- **Codex:** the `codex` CLI, version-checked, with every feature, tool and web search turned
-  off, in a temporary folder.
+- **Codex:** OpenAI's signed `codex` CLI, any version, in a temporary folder. WheelAI reads its
+  `features list` and switches off everything enabled, so features a later release adds are off
+  too; tools and web search are off. Of `exec --json`'s events it skips notices, reasoning,
+  streamed updates and commentary, takes one final answer, and refuses any tool.
 - **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions. A warm
   `copilot --acp` process (`warm.rs`) keeps replies to about three seconds.
 

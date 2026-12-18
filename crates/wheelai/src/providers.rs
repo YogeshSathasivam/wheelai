@@ -367,7 +367,7 @@ fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
             ),
     )
 }
-/// The tested Codex is older than the one its installers give today; say so plainly.
+/// A Copilot release outside the tested line; say so plainly. Codex runs any release.
 fn version_note(kind: Kind, e: &str) -> Option<String> {
     e.ends_with("version outside the tested range").then(|| {
         format!(
@@ -507,15 +507,12 @@ mod tests {
             assert!(setup(kind, e).is_some(), "{e}");
             assert!(installable(&Link::Failed(e)));
         }
-        for e in [
-            "Sign in to Codex",
-            "Codex version outside the tested range",
-            "Cannot reach the AI",
-        ] {
+        for e in ["Sign in to Codex", "Cannot reach the AI"] {
             assert!(setup(Kind::Codex, e).is_none(), "{e}");
             assert!(!installable(&Link::Failed(e)));
         }
-        assert!(version_note(Kind::Codex, "Codex version outside the tested range").is_some());
+        assert!(setup(Kind::Copilot, "Copilot version outside the tested range").is_none());
+        assert!(version_note(Kind::Copilot, "Copilot version outside the tested range").is_some());
         // Only the makers' installers and Homebrew: never npm, which isn't the signed build.
         for kind in Kind::ALL {
             let s = setup(kind, "Install the CLI").unwrap();

@@ -45,7 +45,9 @@ some text, run an action and undo it.
   say why. Never send messages or press Enter in another app.
 - **Rune stays pinned.** Move the Rune revision on purpose and test both platforms.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
-  Codex or Copilot is started.
+  Codex or Copilot is started. WheelAI runs whatever Codex is installed; when a release changes
+  its output, run `WHEELAI_PROBE=codex cargo test -p wheelai-codex live_probe -- --ignored
+  --nocapture` against it.
 
 ## Commit messages and releases
 
