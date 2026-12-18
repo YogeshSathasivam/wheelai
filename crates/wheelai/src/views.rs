@@ -349,6 +349,13 @@ fn settings(s: &State, p: Paint) -> Page {
     let ps = &s.settings;
     let theme = ["System", "Light", "Dark"];
     let at = theme.iter().position(|v| *v == ps.appearance).unwrap_or(0);
+    let moods = ["Lively", "Calm", "Minimal"];
+    let mood = moods.iter().position(|v| *v == ps.personality).unwrap_or(0);
+    let how = [
+        "Celebrates each action and answers taps.",
+        "A gentle nod when an action lands.",
+        "Holds still, but its face still reacts.",
+    ][mood];
     Page::new()
         .child(group(
             p,
@@ -361,6 +368,14 @@ fn settings(s: &State, p: Paint) -> Page {
                     "",
                     segmented(p, "theme", &theme, at, |s: &mut State, v| {
                         s.change(|p| p.appearance = v.into())
+                    }),
+                ),
+                item(
+                    p,
+                    "Orbit",
+                    how,
+                    segmented(p, "personality", &moods, mood, |s: &mut State, v| {
+                        s.change(|p| p.personality = v.into())
                     }),
                 ),
                 login::item_view(s, p),
@@ -448,7 +463,7 @@ fn credit(p: Paint) -> El {
     let link = |words: &str, label: String| {
         text(words.to_string())
             .font(SMALL)
-            .color(p.accent)
+            .color(p.accent_text)
             .href(AUTHOR.1)
             .label(label)
             .help(AUTHOR.1)
@@ -485,7 +500,7 @@ fn about(s: &State, p: Paint) -> Page {
             text(words)
                 .key(format!("said-{}", s.boops))
                 .font(LABEL)
-                .color(p.accent)
+                .color(p.accent_text)
                 .mt(4.)
                 .transition(pop()),
         )

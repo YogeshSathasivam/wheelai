@@ -144,3 +144,19 @@ fn catalog() {
     p.saved.clear();
     p.validate().unwrap()
 }
+#[test]
+fn personality() {
+    let mut p = Preferences::default();
+    assert_eq!(p.personality, "Lively");
+    // Lively is left out of the file, so older files load and are written unchanged.
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(!json.contains("personality"));
+    let back: Preferences = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.personality, "Lively");
+    p.personality = "Calm".into();
+    assert!(p.validate().is_ok());
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(json.contains(r#""personality":"Calm""#));
+    p.personality = "Wild".into();
+    assert!(p.validate().is_err());
+}

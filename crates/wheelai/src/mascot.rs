@@ -5,6 +5,7 @@ use rune::{
     Beat, Color, Easing, El, LoopSpec, Sequence, Shape, Spring, SpringPair, Transition, el, oklch,
 };
 use std::f32::consts::{FRAC_PI_4, TAU};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 pub fn ink() -> Color {
     oklch(0.29, 0.042, 224.)
@@ -40,6 +41,34 @@ pub enum Mood {
     Sleepy,
     /// Nothing went wrong, but there's nothing to do yet: a tilt and a question mark.
     Puzzled,
+}
+/// How much Orbit moves, from Settings. Every Orbit follows it, so it's kept here rather than
+/// passed to each one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Personality {
+    /// Celebrates each action in its own way, blinks and answers taps.
+    Lively,
+    /// Shows how it feels with a gentle nod: no spins, wobbles, sparkles or hearts.
+    Calm,
+    /// Its face changes but it holds still, except the wedge that shows work in progress.
+    Minimal,
+}
+static PERSONALITY: AtomicU8 = AtomicU8::new(0);
+/// Sets how much every Orbit moves, from the preference's name.
+pub fn set_personality(name: &str) {
+    let n = match name {
+        "Calm" => 1,
+        "Minimal" => 2,
+        _ => 0,
+    };
+    PERSONALITY.store(n, Ordering::Relaxed)
+}
+pub fn personality() -> Personality {
+    match PERSONALITY.load(Ordering::Relaxed) {
+        1 => Personality::Calm,
+        2 => Personality::Minimal,
+        _ => Personality::Lively,
+    }
 }
 /// How Orbit acts out a finished action while [`Mood::Happy`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -155,7 +184,13 @@ impl Orbit {
             }
         }
         let mut ring = layer(a).key("ring");
-        let cheer = self.cheer;
+        let (lively, still) = match personality() {
+            Personality::Lively => (true, false),
+            Personality::Calm => (false, false),
+            Personality::Minimal => (false, true),
+        };
+        // Calm and Minimal nod (or, still, just smile) whatever the action.
+        let cheer = if lively { self.cheer } else { Cheer::Nod };
         if mood == Mood::Happy {
             let spin = match cheer {
                 Cheer::Spin | Cheer::Hop => Some(SPIN),
@@ -171,7 +206,7 @@ impl Orbit {
                 .key(format!("wedge-{k}"))
                 .rotate(k as f32 * FRAC_PI_4)
                 .shape(wedge(76., 54., 15., mint(), u));
-            if self.bloom {
+            if self.bloom && !still {
                 w = w
                     .transition(
                         Transition::scale(0.5)
@@ -225,7 +260,7 @@ impl Orbit {
                     .shape(mouth(mood, u)),
             )
             .child(
-                eyes(mood, cheer, a, u)
+                eyes(mood, cheer, still, a, u)
                     .offset(gx * 4.5 * u, gy * 4.5 * u)
                     .offset_motion(LOOK),
             );
@@ -239,6 +274,8 @@ impl Orbit {
             .child(ring)
             .child(face);
         let body = match mood {
+            Mood::Happy if still => body,
+            Mood::Happy if !lively => body.looping(LoopSpec::sequence(Sequence::new(NOD))),
             Mood::Happy => {
                 let beats = match cheer {
                     Cheer::Hop => HOP_UP,
@@ -255,26 +292,25 @@ impl Orbit {
                         sparkles(a, u, self.zoom > 1.)
                     })
             }
-            Mood::Puzzled => body
-                .looping(LoopSpec::sequence(Sequence::new(TILT)))
-                .child(cue(
-                    a,
-                    {
-                        // Inside the round plate, which a close-up clips to.
-                        let mark = "M65 59Q65 51 72 51Q79 51 79 58Q79 63 72 66V69M72 75.5V76";
-                        art()
-                            .stroke_svg(mark, 8.5 * u, LineCap::Round, cream())
-                            .stroke_svg(mark, 3.8 * u, LineCap::Round, ink())
-                    },
-                    PONDER,
-                )),
-            Mood::Oops => body
-                .looping(LoopSpec::sequence(Sequence::new(WOBBLE)))
-                .child(cue(
-                    a,
-                    art().fill_svg("M131 68q-7 10 0 15q7-5 0-15Z", sky()),
-                    DRIP,
-                )),
+            Mood::Puzzled => wiggle(body, lively, TILT).child(cue(
+                a,
+                {
+                    // Inside the round plate, which a close-up clips to.
+                    let mark = "M65 59Q65 51 72 51Q79 51 79 58Q79 63 72 66V69M72 75.5V76";
+                    art()
+                        .stroke_svg(mark, 8.5 * u, LineCap::Round, cream())
+                        .stroke_svg(mark, 3.8 * u, LineCap::Round, ink())
+                },
+                PONDER,
+                still,
+            )),
+            Mood::Oops => wiggle(body, lively, WOBBLE).child(cue(
+                a,
+                art().fill_svg("M131 68q-7 10 0 15q7-5 0-15Z", sky()),
+                DRIP,
+                still,
+            )),
+            Mood::Thinking if still => body,
             Mood::Thinking => body.looping(LoopSpec::sequence(Sequence::new(BREATHE).repeating())),
             Mood::Sleepy => body.child(cue(
                 a,
@@ -282,6 +318,7 @@ impl Orbit {
                     .stroke_svg("M105 74h8l-8 9h8", 2.6 * u, LineCap::Round, ink())
                     .stroke_svg("M116 65h5l-5 6h5", 2. * u, LineCap::Round, ink()),
                 DOZE,
+                still,
             )),
             Mood::Idle => body,
         };
@@ -338,7 +375,15 @@ fn mouth(mood: Mood, u: f32) -> Shape {
         Mood::Puzzled => line("M95 113.5Q100 111 105 112", 3.),
     }
 }
-fn eyes(mood: Mood, cheer: Cheer, s: f32, u: f32) -> El {
+/// Plays `beats` on the body only when Orbit is lively.
+fn wiggle(body: El, lively: bool, beats: &'static [Beat]) -> El {
+    if lively {
+        body.looping(LoopSpec::sequence(Sequence::new(beats)))
+    } else {
+        body
+    }
+}
+fn eyes(mood: Mood, cheer: Cheer, still: bool, s: f32, u: f32) -> El {
     let shut = || {
         art().stroke_svg(
             "M79 98Q86 103 93 98M107 98Q114 103 121 98",
@@ -379,6 +424,9 @@ fn eyes(mood: Mood, cheer: Cheer, s: f32, u: f32) -> El {
             } else {
                 (7.4, 9.)
             };
+            if still {
+                return eyes.shape(open(rx, ry));
+            }
             let blink = |b: &'static [Beat]| LoopSpec::sequence(Sequence::new(b).repeating());
             eyes.child(layer(s).shape(open(rx, ry)).looping(blink(BLINK_OPEN)))
                 .child(layer(s).shape(shut()).looping(blink(BLINK_SHUT)))
@@ -436,6 +484,7 @@ fn sparkles(s: f32, u: f32, close: bool) -> El {
                 .fill_svg(&star(30., 150., 7.), gold())
         },
         TWINKLE,
+        false,
     )
     .transition(
         Transition::scale(0.3)
@@ -475,6 +524,7 @@ fn hearts(s: f32, u: f32) -> El {
             u,
         ),
         TWINKLE,
+        false,
     )
     .transition(
         Transition::scale(0.3)
@@ -484,10 +534,15 @@ fn hearts(s: f32, u: f32) -> El {
     .enter_delay(0.3)
 }
 /// A mood's extra mark, which keeps moving while the mood lasts.
-fn cue(s: f32, shape: Shape, beats: &'static [Beat]) -> El {
-    layer(s)
-        .shape(shape)
-        .looping(LoopSpec::sequence(Sequence::new(beats).repeating()))
+/// A mark beside Orbit (a question mark, a drop, the z's) that moves on its own unless `still`.
+/// Each loop starts fully shown: Reduce Motion holds a loop's first pose, so the mark stays.
+fn cue(s: f32, shape: Shape, beats: &'static [Beat], still: bool) -> El {
+    let mark = layer(s).shape(shape);
+    if still {
+        mark
+    } else {
+        mark.looping(LoopSpec::sequence(Sequence::new(beats).repeating()))
+    }
 }
 
 /// How the coral wedge travels round the ring.
@@ -578,10 +633,9 @@ const TILT: &[Beat] = &[
     Beat::new(0.3).rotate(-0.16).easing(Easing::EASE_OUT),
 ];
 const PONDER: &[Beat] = &[
-    Beat::new(0.).opacity(0.).scale(0.6),
-    Beat::new(0.35),
-    Beat::new(1.2).translate(0., -1.5),
-    Beat::new(2.),
+    Beat::new(0.),
+    Beat::new(0.85).translate(0., -1.5),
+    Beat::new(1.7),
 ];
 const BOUNCE: &[Beat] = &[
     Beat::new(0.).scale(0.8),
@@ -624,17 +678,13 @@ const TWINKLE: &[Beat] = &[
     Beat::new(1.2),
 ];
 const DRIP: &[Beat] = &[
-    Beat::new(0.).opacity(0.).scale(0.6),
-    Beat::new(0.3),
-    Beat::new(1.6),
-    Beat::new(2.).opacity(0.),
-    Beat::new(2.6).opacity(0.),
+    Beat::new(0.),
+    Beat::new(1.3),
+    Beat::new(1.7).opacity(0.),
+    Beat::new(2.3).opacity(0.).scale(0.6),
+    Beat::new(2.6),
 ];
-const DOZE: &[Beat] = &[
-    Beat::new(0.).opacity(0.25),
-    Beat::new(1.),
-    Beat::new(2.).opacity(0.25),
-];
+const DOZE: &[Beat] = &[Beat::new(0.), Beat::new(1.).opacity(0.25), Beat::new(2.)];
 
 #[cfg(test)]
 mod tests {

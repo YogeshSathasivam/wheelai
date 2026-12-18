@@ -356,7 +356,7 @@ fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
             .child(
                 text("Other ways to install")
                     .font(LABEL)
-                    .color(p.accent)
+                    .color(p.accent_text)
                     .role("link")
                     .label(format!("Other ways to install {}", kind.name()))
                     .focusable(true)

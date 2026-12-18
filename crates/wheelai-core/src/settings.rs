@@ -57,6 +57,10 @@ pub struct Preferences {
     pub appearance: String,
     pub diagnostics: bool,
     pub login: bool,
+    /// How much Orbit moves: `Lively`, `Calm` or `Minimal`. Left out of the file while Lively,
+    /// so files from before it load, and are written, unchanged.
+    #[serde(default = "lively", skip_serializing_if = "is_lively")]
+    pub personality: String,
     /// Which AI runs the actions: `codex` or `copilot`.
     #[serde(default = "codex")]
     pub provider: String,
@@ -77,6 +81,12 @@ pub struct Preferences {
 }
 fn yes() -> bool {
     true
+}
+fn lively() -> String {
+    "Lively".into()
+}
+fn is_lively(p: &String) -> bool {
+    p == "Lively"
 }
 fn codex() -> String {
     "codex".into()
@@ -111,6 +121,7 @@ impl Default for Preferences {
             wheel: ACTIONS[2..10].iter().map(|a| a.0.to_owned()).collect(),
             list: false,
             appearance: "System".into(),
+            personality: lively(),
             diagnostics: false,
             login: false,
             provider: codex(),
@@ -202,6 +213,7 @@ impl Preferences {
             || !(100..=2000).contains(&self.delay_ms)
             || !(3..=30).contains(&self.undo_seconds)
             || !matches!(self.appearance.as_str(), "System" | "Dark" | "Light")
+            || !matches!(self.personality.as_str(), "Lively" | "Calm" | "Minimal")
             || (!self.language.is_empty() && !language(&self.language))
             || !matches!(self.provider.as_str(), "codex" | "copilot")
             || !model_id(&self.codex_model)

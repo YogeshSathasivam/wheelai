@@ -143,14 +143,17 @@ pub fn rows(s: &State, p: Paint) -> Vec<El> {
         "WheelAI won't read or change text in these apps."
     };
     let control = if s.apps.open {
-        primary(p, "Done", |s: &mut State| {
+        primary(p, "Done", |s: &mut State, tx: &mut rune::Tx| {
             s.apps.open = false;
-            s.apps.search = TextEdit::new("")
+            s.apps.search = TextEdit::new("");
+            tx.focus("choose-apps", false)
         })
     } else {
-        button(p, "Choose apps…", |s: &mut State| {
+        button(p, "Choose apps…", |s: &mut State, tx: &mut rune::Tx| {
             s.apps.open = true;
-            s.load_apps()
+            s.load_apps();
+            // Ready to type a name.
+            tx.focus("app-search", false)
         })
         .help("Pick from the apps in your Applications folders")
     };

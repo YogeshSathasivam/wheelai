@@ -427,7 +427,7 @@ pub fn session(s: &State, p: Paint) -> Option<El> {
             text(s.status.clone())
                 .key(s.status.as_str())
                 .font(MEDIUM)
-                .color(p.accent)
+                .color(p.accent_text)
                 .transition(pop())
         } else {
             note(p, "Waiting for a shortcut…")

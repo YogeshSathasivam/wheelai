@@ -75,6 +75,7 @@ eight actions, and the coral one is the action that's picked or running.
 | Ink | `#10303B` | App icon plate, primary buttons and text in light mode, dark-mode surfaces |
 | Mint | `#7DE3CC` | The wheel, accents and primary buttons in dark mode |
 | Teal | `#1A9C82` | Accents in light mode: focus rings, switches, the selected tab |
+| Deep teal | `#007560` | Accent-coloured text in light mode (links, Orbit's words), which the teal is too pale for |
 | Cream | `#FFF4DF` | Orbit's face, text on ink |
 | Coral | `#FF8C78` | The picked action in the overlay's wheel |
 
@@ -104,6 +105,20 @@ Professional and Assertive tip over and snap upright, Translate turns twice. Oth
 wink or hop, picked at random. In a capsule's close-up the sparkles and hearts sit on the wedges
 with a cream outline, clear of the coral one.
 
+### Personality
+
+**Settings ▸ General ▸ Orbit** sets how much every Orbit moves (`mascot::Personality`, kept in
+a process-wide atomic that `State::commit` updates, so each Orbit needn't be told):
+
+| Personality | Moves |
+| --- | --- |
+| Lively (default) | Everything above |
+| Calm | Happy is a gentle nod whatever the action: no spins, sparkles or hearts. Oops and Puzzled show their marks without the shake or tilt |
+| Minimal | Faces change but nothing moves except the thinking hop: no blinking, celebrations, bloom or loops. Taps get no reply, so Orbit isn't a button |
+
+`Preferences::personality` is left out of the file while Lively, so files from before it load
+and are written unchanged.
+
 ## The moment of use
 
 - **Choosing.** The wheel's tag shows the picked action's name and a line on what it does. Moving
@@ -118,6 +133,17 @@ with a cream outline, clear of the coral one.
   and after when the result arrives, and neither is kept or logged.
 
 Under Reduce Motion the moods hold still, except the thinking hop, which shows work is going on.
+Rune holds a repeating loop at its first pose, so the marks' loops (the question mark, the
+sweat drop, the z's) start fully shown and stay readable.
+
+## Contrast and focus
+
+`ui::tests::colours_meet_wcag_contrast` checks every text colour against every surface in both
+themes: 4.5:1 for text, including secondary text on a control's track, and 3:1 for the accent
+as a ring or icon. Translucent fills are blended in display values, as Rune draws them; the
+results match pixels read from snapshots. Every control is focusable and shows the system focus
+ring; opening **Choose apps…** puts the cursor in its search box, and **Done** returns to the
+button.
 
 ## First run
 
@@ -131,8 +157,8 @@ seconds. **Skip for now** or **Done** ends it.
 
 Home then opens with Orbit and a greeting for the hour on this Mac's clock (`rune::LocalTime`),
 with the wheel shortcut to remember, and a tip (`tips.rs`). Each time the window opens it shows
-the next of nine tips; the arrow skips ahead, and tips that live on a page link to it. Status
-follows the Try it box.
+the next of nine tips. The back and forward buttons beside the Tip heading step through them,
+and a tip about a page has a button to it. Status follows the Try it box.
 
 Orbit answers taps on Home, on About and in the sidebar with a different move each time: dizzy
 on the ninth and tenth, a nap every twenty-fifth, with a word on About at those milestones. A

@@ -88,6 +88,8 @@ struct State {
     boop_at: Option<Instant>,
     /// Which tip Home shows; a new one each time the window opens.
     tip: usize,
+    /// Whether the last tip came from the back button, so the next one slides in from the left.
+    tip_back: bool,
     /// The Undo button's countdown while it shows.
     undo_left: Option<rune::LiveText>,
     /// The running action and its language, to say what changed once it's done.
@@ -123,6 +125,7 @@ impl State {
                 path = None;
                 Preferences::default()
             });
+        mascot::set_personality(&settings.personality);
         // A preview reads the real preferences but never writes them: a newer build's file
         // would stop an older installed WheelAI from loading its settings.
         if snapshot() {
@@ -172,6 +175,7 @@ impl State {
             boops: 0,
             boop_at: None,
             tip: 0,
+            tip_back: false,
             undo_left: None,
             doing: Default::default(),
             busy_phase: 0,
@@ -197,6 +201,7 @@ impl State {
     fn show(&mut self) {
         self.visits += 1;
         self.tip += 1;
+        self.tip_back = false;
         self.forward = true;
         self.handle().open()
     }
@@ -258,6 +263,7 @@ impl State {
         {
             h.set_color_scheme(ui::scheme(&p.appearance))
         }
+        mascot::set_personality(&p.personality);
         self.settings = p;
         Ok(())
     }

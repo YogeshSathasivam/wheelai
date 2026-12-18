@@ -124,11 +124,25 @@ pub fn greeting(s: &State, p: Paint, mood: Mood) -> El {
 pub fn tip(s: &State, p: Paint) -> El {
     let i = s.tip % TIPS.len();
     let t = &TIPS[i];
-    let mut controls = line().gap(6.);
-    if let Some((label, tab)) = t.open {
-        controls = controls.child(button(p, label, move |s: &mut State| s.go(tab)))
-    }
-    controls = controls.child(tool(p, &NEXT, "Next tip", |s: &mut State| s.tip += 1));
+    let n = TIPS.len();
+    // Back and forward live on the title row; the card holds only the tip's own button.
+    let title = line()
+        .key("tip-title")
+        .gap(4.)
+        .child(heading(p, "Tip").grow(1.))
+        .child(quiet_tool(
+            p,
+            &BACK,
+            "Previous tip",
+            move |s: &mut State| {
+                s.tip = (s.tip + n - 1) % n;
+                s.tip_back = true
+            },
+        ))
+        .child(quiet_tool(p, &FORWARD, "Next tip", move |s: &mut State| {
+            s.tip = (s.tip + 1) % n;
+            s.tip_back = false
+        }));
     let words = col()
         .gap(2.)
         .grow(1.)
@@ -143,7 +157,8 @@ pub fn tip(s: &State, p: Paint) -> El {
         .gap(12.)
         .transition(
             Transition::asymmetric(
-                Transition::offset(14., 0.).combined(Transition::opacity()),
+                Transition::offset(if s.tip_back { -14. } else { 14. }, 0.)
+                    .combined(Transition::opacity()),
                 Transition::opacity(),
             )
             .springs(SpringPair::new(GLIDE, LEAVE)),
@@ -156,9 +171,16 @@ pub fn tip(s: &State, p: Paint) -> El {
                 .a11y_hidden()
                 .child(rune::icon(t.icon, 17.).color(p.accent)),
         )
-        .child(words)
-        .child(controls);
-    group(p, "tip", "Tip", [body])
+        .child(words);
+    let body = match t.open {
+        Some((label, tab)) => body.child(button(p, label, move |s: &mut State| s.go(tab))),
+        None => body,
+    };
+    col()
+        .key("tip")
+        .gap(8.)
+        .child(title)
+        .child(group(p, "tip-card", "", [body]))
 }
 
 /// Orbit's reply to the `n`th tap: a different move each time, dizzy every tenth, and a nap
@@ -195,6 +217,10 @@ pub fn boop_words(n: u32) -> Option<&'static str> {
 }
 /// Orbit as a button that counts taps.
 pub fn tappable(e: El) -> El {
+    // Minimal holds still, so taps get nothing to answer with.
+    if crate::mascot::personality() == crate::mascot::Personality::Minimal {
+        return e;
+    }
     e.role("button")
         .label("Orbit, the WheelAI mascot")
         .help("Tap Orbit")

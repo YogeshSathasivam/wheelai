@@ -34,6 +34,9 @@ pub struct Paint {
     pub dark: bool,
     /// Focus rings, switches and the selected tab: teal in light, mint in dark.
     pub accent: Color,
+    /// Text in the accent colour (links, Orbit's words): a deeper teal in light, which plain
+    /// `accent` is too pale for at small sizes.
+    pub accent_text: Color,
     /// The one emphasised button and the chosen wheel position: ink in light, mint in dark.
     pub brand: Color,
     /// Text and icons on `brand`.
@@ -87,6 +90,7 @@ pub fn paint(appearance: &str, system_dark: bool) -> Paint {
         t,
         dark,
         accent: if dark { mint } else { oklch(0.62, 0.112, 175.) },
+        accent_text: if dark { mint } else { oklch(0.5, 0.1, 175.) },
         brand: if dark { mint } else { ink },
         on_brand: if dark { ink } else { cream },
         good: oklch(0.7, 0.14, 160.),
@@ -257,6 +261,15 @@ fn quiet<M>(p: Paint, name: &str, f: impl IntoPressHandler<M>) -> El {
         .hover_fill(p.t.control_off)
         .focus_border(p.accent)
         .border(1., Color::TRANSPARENT)
+}
+/// A small square icon button in the quiet style, with a tooltip.
+pub fn quiet_tool<M>(p: Paint, i: &'static Icon, name: &str, f: impl IntoPressHandler<M>) -> El {
+    quiet(p, name, f)
+        .size(24., 24.)
+        .px(0.)
+        .radius(6.)
+        .help(name.to_string())
+        .child(icon(i, 13.).color(p.t.text).a11y_hidden())
 }
 /// The one emphasised action on a surface, in Orbit's ink (mint in dark).
 pub fn primary<M>(p: Paint, name: impl Into<String>, f: impl IntoPressHandler<M>) -> El {
@@ -560,5 +573,67 @@ mod tests {
     fn every_allowed_icon_is_drawn() {
         let names: Vec<_> = super::OWN_ICONS.iter().map(|(n, _)| *n).collect();
         assert_eq!(names, wheelai_core::ICONS);
+    }
+    /// WCAG relative luminance of a colour laid over `under`. Rune's colours are linear sRGB,
+    /// but translucent fills blend in display (gamma-encoded) values, as the screen shows them.
+    fn luminance(c: rune::Color, under: rune::Color) -> f32 {
+        let encode = |x: f32| {
+            let x = x.clamp(0., 1.);
+            if x <= 0.0031308 {
+                x * 12.92
+            } else {
+                1.055 * x.powf(1. / 2.4) - 0.055
+            }
+        };
+        let decode = |x: f32| {
+            if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let mix = |x: f32, y: f32| decode(encode(x) * c.a + encode(y) * (1. - c.a));
+        0.2126 * mix(c.r, under.r) + 0.7152 * mix(c.g, under.g) + 0.0722 * mix(c.b, under.b)
+    }
+    fn contrast(fg: rune::Color, bg: rune::Color, under: rune::Color) -> f32 {
+        let (a, b) = (luminance(fg, under), luminance(bg, under));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+    #[test]
+    fn colours_meet_wcag_contrast() {
+        let mut failed = vec![];
+        for dark in [false, true] {
+            let p = super::paint(if dark { "Dark" } else { "Light" }, false);
+            let t = p.t;
+            let surfaces = [("bg", t.bg), ("card", t.card), ("sidebar", p.side)];
+            // Body text, secondary text and accent-coloured text (links, notes from Orbit)
+            // need 4.5:1 on every surface; focus rings and icons, 3:1.
+            for (name, bg) in surfaces {
+                for (what, fg, need) in [
+                    ("text", t.text, 4.5),
+                    ("secondary", t.text_secondary, 4.5),
+                    ("accent text", p.accent_text, 4.5),
+                    ("accent ring or icon", p.accent, 3.),
+                    ("danger text", p.danger, 4.5),
+                ] {
+                    let r = contrast(fg, bg, bg);
+                    if r < need {
+                        failed.push(format!("{what} on {name} ({dark}): {r:.2}"))
+                    }
+                }
+            }
+            let r = contrast(p.on_brand, p.brand, p.brand);
+            if r < 4.5 {
+                failed.push(format!("on_brand on brand ({dark}): {r:.2}"))
+            }
+            // Secondary text on a control's track, as in the search box's placeholder.
+            let track = luminance(t.control_track, t.card);
+            let r = (luminance(t.text_secondary, t.card).max(track) + 0.05)
+                / (luminance(t.text_secondary, t.card).min(track) + 0.05);
+            if r < 4.5 {
+                failed.push(format!("secondary on track ({dark}): {r:.2}"))
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
     }
 }
