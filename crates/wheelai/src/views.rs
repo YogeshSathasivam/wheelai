@@ -316,9 +316,26 @@ fn general(s: &State, t: Theme) -> El {
         )
         .child(label(t, "Translation language · leave blank to ask"))
         .child(input(t, "Language", &s.language, |s| &mut s.language))
+        .child(note(
+            t,
+            ai::LANGUAGES
+                .iter()
+                .filter(|v| {
+                    v.to_lowercase()
+                        .contains(&s.language.text.trim().to_lowercase())
+                })
+                .copied()
+                .take(6)
+                .collect::<Vec<_>>()
+                .join(" · "),
+        ))
         .child(button(t, "Save language", |s| {
             let l = s.language.text.trim().to_string();
-            s.change(|p| p.language = l)
+            if l.is_empty() || ai::LANGUAGES.iter().any(|v| v.eq_ignore_ascii_case(&l)) {
+                s.change(|p| p.language = l)
+            } else {
+                s.status = "Choose a listed language".into()
+            }
         }))
 }
 fn privacy(s: &State, t: Theme) -> El {

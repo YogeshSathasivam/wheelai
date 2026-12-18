@@ -1,4 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+#[cfg(test)]
+mod native_tests;
 mod panel;
 mod shortcuts;
 mod views;
@@ -55,6 +57,7 @@ struct State {
     job: Option<Arc<AtomicBool>>,
     marker: Option<(Marker, Instant)>,
     floating_visible: bool,
+    suppressed: bool,
     notification: Option<Instant>,
 }
 impl State {
@@ -100,6 +103,7 @@ impl State {
             job: None,
             marker: None,
             floating_visible: false,
+            suppressed: false,
             notification: None,
             settings,
         }
@@ -108,6 +112,7 @@ impl State {
         self.app.as_ref().unwrap().clone()
     }
     fn open_keys(&mut self) {
+        self.cancel();
         if let Some(w) = &self.keys {
             w.open();
             return;

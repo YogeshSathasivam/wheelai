@@ -12,6 +12,7 @@ impl State {
             .map(|id| (id.clone(), self.settings.name(id)))
             .collect();
         let list = self.settings.list;
+        let appearance = self.settings.appearance.clone();
         let shift = match &mode {
             Mode::Floating => (-170., -170.),
             _ => (-200., -200.),
@@ -20,6 +21,7 @@ impl State {
             panel.actions = actions;
             panel.mode = mode;
             panel.list = list;
+            panel.appearance = appearance;
             panel.at = 0;
             panel.input = TextEdit::new("")
         });
@@ -27,6 +29,8 @@ impl State {
         overlay.show();
         if keys {
             overlay.request_keys()
+        } else {
+            overlay.release_keys()
         }
     }
     pub fn wheel(&mut self) {
@@ -35,6 +39,8 @@ impl State {
     }
     fn hide(&mut self) {
         if let Some(o) = &self.overlay {
+            o.release_keys();
+            o.update(|p, _| p.input = TextEdit::new(""));
             o.hide()
         }
         self.notification = None;
@@ -45,12 +51,17 @@ impl State {
         self.notification = Some(Instant::now() + Duration::from_secs(4));
         self.display(Mode::Message(msg.into()))
     }
+    pub fn dismiss_button(&mut self) {
+        self.hide();
+        self.suppressed = true;
+    }
     pub fn cancel(&mut self) {
         if let Some(job) = self.job.take() {
             job.store(true, Ordering::Release)
         }
         self.status.clear();
         self.pending = None;
+        self.marker = None;
         self.undo = None;
         self.undo_demo = None;
         self.demo = false;
@@ -107,7 +118,7 @@ impl State {
             self.message(ai::BLOCKED);
             return;
         }
-        self.start_sample(id)
+        self.start_sample(id, input)
     }
     pub fn sample(&mut self) {
         if self.job.is_some() || self.paused {
@@ -115,17 +126,15 @@ impl State {
         }
         self.cancel();
         self.demo = true;
-        self.start_sample("rephrase")
+        self.start_sample("rephrase", "")
     }
-    fn start_sample(&mut self, id: &str) {
+    fn start_sample(&mut self, id: &str, input: &str) {
         if self.demo && self.practice.text != ai::SAMPLE {
             self.cancel();
             self.message("Reset the practice sample first");
             return;
         }
-        if !wheelai_core::ACTIONS[2..].iter().any(|a| a.0 == id)
-            || matches!(id, "translate" | "custom")
-        {
+        if !wheelai_core::ACTIONS[2..].iter().any(|a| a.0 == id) || id == "custom" {
             self.cancel();
             self.message(ai::BLOCKED);
             return;
@@ -137,8 +146,13 @@ impl State {
         self.display(Mode::Busy);
         let h = self.handle();
         let action = id.to_owned();
+        let language = if input.is_empty() {
+            self.settings.language.clone()
+        } else {
+            input.to_string()
+        };
         std::thread::spawn(move || {
-            let answer = ai::practice(&action, &token);
+            let answer = ai::practice(&action, &language, &token);
             h.update(move |s, _| {
                 if !s.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &token)) {
                     return;
@@ -222,6 +236,7 @@ impl State {
             return true;
         }
         if self.paused
+            || self.editor.busy()
             || !self.settings.floating
             || !self.settings.onboarding_done
             || self.job.is_some()
@@ -242,9 +257,11 @@ impl State {
             if self.floating_visible {
                 self.hide()
             }
+            self.suppressed = false;
             self.marker = selection.map(|m| (m, Instant::now()));
         } else if let Some((_, t)) = &self.marker
             && !self.floating_visible
+            && !self.suppressed
             && t.elapsed() >= Duration::from_millis(self.settings.delay_ms)
         {
             self.display(Mode::Floating);

@@ -12,6 +12,11 @@ pub struct Editor {
     conflict: bool,
     old: Option<String>,
 }
+impl Editor {
+    pub fn busy(&self) -> bool {
+        self.active.is_some() || self.test
+    }
+}
 impl Default for Editor {
     fn default() -> Self {
         Self {
@@ -37,7 +42,16 @@ const MODS: [&str; 8] = [
 ];
 fn show(key: &str) -> String {
     if let Some(m) = key.strip_prefix("double:") {
-        return format!("{} × 2", m.replace('_', " "));
+        return format!(
+            "{} × 2",
+            m.split('_')
+                .map(|word| word
+                    .get(..1)
+                    .map(|head| format!("{}{}", head.to_uppercase(), &word[1..]))
+                    .unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
     }
     if cfg!(target_os = "macos") {
         key.replace("ctrl", "⌃")

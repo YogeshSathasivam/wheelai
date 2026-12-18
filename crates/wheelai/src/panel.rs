@@ -20,6 +20,7 @@ pub struct Panel {
     pub actions: Vec<(String, String)>,
     pub at: usize,
     pub list: bool,
+    pub appearance: String,
 }
 impl Panel {
     pub fn new(app: AppHandle<State>) -> Self {
@@ -30,6 +31,7 @@ impl Panel {
             actions: vec![],
             at: 0,
             list: false,
+            appearance: "System".into(),
         }
     }
     fn choose(&self, i: usize) {
@@ -86,7 +88,9 @@ fn wheel(p: &Panel, t: Theme) -> El {
             .center()
     };
     for (i, (_, name)) in p.actions.iter().enumerate() {
-        let mut item = control(t, name, move |p| p.choose(i));
+        let mut item = control(t, name, move |p| p.choose(i))
+            .key(format!("slot-{i}"))
+            .hover(tok::accent(0, true).alpha(0.18));
         if p.at == i {
             item = item.border(2., tok::accent(0, true))
         }
@@ -106,7 +110,11 @@ fn wheel(p: &Panel, t: Theme) -> El {
     body.child(center)
 }
 pub fn view(p: &Panel, cx: &mut Cx<Panel>) -> El {
-    let t = tok::theme(cx.system_dark());
+    let t = tok::theme(match p.appearance.as_str() {
+        "Dark" => true,
+        "Light" => false,
+        _ => cx.system_dark(),
+    });
     let pill = || {
         row()
             .padding(10.)
@@ -118,9 +126,14 @@ pub fn view(p: &Panel, cx: &mut Cx<Panel>) -> El {
     };
     let content = match &p.mode {
         Mode::Wheel => wheel(p, t),
-        Mode::Floating => control(t, "wheelai  ×", |p| {
-            p.app.update(|s, _| s.activate("wheel"))
-        }),
+        Mode::Floating => row()
+            .gap(3.)
+            .child(control(t, "wheelai", |p| {
+                p.app.update(|s, _| s.activate("wheel"))
+            }))
+            .child(control(t, "×", |p| {
+                p.app.update(|s, _| s.dismiss_button())
+            })),
         Mode::Input(action) => {
             let name = if action == "translate" {
                 "Target language"
@@ -137,15 +150,31 @@ pub fn view(p: &Panel, cx: &mut Cx<Panel>) -> El {
                 .gap(8.)
                 .child(control(t, "Cancel", |p| p.cancel()))
                 .child(control(t, "Run", |p| p.submit()));
-            col()
+            let mut content = col()
                 .w(320.)
-                .gap(10.)
-                .padding(16.)
+                .gap(8.)
+                .padding(14.)
                 .radius(16.)
                 .fill(t.bg)
                 .child(label(t, name))
-                .child(field)
-                .child(actions)
+                .child(field);
+            if action == "translate" {
+                let query = p.input.text.trim().to_lowercase();
+                for language in ai::LANGUAGES
+                    .iter()
+                    .filter(|l| l.to_lowercase().contains(&query))
+                    .take(5)
+                {
+                    content = content.child(
+                        control(t, language, move |p| {
+                            p.input = TextEdit::new(*language);
+                            p.submit()
+                        })
+                        .key(*language),
+                    )
+                }
+            }
+            content.child(actions)
         }
         Mode::Busy => pill()
             .child(label(t, "Codex · Rewriting sample…"))
@@ -169,5 +198,9 @@ pub fn view(p: &Panel, cx: &mut Cx<Panel>) -> El {
                 }))
         }
     };
-    col().w_full().h_full().center().child(content)
+    col()
+        .w_full()
+        .h_full()
+        .center()
+        .child(content.key(format!("{:?}", std::mem::discriminant(&p.mode))))
 }

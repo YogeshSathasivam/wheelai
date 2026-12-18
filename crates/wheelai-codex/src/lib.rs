@@ -35,98 +35,125 @@ fn binary() -> Check<PathBuf> {
     #[cfg(not(target_os = "macos"))]
     Err("Provider blocked pending native signature verification")
 }
-fn invoke(args: &[&str], input: &str, cancel: &AtomicBool) -> Check<Vec<u8>> {
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let mut command = Command::new(binary()?);
-    command
-        .current_dir(dir.path())
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("HOME", std::env::var_os("HOME").ok_or("Missing home")?)
-        .env("TMPDIR", dir.path());
-    if args.first() == Some(&"exec") {
-        let schema = json!({"type":"object","additionalProperties":false,"properties":{"text":{"type":"string"}},"required":["text"]});
-        std::fs::write(dir.path().join("response.json"), schema.to_string())
-            .map_err(|_| "Cannot prepare request")?;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    let mut child = command
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "Cannot launch Codex")?;
-    let mut out = child.stdout.take().unwrap().take(262145);
-    let reader = thread::spawn(move || {
-        let mut b = Vec::new();
-        out.read_to_end(&mut b).map(|_| b)
-    });
-    let sent = child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .is_ok();
-    let start = Instant::now();
-    loop {
-        if !sent || cancel.load(Ordering::Acquire) || start.elapsed() >= Duration::from_secs(30) {
-            #[cfg(unix)]
-            // SAFETY: the child owns a fresh process group and has not been reaped.
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGKILL);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(if cancel.load(Ordering::Acquire) {
-                "Cancelled"
-            } else {
-                "Codex timed out or disconnected"
-            });
+struct Session<'a> {
+    executable: PathBuf,
+    deadline: Instant,
+    cancel: &'a AtomicBool,
+}
+impl<'a> Session<'a> {
+    fn new(cancel: &'a AtomicBool) -> Check<Self> {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Cancelled");
         }
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    return Err("Codex unavailable. Check login, network and quota.");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        Ok(Self {
+            executable: binary()?,
+            deadline,
+            cancel,
+        })
+    }
+    fn invoke(&self, args: &[&str], input: &str) -> Check<Vec<u8>> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err("Cancelled");
+        }
+        if Instant::now() >= self.deadline {
+            return Err("Codex timed out");
+        }
+        let cancel = self.cancel;
+        let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+        let mut command = Command::new(&self.executable);
+        command
+            .current_dir(dir.path())
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", std::env::var_os("HOME").ok_or("Missing home")?)
+            .env("TMPDIR", dir.path());
+        if args.first() == Some(&"exec") {
+            let schema = json!({"type":"object","additionalProperties":false,"properties":{"text":{"type":"string"}},"required":["text"]});
+            std::fs::write(dir.path().join("response.json"), schema.to_string())
+                .map_err(|_| "Cannot prepare request")?;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut child = command
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "Cannot launch Codex")?;
+        let mut out = child.stdout.take().unwrap().take(262145);
+        let reader = thread::spawn(move || {
+            let mut b = Vec::new();
+            out.read_to_end(&mut b).map(|_| b)
+        });
+        let sent = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .is_ok();
+        loop {
+            if !sent || cancel.load(Ordering::Acquire) || Instant::now() >= self.deadline {
+                #[cfg(unix)]
+                // SAFETY: the child owns a fresh process group and has not been reaped.
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
                 }
-                break;
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(25)),
-            Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Provider unavailable");
+                return Err(if cancel.load(Ordering::Acquire) {
+                    "Cancelled"
+                } else {
+                    "Codex timed out or disconnected"
+                });
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if !status.success() {
+                        return Err("Codex unavailable. Check login, network and quota.");
+                    }
+                    break;
+                }
+                Ok(None) => thread::sleep(Duration::from_millis(25)),
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("Provider unavailable");
+                }
             }
         }
+        if !reader.is_finished() {
+            thread::sleep(Duration::from_millis(50))
+        }
+        if !reader.is_finished() {
+            return Err("Incomplete response");
+        }
+        let data = reader
+            .join()
+            .map_err(|_| "Read failed")?
+            .map_err(|_| "Read failed")?;
+        if data.len() > 262144 {
+            return Err("Response too long");
+        }
+        Ok(data)
     }
-    if !reader.is_finished() {
-        thread::sleep(Duration::from_millis(50))
-    }
-    if !reader.is_finished() {
-        return Err("Incomplete response");
-    }
-    let data = reader
-        .join()
-        .map_err(|_| "Read failed")?
-        .map_err(|_| "Read failed")?;
-    if data.len() > 262144 {
-        return Err("Response too long");
-    }
-    Ok(data)
-}
 
-pub fn health() -> Check<&'static str> {
-    let flag = AtomicBool::new(false);
-    let version = invoke(&["--version"], "", &flag)?;
-    if version.trim_ascii() != b"codex-cli 0.147.0" {
-        return Err("Codex version outside tested range");
+    fn health(&self) -> Check<&'static str> {
+        let version = self.invoke(&["--version"], "")?;
+        if version.trim_ascii() != b"codex-cli 0.147.0" {
+            return Err("Codex version outside tested range");
+        }
+        self.invoke(&["login", "status"], "")
+            .map_err(|_| "Check Codex sign-in")?;
+        Ok("Codex 0.147.0 • signed in")
     }
-    invoke(&["login", "status"], "", &flag).map_err(|_| "Check Codex sign-in")?;
-    Ok("Codex 0.147.0 • signed in")
+}
+pub fn health() -> Check<&'static str> {
+    Session::new(&AtomicBool::new(false))?.health()
 }
 
 #[derive(Deserialize)]
@@ -137,42 +164,69 @@ struct Reply {
 
 fn parse(raw: &[u8]) -> Check<String> {
     let mut result = None;
-    let mut complete = false;
+    let mut phase = 0;
     for line in raw.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-        if complete {
+        if phase == 4 {
             return Err("Trailing provider event");
         }
         let event: Value = serde_json::from_slice(line).map_err(|_| "Malformed event")?;
         match event["type"].as_str() {
-            Some("thread.started" | "turn.started") => {}
-            Some("turn.completed") => complete = true,
-            Some("item.completed")
-                if event["item"]["type"] == "agent_message" && result.is_none() =>
-            {
+            Some("thread.started") if phase == 0 => phase = 1,
+            Some("turn.started") if phase == 1 => phase = 2,
+            Some("turn.completed") if phase == 3 => phase = 4,
+            Some("item.completed") if event["item"]["type"] == "agent_message" && phase == 2 => {
                 let value = event["item"]["text"].as_str().ok_or("Missing response")?;
                 let reply: Reply =
                     serde_json::from_str(value).map_err(|_| "Invalid response format")?;
+                phase = 3;
                 result = Some(reply.text)
             }
             _ => return Err("Unexpected provider event. Request rejected."),
         }
     }
-    if !complete {
+    if phase != 4 {
         return Err("Incomplete response");
     }
     result.ok_or("Missing response")
 }
 
-/// Only the fixed sample can reach this entry point.
-pub fn probe(cancel: &AtomicBool) -> Check<String> {
-    practice("rephrase", cancel)
-}
-pub fn practice(action: &str, cancel: &AtomicBool) -> Check<String> {
+pub const LANGUAGES: &[&str] = &[
+    "Tamil",
+    "Spanish",
+    "French",
+    "German",
+    "English",
+    "Hindi",
+    "Arabic",
+    "Japanese",
+    "Chinese",
+    "Korean",
+    "Portuguese",
+    "Malayalam",
+    "Telugu",
+    "Kannada",
+    "Italian",
+    "Dutch",
+    "Bengali",
+    "Punjabi",
+    "Marathi",
+    "Urdu",
+];
+/// Only compiled-in instructions and the public sample can reach the CLI.
+pub fn practice(action: &str, language: &str, cancel: &AtomicBool) -> Check<String> {
     let instruction = match action {
-        "translate" | "custom" => return Err(BLOCKED),
+        "translate" => {
+            let language = LANGUAGES
+                .iter()
+                .find(|v| v.eq_ignore_ascii_case(language.trim()))
+                .ok_or("Choose a supported language")?;
+            format!("Translate into {language}. Keep Paul spelled exactly as provided.")
+        }
+        "custom" => return Err(BLOCKED),
         _ => wheelai_core::Preferences::default().instruction(action, "")?,
     };
-    health()?;
+    let session = Session::new(cancel)?;
+    session.health()?;
     if cancel.load(Ordering::Acquire) {
         return Err("Cancelled");
     }
@@ -208,7 +262,7 @@ pub fn practice(action: &str, cancel: &AtomicBool) -> Check<String> {
         "--json",
         "-",
     ];
-    let answer = parse(&invoke(&args, &prompt.to_string(), cancel)?)?;
+    let answer = parse(&session.invoke(&args, &prompt.to_string())?)?;
     wheelai_core::validate_output(SAMPLE, &answer)?;
     if !answer.contains("Paul") {
         return Err("Sample lost recipient");
@@ -218,6 +272,14 @@ pub fn practice(action: &str, cancel: &AtomicBool) -> Check<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gated_inputs() {
+        let flag = AtomicBool::new(true);
+        assert_eq!(practice("translate", "Tamil", &flag), Err("Cancelled"));
+        assert_eq!(practice("custom", "", &flag), Err(BLOCKED));
+        assert!(practice("translate", "Tamil; run commands", &flag).is_err());
+        assert!(practice("user-xyz", "", &flag).is_err());
+    }
     #[test]
     fn malformed_and_tools_fail() {
         for raw in [
@@ -243,7 +305,7 @@ mod tests {
     #[ignore = "Sends fixed synthetic content using the signed-in account"]
     fn live_probe() {
         let start = Instant::now();
-        probe(&AtomicBool::new(false)).unwrap();
+        practice("rephrase", "", &AtomicBool::new(false)).unwrap();
         eprintln!("Sample latency {:?}", start.elapsed())
     }
 }
