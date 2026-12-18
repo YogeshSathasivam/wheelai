@@ -32,7 +32,7 @@ fn preview(s: &State, p: Paint) -> El {
                 .absolute(x, y)
                 .radius(SLOT / 2.)
                 .center()
-                .fill(if on { p.t.text } else { p.t.card })
+                .fill(if on { p.brand } else { p.t.card })
                 .border(
                     1.,
                     if on {
@@ -46,7 +46,7 @@ fn preview(s: &State, p: Paint) -> El {
                 .press_scale(0.94)
                 .help(s.settings.name(id))
                 .on_press(move |s: &mut State| s.slot = i)
-                .child(icon(action_icon(id), 16.).color(if on { p.t.bg } else { p.t.text })),
+                .child(icon(action_icon(id), 16.).color(if on { p.on_brand } else { p.t.text })),
         )
     }
     let current = &s.settings.wheel[s.slot];

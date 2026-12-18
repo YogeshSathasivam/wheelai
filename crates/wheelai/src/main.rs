@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod login;
+mod mascot;
 #[cfg(test)]
 mod native_tests;
 mod pages;
@@ -70,6 +71,8 @@ struct State {
     marker: Option<(Marker, Instant)>,
     floating_visible: bool,
     suppressed: bool,
+    /// How many times Orbit has been tapped on the About page; each tap replays its spin.
+    boops: u32,
 }
 impl State {
     fn new() -> Self {
@@ -124,6 +127,7 @@ impl State {
             marker: None,
             floating_visible: false,
             suppressed: false,
+            boops: 0,
             settings,
         }
     }
@@ -172,26 +176,18 @@ impl State {
         if self.settings.excluded != p.excluded || self.settings.floating != p.floating {
             self.cancel()
         }
+        if self.settings.appearance != p.appearance
+            && let Some(h) = &self.app
+        {
+            h.set_color_scheme(ui::scheme(&p.appearance))
+        }
         self.settings = p;
         Ok(())
     }
 }
 
 fn tray(h: AppHandle<State>) -> Option<Tray> {
-    let mut pixels = vec![];
-    for y in -22..22 {
-        for x in -22..22 {
-            let r = (x as f32).hypot(y as f32);
-            let angle = (y as f32).atan2(x as f32);
-            let alpha = if r < 5. || (9.0..20.).contains(&r) && (angle * 4.).cos().abs() > 0.24 {
-                255
-            } else {
-                0
-            };
-            pixels.extend([65, 159, 230, alpha]);
-        }
-    }
-    let icon = TrayIcon::rgba(44, 44, pixels).template(true);
+    let icon = TrayIcon::rgba(44, 44, mascot::tray_pixels(44)).template(true);
     let menu = menu(None);
     Tray::new(
         TraySpec::new("app.wheelai.desktop", "WheelAI", icon)
@@ -280,6 +276,7 @@ fn main() {
         }
     });
     let h = app.handle();
+    h.set_color_scheme(ui::scheme(&state.settings.appearance));
     let overlay = app.overlay(
         OverlaySpec::new("WheelAI actions", (440., 440.), panel::view)
             .options(OverlayOptions {

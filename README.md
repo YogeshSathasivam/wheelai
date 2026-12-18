@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/wheelai.svg" width="88" alt="WheelAI logo">
+  <img src="assets/wheelai.svg" width="88" alt="Orbit, the WheelAI logo">
 </p>
 
 <h1 align="center">WheelAI</h1>

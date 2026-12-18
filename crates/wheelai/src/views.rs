@@ -1,5 +1,6 @@
 //! The main window: sidebar, toast and the Home, Settings and About pages.
 use super::*;
+use crate::mascot::{Mood, orbit};
 use crate::ui::{self, *};
 use rune::{
     Cx, El, Icon, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, icon, row, text, text_input,
@@ -40,7 +41,7 @@ fn nav_item<M>(
         .center_y()
         .hover(p.faint)
         .on_press(f)
-        .child(icon(i, 15.).color(if on { p.t.text } else { p.t.text_secondary }))
+        .child(icon(i, 15.).color(if on { p.accent } else { p.t.text_secondary }))
         .child(
             text(name)
                 .font(if on { MEDIUM } else { BODY })
@@ -56,7 +57,7 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
                 .absolute(0., at as f32 * (NAV_H + NAV_GAP))
                 .size(SIDE_W - 20., NAV_H)
                 .radius(7.)
-                .fill(p.t.control_track)
+                .fill(p.accent.alpha(if p.dark { 0.14 } else { 0.12 }))
                 .motion(ARRIVE)
                 .a11y_hidden(),
         )
@@ -69,15 +70,20 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
     let about = s.tab == Tab::About;
     let about =
         nav_item(p, "About", &INFO, about, |s: &mut State| s.go(Tab::About)).fill(if about {
-            p.t.control_track
+            p.accent.alpha(if p.dark { 0.14 } else { 0.12 })
         } else {
             rune::Color::TRANSPARENT
         });
     let brand = line()
-        .gap(9.)
-        .px(9.)
-        .child(icon(&WHEEL, 17.).color(p.t.text))
-        .child(text("WheelAI").font(MEDIUM).color(p.t.text));
+        .gap(10.)
+        .px(4.)
+        .child(
+            orbit(32., if s.paused { Mood::Sleepy } else { Mood::Idle })
+                .square()
+                .el()
+                .a11y_hidden(),
+        )
+        .child(text("WheelAI").font(HEADLINE).color(p.t.text));
     let pause = row()
         .key("pause")
         .role("button")
@@ -147,7 +153,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Tab::Ai => ("AI", providers::page(s, p)),
         Tab::Shortcuts => ("Shortcuts", shortcuts::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
-        Tab::About => ("About", about(p)),
+        Tab::About => ("About", about(s, p)),
     };
     let page = col()
         .key(format!("page-{}", s.tab as u8))
@@ -190,6 +196,17 @@ fn binding(s: &State, action: &str) -> Vec<String> {
         .find(|b| b.action == action && b.enabled)
         .map(|b| shortcuts::caps(&b.key))
         .unwrap_or_else(|| vec!["Not set".into()])
+}
+/// Orbit on Home shows how WheelAI is doing: what it is working on, or what needs you.
+fn orbit_mood(s: &State) -> Mood {
+    match s.stage {
+        workflow::Stage::Busy => Mood::Thinking,
+        workflow::Stage::Done => Mood::Happy,
+        workflow::Stage::Note => Mood::Oops,
+        _ if s.paused => Mood::Sleepy,
+        _ if !s.trusted => Mood::Oops,
+        _ => Mood::Idle,
+    }
 }
 fn home(s: &State, p: Paint) -> El {
     let trusted = s.trusted;
@@ -234,10 +251,19 @@ fn home(s: &State, p: Paint) -> El {
         ))
     }
     let mut view = view
-        .child(note(
-            p,
-            "Select text in any app, then use a shortcut. WheelAI rewrites it in place, and you can undo.",
-        ))
+        .child(
+            line()
+                .gap(16.)
+                .child(orbit(56., orbit_mood(s)).square().el().a11y_hidden())
+                .child(
+                    note(
+                        p,
+                        "Select text in any app, then use a shortcut. WheelAI rewrites it in place, and you can undo.",
+                    )
+                    .grow(1.)
+                    .shrink(),
+                ),
+        )
         .child(
             col()
                 .gap(8.)
@@ -472,22 +498,30 @@ fn updates(s: &State, p: Paint) -> El {
     }
     group(p, "updates", "Updates", rows)
 }
-fn about(p: Paint) -> El {
+fn about(s: &State, p: Paint) -> El {
+    let mood = if s.boops > 0 { Mood::Happy } else { Mood::Idle };
     col()
         .gap(24.)
         .child(
             line()
-                .gap(14.)
+                .gap(18.)
                 .child(
-                    icon(&WHEEL, 40.)
-                        .color(p.t.text)
-                        .hover_scale(1.08)
-                        .motion(motion::POP),
+                    orbit(88., mood)
+                        .square()
+                        .boop(s.boops)
+                        .el()
+                        .role("button")
+                        .label("Orbit, the WheelAI mascot")
+                        .focusable(true)
+                        .hover_scale(1.05)
+                        .press_scale(0.94)
+                        .motion(motion::POP)
+                        .on_press(|s: &mut State| s.boops += 1),
                 )
                 .child(
                     col()
-                        .gap(2.)
-                        .child(text("WheelAI").font(MEDIUM).color(p.t.text))
+                        .gap(3.)
+                        .child(text("WheelAI").font(HEADLINE).color(p.t.text))
                         .child(note(
                             p,
                             format!(

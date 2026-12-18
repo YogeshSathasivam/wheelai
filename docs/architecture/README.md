@@ -45,9 +45,47 @@ credentials:
 | `main.rs` | App state, the menu-bar menu, startup and timers |
 | `views.rs`, `pages.rs`, `providers.rs`, `shortcuts.rs` | The window's pages |
 | `panel.rs` | The overlay: wheel, list, prompt and status |
-| `ui.rs` | Palette, type scale, icons and shared controls |
+| `ui.rs` | Orbit's palette, type scale, icons and shared controls |
+| `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods and their motion, and the menu-bar glyph |
 | `login.rs` | Open at login through macOS Login Items |
 | `update.rs` | Automatic updates from GitHub Releases |
+
+## Orbit
+
+WheelAI's mascot and logo is Orbit: the action wheel with a face. Its eight soft wedges are the
+eight actions, and the coral one is the action that's picked or running.
+
+| Colour | Hex | Where |
+| --- | --- | --- |
+| Ink | `#10303B` | App icon plate, primary buttons and text in light mode, dark-mode surfaces |
+| Mint | `#7DE3CC` | The wheel, accents and primary buttons in dark mode |
+| Teal | `#1A9C82` | Accents in light mode: focus rings, switches, the selected tab |
+| Cream | `#FFF4DF` | Orbit's face, text on ink |
+| Coral | `#FF8C78` | The picked action in the overlay's wheel |
+
+The overlay's wheel is Orbit itself, on its ink plate in both appearances: each wedge holds an
+action, the coral wedge springs to the one picked, and Orbit's eyes follow it. The wedges bloom
+open one after another, and the picked action's name shows on a tag under the wheel, so the
+pointer stays at the wheel's centre.
+
+`mascot.rs` draws Orbit from vector shapes (plate, wedges, face, eyes) so each part moves on its
+own, at any size. Its moods:
+
+| Mood | Looks | Moves | Shown |
+| --- | --- | --- | --- |
+| Idle | Big eyes, small smile | Blinks every few seconds | Wheel, floating button, sidebar, Home |
+| Thinking | Eyes up, flat mouth | The coral wedge hops round the ring; Orbit breathes | While an action runs |
+| Happy | Closed smiling eyes, open mouth | Spins once, bounces, sparkles twinkle | Text replaced or copied; tapping Orbit on About |
+| Oops | Worried eyes, wavy mouth | Shakes its head; a sweat drop comes and goes | Something failed; Home while Accessibility is off |
+| Sleepy | Closed eyes, "z z" | The z's fade in and out | Paused |
+
+Under Reduce Motion the moods hold still, except the thinking hop, which shows work is going on.
+Small Orbits sit on an ink plate so they read on light surfaces. `assets/wheelai.svg` is the app
+icon; after changing it, run `scripts/make-icon.sh` and commit both it and `assets/WheelAI.icns`.
+
+The Appearance setting is applied app-wide (`ui::scheme`), not just to WheelAI's own colours, so
+the parts macOS draws (the overlay's frosted glass, menus, carets and text selection) match when
+WheelAI's appearance differs from the system's.
 
 ## Updates
 

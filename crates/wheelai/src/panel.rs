@@ -1,9 +1,10 @@
 //! The floating overlay: the action wheel, its list form, the instruction prompt and status.
 use super::*;
+use crate::mascot::{Mood, orbit};
 use crate::ui::{self, *};
 use rune::{
-    Color, Cx, El, Icon, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code, Spring, SpringPair,
-    SystemMaterial, Transition, Tx, col, el, icon, row, text, text_input,
+    Color, Cx, El, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code, Spring, SpringPair,
+    SystemMaterial, Transition, Tx, col, el, icon, oklch, oklcha, row, text, text_input,
 };
 use std::f32::consts::FRAC_PI_4;
 
@@ -190,11 +191,11 @@ fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
 }
 
 const DISC: f32 = 300.;
-const RADIUS: f32 = 104.;
-const SLOT: f32 = 50.;
-const HUB: f32 = 112.;
-/// How the highlight travels round the ring.
-const TRAVEL: Spring = Spring::new(0.3, 0.1);
+/// Orbit is drawn a little larger than the plate, so its wedges reach near the rim.
+const ART: f32 = 330.;
+/// The wedges' centres: 65 units of Orbit's 200, at this size.
+const RADIUS: f32 = 107.;
+const SLOT: f32 = 52.;
 
 /// The frosted surface every overlay shape sits on. `.hit()` makes it take clicks: the overlay
 /// uses `OverlayInput::Regions`, so anything not marked lets clicks through to the app beneath.
@@ -209,34 +210,39 @@ fn slot(i: usize) -> (f32, f32) {
     let a = FRAC_PI_4 * i as f32;
     (a.sin(), -a.cos())
 }
+/// The wheel is Orbit itself, on its ink plate: each wedge holds an action, the coral wedge is
+/// the one picked, and Orbit's eyes follow it round.
 fn radial(panel: &Panel, p: Paint) -> El {
     let c = DISC / 2.;
-    let mut disc = glass(p, el())
+    let mut disc = el()
         .key("disc")
         .role("menu")
         .label("WheelAI actions")
         .size(DISC, DISC)
         .radius(c)
+        .hit()
+        .system_material(SystemMaterial::Popover)
+        .fill(oklch(0.29, 0.042, 224.).alpha(0.97))
+        .border(1., oklcha(1., 0., 0., 0.1))
+        .shadow(16., 40., p.t.shadow)
         .transition(
             Transition::scale(0.86)
                 .combined(Transition::opacity())
                 .springs(SpringPair::new(ARRIVE, LEAVE)),
         )
         .child(
-            // A full-size arm turned to the selection; its circle rides the ring.
-            el().key("arm")
-                .absolute(0., 0.)
-                .size(DISC, DISC)
-                .rotate(panel.turn)
-                .rotate_motion(TRAVEL)
-                .a11y_hidden()
-                .child(
-                    el().absolute(c - SLOT / 2., c - RADIUS - SLOT / 2.)
-                        .size(SLOT, SLOT)
-                        .radius(SLOT / 2.)
-                        .fill(p.t.text.alpha(if p.dark { 0.14 } else { 0.08 })),
-                ),
+            orbit(ART, Mood::Idle)
+                .bare()
+                .bloom()
+                .turn(panel.turn)
+                .gaze(FRAC_PI_4 * panel.at as f32)
+                .nudge(panel.at)
+                .el()
+                .key("orbit")
+                .absolute(c - ART / 2., c - ART / 2.)
+                .a11y_hidden(),
         );
+    let ink = oklch(0.29, 0.042, 224.);
     for (i, (id, name)) in panel.actions.iter().enumerate() {
         let (x, y) = slot(i);
         let on = panel.at == i;
@@ -249,21 +255,22 @@ fn radial(panel: &Panel, p: Paint) -> El {
                 .size(SLOT, SLOT)
                 .radius(SLOT / 2.)
                 .center()
-                .press_scale(0.9)
+                .press_scale(0.88)
                 .on_hover(move |p: &mut Panel| p.select(i))
                 .on_press(move |p: &mut Panel| p.choose(i))
                 .transition(
-                    Transition::offset(-x * 26., -y * 26.)
+                    Transition::offset(-x * 30., -y * 30.)
                         .combined(Transition::opacity())
-                        .combined(Transition::scale(0.6))
+                        .combined(Transition::scale(0.4))
                         .springs(SpringPair::new(ARRIVE, LEAVE)),
                 )
-                .enter_delay(0.02 + 0.014 * i as f32)
-                .child(icon(action_icon(id), 20.).color(if on {
-                    p.t.text
-                } else {
-                    p.t.text_secondary
-                })),
+                .enter_delay(0.06 + 0.022 * i as f32)
+                .child(
+                    icon(action_icon(id), 21.)
+                        .color(ink)
+                        .scale(if on { 1.16 } else { 1. })
+                        .scale_motion(Spring::new(0.3, 0.3)),
+                ),
         );
     }
     let name = panel
@@ -271,29 +278,39 @@ fn radial(panel: &Panel, p: Paint) -> El {
         .get(panel.at)
         .map(|a| a.1.clone())
         .unwrap_or_default();
-    let hub = col()
-        .key("hub")
-        .absolute(c - HUB / 2., c - HUB / 2.)
-        .size(HUB, HUB)
-        .radius(HUB / 2.)
-        .center()
-        .gap(3.)
-        .border(1., p.t.card_border)
+    // The picked action's name, on a tag under the wheel, so the pointer stays at its centre.
+    let tag = glass(p, row())
+        .key("tag")
+        .h(30.)
+        .px(14.)
+        .radius(15.)
+        .center_y()
+        .transition(
+            Transition::offset(0., -10.)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(ARRIVE, LEAVE)),
+        )
+        .enter_delay(0.12)
         .child(
             text(name.clone())
                 .key(format!("name-{name}"))
                 .font(MEDIUM)
                 .color(p.t.text)
-                .max_w(HUB - 16.)
+                .max_w(220.)
                 .truncate()
                 .transition(
-                    Transition::offset(0., 4.)
+                    Transition::offset(0., 5.)
                         .combined(Transition::opacity())
                         .springs(SpringPair::new(ARRIVE, LEAVE)),
                 ),
-        )
-        .child(text("esc to close").font(KEY).color(p.t.text_secondary));
-    disc.child(hub)
+        );
+    el().size(DISC, DISC).child(disc).child(
+        row()
+            .absolute(0., DISC + 12.)
+            .w(DISC)
+            .justify_center()
+            .child(tag),
+    )
 }
 fn list(panel: &Panel, p: Paint) -> El {
     let mut menu = glass(p, col())
@@ -345,11 +362,11 @@ fn pill(p: Paint, key: &str, mark: El, words: &str, action: Option<El>) -> El {
     let mut r = glass(p, row())
         .key(key)
         .role("status")
-        .h(42.)
-        .pl(14.)
-        .pr(if action.is_some() { 6. } else { 16. })
+        .h(48.)
+        .pl(5.)
+        .pr(if action.is_some() { 9. } else { 18. })
         .gap(10.)
-        .radius(21.)
+        .radius(24.)
         .center_y()
         .transition(pop())
         .child(mark)
@@ -359,8 +376,9 @@ fn pill(p: Paint, key: &str, mark: El, words: &str, action: Option<El>) -> El {
     }
     r
 }
-fn mark(i: &'static Icon, c: Color) -> El {
-    icon(i, 16.).color(c).transition(
+/// Orbit in a status capsule, showing how the action is going.
+fn face(mood: Mood) -> El {
+    orbit(38., mood).el().a11y_hidden().transition(
         Transition::scale(0.4)
             .combined(Transition::opacity())
             .springs(SpringPair::new(Spring::new(0.4, 0.3), LEAVE)),
@@ -524,23 +542,21 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
         Mode::Input(_) => prompt(panel, p),
         Mode::Floating => glass(p, row())
             .key("floating")
-            .gap(0.)
-            .padding(3.)
-            .radius(19.)
+            .gap(2.)
+            .padding(4.)
+            .radius(21.)
             .center_y()
             .transition(pop())
             .child(
-                el().size(32., 32.)
-                    .radius(16.)
-                    .center()
+                orbit(34., Mood::Idle)
+                    .el()
                     .role("button")
                     .label("Open WheelAI")
                     .focusable(true)
-                    .hover_fill(p.t.control_track)
+                    .hover_scale(1.1)
                     .press_scale(0.9)
                     .help("Open the action wheel")
-                    .on_press(|p: &mut Panel| p.app.update(|s, _| s.activate("wheel")))
-                    .child(icon(&WHEEL, 18.).color(p.t.text)),
+                    .on_press(|p: &mut Panel| p.app.update(|s, _| s.activate("wheel"))),
             )
             .child(tool(p, &CLOSE, "Hide", |p: &mut Panel| {
                 p.app.update(|s, _| s.dismiss_button())
@@ -548,14 +564,14 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
         Mode::Busy(name) => pill(
             p,
             "busy",
-            spinner(p, 16.),
+            face(Mood::Thinking),
             &format!("{name}…"),
             Some(small(p, "Cancel", |p: &mut Panel| p.cancel())),
         ),
         Mode::Done => pill(
             p,
             "done",
-            mark(&CHECK, p.good),
+            face(Mood::Happy),
             "Replaced",
             Some(small(p, "Undo", |p: &mut Panel| {
                 p.app.update(|s, _| s.restore())
@@ -564,21 +580,19 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
         Mode::Copy(result) => pill(
             p,
             "copy",
-            mark(&INFO, p.t.text_secondary),
+            face(Mood::Idle),
             "This field can't be edited",
             Some(copy(p, result)),
         ),
-        Mode::Failed(m, result) => {
-            pill(p, "failed", mark(&ALERT, p.warn), m, Some(copy(p, result)))
-        }
+        Mode::Failed(m, result) => pill(p, "failed", face(Mood::Oops), m, Some(copy(p, result))),
         Mode::Copied => pill(
             p,
             "copied",
-            mark(&CHECK, p.good),
+            face(Mood::Happy),
             "Copied. Paste it with ⌘V.",
             None,
         ),
-        Mode::Message(m) => pill(p, "message", mark(&ALERT, p.warn), m, None),
+        Mode::Message(m) => pill(p, "message", face(Mood::Oops), m, None),
     };
     col().w_full().h_full().center().child(content)
 }

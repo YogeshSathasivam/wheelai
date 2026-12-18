@@ -1,5 +1,5 @@
-//! Shared look for every WheelAI surface: a neutral palette, one type scale, line icons,
-//! motion and a small set of controls.
+//! Shared look for every WheelAI surface: Orbit's palette, one type scale, line icons, motion
+//! and a small set of controls.
 use rune::{
     Align, Color, El, Icon, IntoPressHandler, LoopSpec, Spring, SpringPair, TextEdit, Transition,
     col, el, icon, oklch, oklcha, row, text, text_input,
@@ -9,6 +9,8 @@ use rune::{
 pub const TITLE: TextStyle = TextStyle::new(20., 600.).tracking(-0.3);
 pub const BODY: TextStyle = TextStyle::new(13., 400.);
 pub const MEDIUM: TextStyle = TextStyle::new(13., 500.);
+/// The app's name beside Orbit.
+pub const HEADLINE: TextStyle = TextStyle::new(15., 600.);
 pub const SMALL: TextStyle = TextStyle::new(12., 400.);
 pub const LABEL: TextStyle = TextStyle::new(12., 500.);
 pub const KEY: TextStyle = TextStyle::new(11., 500.);
@@ -18,16 +20,34 @@ pub const ARRIVE: Spring = Spring::new(0.34, 0.08);
 /// A quick settle without overshoot, for things that leave.
 pub const LEAVE: Spring = Spring::new(0.16, 0.);
 
+/// Orbit's hue: the deep teal of its ink, which the neutrals lean towards.
+const INK_HUE: f32 = 224.;
+
 #[derive(Clone, Copy)]
 pub struct Paint {
     pub t: Theme,
     pub dark: bool,
+    /// Focus rings, switches and the selected tab: teal in light, mint in dark.
     pub accent: Color,
+    /// The one emphasised button and the chosen wheel position: ink in light, mint in dark.
+    pub brand: Color,
+    /// Text and icons on `brand`.
+    pub on_brand: Color,
     pub good: Color,
     pub warn: Color,
     pub danger: Color,
     pub side: Color,
     pub faint: Color,
+}
+/// The native look for an appearance setting. Set app-wide, it makes macOS draw its own parts
+/// (the overlay's frosted glass, menus, carets, text selection, window buttons) to match WheelAI's
+/// colours when they differ from the system's light or dark mode.
+pub fn scheme(appearance: &str) -> rune::ColorScheme {
+    match appearance {
+        "Dark" => rune::ColorScheme::Dark,
+        "Light" => rune::ColorScheme::Light,
+        _ => rune::ColorScheme::System,
+    }
 }
 pub fn paint(appearance: &str, system_dark: bool) -> Paint {
     let dark = match appearance {
@@ -35,42 +55,47 @@ pub fn paint(appearance: &str, system_dark: bool) -> Paint {
         "Light" => false,
         _ => system_dark,
     };
+    let ink = oklch(0.29, 0.042, INK_HUE);
+    let mint = oklch(0.85, 0.1, 177.);
+    let cream = oklch(0.97, 0.03, 84.);
     let mut t = tok::theme(dark);
     if dark {
-        t.bg = oklch(0.165, 0., 0.);
-        t.card = oklch(0.2, 0., 0.);
-        t.text = oklch(0.96, 0., 0.);
-        t.text_secondary = oklch(0.66, 0., 0.);
-        t.card_border = oklcha(1., 0., 0., 0.07);
-        t.separator = oklcha(1., 0., 0., 0.06);
-        t.control_track = oklcha(1., 0., 0., 0.06);
-        t.control_off = oklcha(1., 0., 0., 0.14);
+        t.bg = oklch(0.2, 0.026, INK_HUE);
+        t.card = oklch(0.24, 0.03, INK_HUE);
+        t.text = oklch(0.97, 0.012, 84.);
+        t.text_secondary = oklch(0.72, 0.025, 210.);
+        t.card_border = oklcha(1., 0., 0., 0.08);
+        t.separator = oklcha(1., 0., 0., 0.07);
+        t.control_track = oklcha(1., 0., 0., 0.07);
+        t.control_off = oklcha(1., 0., 0., 0.16);
     } else {
-        t.bg = oklch(0.985, 0., 0.);
+        t.bg = oklch(0.985, 0.006, 190.);
         t.card = oklch(1., 0., 0.);
-        t.text = oklch(0.2, 0., 0.);
-        t.text_secondary = oklch(0.52, 0., 0.);
-        t.card_border = oklcha(0., 0., 0., 0.08);
-        t.separator = oklcha(0., 0., 0., 0.07);
-        t.control_track = oklcha(0., 0., 0., 0.045);
-        t.control_off = oklcha(0., 0., 0., 0.14);
+        t.text = ink;
+        t.text_secondary = oklch(0.5, 0.03, 222.);
+        t.card_border = oklcha(0.3, 0.04, INK_HUE, 0.1);
+        t.separator = oklcha(0.3, 0.04, INK_HUE, 0.08);
+        t.control_track = oklcha(0.3, 0.04, INK_HUE, 0.055);
+        t.control_off = oklcha(0.3, 0.04, INK_HUE, 0.16);
     }
     Paint {
         t,
         dark,
-        accent: oklch(if dark { 0.7 } else { 0.58 }, 0.14, 252.),
-        good: oklch(0.68, 0.14, 150.),
-        warn: oklch(0.74, 0.14, 70.),
-        danger: oklch(if dark { 0.68 } else { 0.56 }, 0.17, 25.),
+        accent: if dark { mint } else { oklch(0.62, 0.112, 175.) },
+        brand: if dark { mint } else { ink },
+        on_brand: if dark { ink } else { cream },
+        good: oklch(0.7, 0.14, 160.),
+        warn: oklch(0.76, 0.14, 70.),
+        danger: oklch(if dark { 0.7 } else { 0.56 }, 0.17, 25.),
         side: if dark {
-            oklch(0.145, 0., 0.)
+            oklch(0.175, 0.024, INK_HUE)
         } else {
-            oklch(0.965, 0., 0.)
+            oklch(0.965, 0.012, 190.)
         },
         faint: if dark {
-            oklcha(1., 0., 0., 0.035)
+            oklcha(1., 0., 0., 0.04)
         } else {
-            oklcha(0., 0., 0., 0.03)
+            oklcha(0.3, 0.04, INK_HUE, 0.04)
         },
     }
 }
@@ -102,7 +127,6 @@ icons! {
     MINUS "minus" r#"<path d="M6 12h12"/>"#;
     UNDO "undo" r#"<path d="M9 14l-4.5-4.5L9 5"/><path d="M4.5 9.5H14a5 5 0 0 1 0 10h-3"/>"#;
     ARC "arc" r#"<path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"/>"#;
-    ALERT "alert" r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5M12 16v.01"/>"#;
     SEARCH "search" r#"<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/>"#;
     UP "up" r#"<path d="M12 18V6M7 11l5-5 5 5"/>"#;
     TRASH "trash" r#"<path d="M5 7h14M10 7V5h4v2M7 7l.8 12h8.4L17 7"/>"#;
@@ -201,15 +225,15 @@ pub fn button<M>(p: Paint, name: impl Into<String>, f: impl IntoPressHandler<M>)
         .border(1., Color::TRANSPARENT)
         .child(text(name).font(LABEL).color(p.t.text).a11y_hidden())
 }
-/// The one emphasised action on a surface, in the text colour.
+/// The one emphasised action on a surface, in Orbit's ink (mint in dark).
 pub fn primary<M>(p: Paint, name: impl Into<String>, f: impl IntoPressHandler<M>) -> El {
     let name = name.into();
     base(&name, f)
-        .fill(p.t.text)
-        .hover_fill(p.t.text.alpha(0.86))
+        .fill(p.brand)
+        .hover_fill(p.brand.alpha(0.86))
         .focus_border(p.accent)
         .border(1., Color::TRANSPARENT)
-        .child(text(name).font(LABEL).color(p.t.bg).a11y_hidden())
+        .child(text(name).font(LABEL).color(p.on_brand).a11y_hidden())
 }
 /// A destructive action.
 pub fn danger<M>(p: Paint, name: impl Into<String>, f: impl IntoPressHandler<M>) -> El {
@@ -239,7 +263,7 @@ pub fn switch<M>(p: Paint, name: &str, on: bool, f: impl IntoPressHandler<M>) ->
         .focus_border(p.accent)
         .size(w, h)
         .radius(h / 2.)
-        .fill(if on { p.t.text } else { p.t.control_off })
+        .fill(if on { p.accent } else { p.t.control_off })
         .motion(motion::SNAP)
         .on_press(f)
         .child(
@@ -247,7 +271,7 @@ pub fn switch<M>(p: Paint, name: &str, on: bool, f: impl IntoPressHandler<M>) ->
                 .size(k, k)
                 .absolute(if on { w - k - inset } else { inset }, inset)
                 .radius(k / 2.)
-                .fill(if on { p.t.bg } else { Color::WHITE })
+                .fill(Color::WHITE)
                 .shadow(1., 2., p.t.knob_shadow),
         )
 }
@@ -358,7 +382,7 @@ pub fn keycaps(p: Paint, caps: &[String]) -> El {
 /// An arc turning on the shared clock.
 pub fn spinner(p: Paint, size: f32) -> El {
     icon(&ARC, size)
-        .color(p.t.text)
+        .color(p.accent)
         .looping(LoopSpec::rotation(0.75))
 }
 pub fn field(
