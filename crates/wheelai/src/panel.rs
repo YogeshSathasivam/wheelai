@@ -1,11 +1,12 @@
 //! The floating overlay: the action wheel, its list form, the instruction prompt and status.
 use super::*;
-use crate::mascot::{Mood, orbit, turn_to};
+use crate::mascot::{Cheer, Mood, orbit, turn_to};
 use crate::status::{self, Fix, undo_track};
 use crate::ui::{self, *};
 use rune::{
-    Color, Cx, El, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code, Spring, SpringPair,
-    SystemMaterial, Transition, Tween, Tx, col, el, icon, oklch, oklcha, row, text, text_input,
+    Color, Cx, El, Haptic, ImpactStrength, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code,
+    Spring, SpringPair, SystemMaterial, Transition, Tween, Tx, TxHandler, col, el, icon, oklch,
+    oklcha, row, text, text_input,
 };
 use std::f32::consts::FRAC_PI_4;
 
@@ -13,8 +14,10 @@ pub enum Mode {
     Floating,
     Wheel,
     Input(String),
-    Busy(String),
-    Done,
+    /// An action running: its id and name.
+    Busy(String, String),
+    /// What changed, and how Orbit celebrates it.
+    Done(String, Cheer),
     /// The field is read-only: the result, to copy.
     Copy(String),
     /// The app did not take the edit: why, and the result to copy.
@@ -28,6 +31,10 @@ pub struct Panel {
     pub mode: Mode,
     pub input: TextEdit,
     pub actions: Vec<(String, String)>,
+    /// A line on what each action does, shown under its name on the wheel.
+    pub blurbs: Vec<String>,
+    /// Which waiting words show while an action runs.
+    pub phase: usize,
     pub at: usize,
     /// The highlight's angle, unwrapped so it always takes the short way round.
     pub turn: f32,
@@ -51,6 +58,8 @@ impl Panel {
             mode: Mode::Floating,
             input: TextEdit::new(""),
             actions: vec![],
+            blurbs: vec![],
+            phase: 0,
             at: 0,
             turn: 0.,
             list: false,
@@ -73,6 +82,11 @@ impl Panel {
         };
         let p = Preferences::default();
         self.actions = p.wheel.iter().map(|id| (id.clone(), p.name(id))).collect();
+        self.blurbs = p
+            .wheel
+            .iter()
+            .map(|id| crate::reaction::blurb(id, "", None))
+            .collect();
         self.list = mode == "list";
         self.keyed = mode == "keys";
         self.recent = vec!["Tamil".into(), "Spanish".into()];
@@ -81,11 +95,18 @@ impl Panel {
             "wheel" | "list" | "keys" => Mode::Wheel,
             "input" => Mode::Input("translate".into()),
             "prompt" => Mode::Input("custom".into()),
-            "busy" => Mode::Busy("Rephrase".into()),
-            "done" => {
+            "busy" | "busy-long" => {
+                self.phase = if mode == "busy" { 0 } else { 3 };
+                Mode::Busy("shorten".into(), "Shorten".into())
+            }
+            "done" | "done-fix" | "done-friendly" => {
                 self.undo = Some(undo_track(8));
                 self.undo_left = Some(rune::LiveText::new(status::undo_words(8)));
-                Mode::Done
+                match mode.as_str() {
+                    "done" => Mode::Done("8 words shorter".into(), Cheer::Squish),
+                    "done-fix" => Mode::Done("3 fixes".into(), Cheer::Nod),
+                    _ => Mode::Done("Friendlier".into(), Cheer::Hearts),
+                }
             }
             "copy" => Mode::Copy("Sample result".into()),
             "failed" => Mode::Failed(
@@ -101,6 +122,22 @@ impl Panel {
     fn select(&mut self, i: usize) {
         self.turn = turn_to(self.turn, i);
         self.at = i
+    }
+    /// Picks `i` under the pointer, with a trackpad tick when the pick moves.
+    fn hover(i: usize) -> TxHandler {
+        TxHandler::new(move |p: &mut Panel, tx: &mut Tx| {
+            if p.at != i {
+                p.select(i);
+                tx.haptic(Haptic::Selection)
+            }
+        })
+    }
+    /// Runs `i` from a click, with a firmer tick as it's chosen.
+    fn press(i: usize) -> impl Fn(&mut Panel, &mut Tx) {
+        move |p: &mut Panel, tx: &mut Tx| {
+            tx.haptic(Haptic::Impact(ImpactStrength::Light));
+            p.choose(i)
+        }
     }
     /// Moves the pick one wedge round the ring towards an arrow's side of the wheel: 0 is the
     /// top, 2 the right, 4 the bottom and 6 the left. From the opposite side it goes clockwise.
@@ -299,8 +336,8 @@ fn radial(panel: &Panel, p: Paint) -> El {
                 .radius(SLOT / 2.)
                 .center()
                 .press_scale(0.88)
-                .on_hover(move |p: &mut Panel| p.select(i))
-                .on_press(move |p: &mut Panel| p.choose(i))
+                .on_hover_handler(Panel::hover(i))
+                .on_press(Panel::press(i))
                 .transition(
                     Transition::offset(-x * 30., -y * 30.)
                         .combined(Transition::opacity())
@@ -309,7 +346,10 @@ fn radial(panel: &Panel, p: Paint) -> El {
                 )
                 .enter_delay(0.06 + 0.022 * i as f32)
                 .child(
+                    // Flies into the busy capsule's badge once chosen.
                     icon(action_icon(id), 21.)
+                        .key("icon")
+                        .matched(format!("act-{id}"))
                         .color(ink)
                         .scale(if on { 1.16 } else { 1. })
                         .scale_motion(Spring::new(0.3, 0.3)),
@@ -336,13 +376,16 @@ fn radial(panel: &Panel, p: Paint) -> El {
         .get(panel.at)
         .map(|a| a.1.clone())
         .unwrap_or_default();
-    // The picked action's name, on a tag under the wheel, so the pointer stays at its centre.
-    let tag = glass(p, row())
+    let blurb = panel.blurbs.get(panel.at).cloned().unwrap_or_default();
+    // The picked action's name and what it does, on a tag under the wheel, so the pointer stays
+    // at its centre.
+    let tag = glass(p, col())
         .key("tag")
-        .h(30.)
-        .px(14.)
-        .radius(15.)
-        .center_y()
+        .px(16.)
+        .py(6.)
+        .gap(1.)
+        .radius(14.)
+        .items_center()
         .transition(
             Transition::offset(0., -10.)
                 .combined(Transition::opacity())
@@ -362,6 +405,24 @@ fn radial(panel: &Panel, p: Paint) -> El {
                         .springs(SpringPair::new(ARRIVE, LEAVE)),
                 ),
         );
+    let tag = if blurb.is_empty() {
+        tag
+    } else {
+        tag.child(
+            text(blurb.clone())
+                .key(format!("blurb-{name}"))
+                .font(SMALL)
+                .color(p.t.text_secondary)
+                .max_w(240.)
+                .truncate()
+                .transition(
+                    Transition::offset(0., 4.)
+                        .combined(Transition::opacity())
+                        .springs(SpringPair::new(ARRIVE, LEAVE)),
+                )
+                .enter_delay(0.03),
+        )
+    };
     el().size(DISC, DISC).child(disc).child(
         row()
             .absolute(0., DISC + 12.)
@@ -407,13 +468,13 @@ fn list(panel: &Panel, p: Paint) -> El {
                 } else {
                     Color::TRANSPARENT
                 })
-                .on_hover(move |p: &mut Panel| p.select(i))
-                .on_press(move |p: &mut Panel| p.choose(i))
-                .child(icon(action_icon(id), 15.).color(if on {
-                    p.t.text
-                } else {
-                    p.t.text_secondary
-                }))
+                .on_hover_handler(Panel::hover(i))
+                .on_press(Panel::press(i))
+                .child(
+                    icon(action_icon(id), 15.)
+                        .matched(format!("act-{id}"))
+                        .color(if on { p.t.text } else { p.t.text_secondary }),
+                )
                 .child(label(p, name.clone()).grow(1.).truncate())
                 .child(
                     text((i + 1).to_string())
@@ -425,21 +486,30 @@ fn list(panel: &Panel, p: Paint) -> El {
     menu
 }
 fn prompt(panel: &Panel, p: Paint) -> El {
+    // A text area: about three lines to start, growing to seven, then scrolling (its padding
+    // counts as a line). Return runs it, as a chat box does; Shift-Return starts a new line.
     let field = text_input(&panel.input, BODY)
         .key("instruction")
         .label("Instruction")
-        .placeholder("Describe the change", p.t.text_secondary)
+        .placeholder(
+            "Describe the change, like “make it sound excited” or “turn it into a haiku”",
+            p.t.text_secondary,
+        )
         .color(p.t.text)
-        .min_h(32.)
-        .padding(8.)
-        .radius(8.)
-        .fill(p.t.control_track)
-        .focus_border(p.accent)
+        .px(10.)
+        .py(8.)
         .on_edit(|p: &mut Panel| &mut p.input)
         .on_submit(|p: &mut Panel, _: &mut Tx| p.submit());
+    let field = col()
+        .key("instruction-box")
+        .radius(10.)
+        .clip_rounded(10.)
+        .fill(p.t.control_track)
+        .focus_within_ring(1.5, 0., p.accent)
+        .child(rune::auto_grow(field, 4, 8));
     glass(p, col())
         .key("prompt")
-        .w(300.)
+        .w(340.)
         .gap(10.)
         .padding(12.)
         .radius(14.)
@@ -460,7 +530,7 @@ fn prompt(panel: &Panel, p: Paint) -> El {
             row()
                 .center_y()
                 .justify_between()
-                .child(hint(p, "return to run · esc to cancel"))
+                .child(hint(p, "return to run · ⇧ return for a new line"))
                 .child(primary(p, "Run", |p: &mut Panel| p.submit())),
         )
 }

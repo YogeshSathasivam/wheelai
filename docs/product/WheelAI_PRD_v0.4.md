@@ -114,7 +114,7 @@ Competitor descriptions are based on their own documentation and listings, not h
 
 Both modes are P0 scope for the planned release:
 
-- **Global shortcut:** a configurable system-wide keyboard shortcut (proposal: Ctrl+Shift+Space on Windows; Control+Shift+Space on macOS, subject to conflict testing). Opens the wheel at the current selection.
+- **Global shortcut:** a configurable system-wide keyboard shortcut (default: Control+Space on macOS, Ctrl+Space on Windows; it can clash with the system's input-source switching, so users can change it). Opens the wheel at the current selection.
 - **Selection-based activation:** after supported text selection finishes, show a compact floating AI button near the selection. Clicking it opens the wheel. It must be dismissible, suppress itself during typing or dragging, respect per-app exclusions and secure controls, and make no AI call until an action is chosen.
 - **Individual action shortcuts:** users assign a direct shortcut to a built-in or saved custom action. Invoking it immediately starts the transformation on the current selection, bypassing the wheel and automatically applying the valid result.
 - Users can enable either or both activation modes, change shortcuts, and pause the utility. Selection affordance availability must be tested per application.

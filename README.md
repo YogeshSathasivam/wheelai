@@ -24,7 +24,7 @@ server or subscription.
 
 ## Features
 
-- **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>⇧ Shift</kbd> <kbd>Space</kbd> to open a wheel of eight
+- **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>Space</kbd> to open a wheel of eight
   actions at the pointer: Rephrase, Shorten, Fix grammar, Professional, Friendly, Expand,
   Translate and Custom.
 - **Quick rephrase.** Double-tap <kbd>Right ⇧ Shift</kbd> to rephrase the selection straight away.
@@ -85,7 +85,7 @@ WheelAI lives in the menu bar. Close the window whenever you like; the shortcuts
 | Select text, press <kbd>⌃</kbd> <kbd>Space</kbd> | Open the action wheel at the pointer |
 | Select text, double-tap <kbd>Right ⇧</kbd> | Rephrase right away |
 | On the wheel: arrows, <kbd>1</kbd>–<kbd>8</kbd>, <kbd>Return</kbd> | Move towards a side, pick by number, run the picked action |
-| Click **Undo** in the toast | Put the original text back while the button counts down |
+| Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
 | **Actions** page | Arrange the wheel, show it as a list, pick a translation language and save your own actions |
 

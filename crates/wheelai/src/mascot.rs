@@ -6,10 +6,10 @@ use rune::{
 };
 use std::f32::consts::{FRAC_PI_4, TAU};
 
-fn ink() -> Color {
+pub fn ink() -> Color {
     oklch(0.29, 0.042, 224.)
 }
-fn mint() -> Color {
+pub fn mint() -> Color {
     oklch(0.85, 0.1, 177.)
 }
 fn cream() -> Color {
@@ -38,6 +38,30 @@ pub enum Mood {
     Oops,
     /// WheelAI is paused.
     Sleepy,
+    /// Nothing went wrong, but there's nothing to do yet: a tilt and a question mark.
+    Puzzled,
+}
+/// How Orbit acts out a finished action while [`Mood::Happy`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cheer {
+    /// A spin and a bounce.
+    Spin,
+    /// A bounce and a wink.
+    Wink,
+    /// A spin and a hop.
+    Hop,
+    /// Squashes down and springs back, for text that got shorter.
+    Squish,
+    /// Puffs up, for text that got longer.
+    Puff,
+    /// Two firm nods, for fixes.
+    Nod,
+    /// A bounce with hearts, for a friendlier tone.
+    Hearts,
+    /// Tips over and snaps upright, for a sharper tone.
+    Straighten,
+    /// Two quick turns, for another language.
+    Globe,
 }
 
 /// An Orbit to draw: build one with [`orbit`], then place it with [`Orbit::el`].
@@ -53,6 +77,7 @@ pub struct Orbit {
     nudge: Option<usize>,
     boop: u32,
     zoom: f32,
+    cheer: Cheer,
 }
 /// Orbit on a round ink plate, its coral wedge where the logo has it.
 pub fn orbit(size: f32, mood: Mood) -> Orbit {
@@ -66,6 +91,7 @@ pub fn orbit(size: f32, mood: Mood) -> Orbit {
         nudge: None,
         boop: 0,
         zoom: 1.,
+        cheer: Cheer::Spin,
     }
 }
 impl Orbit {
@@ -110,6 +136,11 @@ impl Orbit {
         self.zoom = 1.65;
         self
     }
+    /// How to celebrate while happy.
+    pub fn cheer(mut self, cheer: Cheer) -> Self {
+        self.cheer = cheer;
+        self
+    }
     pub fn el(self) -> El {
         let (s, mood) = (self.size, self.mood);
         // The drawing's size: larger than the plate when zoomed in on the face.
@@ -124,8 +155,16 @@ impl Orbit {
             }
         }
         let mut ring = layer(a).key("ring");
+        let cheer = self.cheer;
         if mood == Mood::Happy {
-            ring = ring.looping(LoopSpec::sequence(Sequence::new(SPIN)))
+            let spin = match cheer {
+                Cheer::Spin | Cheer::Hop => Some(SPIN),
+                Cheer::Globe => Some(SPIN_TWICE),
+                _ => None,
+            };
+            if let Some(spin) = spin {
+                ring = ring.looping(LoopSpec::sequence(Sequence::new(spin)))
+            }
         }
         for k in 0..8 {
             let mut w = layer(a)
@@ -165,6 +204,7 @@ impl Orbit {
         let (gx, gy) = match (self.gaze, mood) {
             (Some(a), _) => (a.sin(), -a.cos()),
             (None, Mood::Thinking) => (0.6, -0.8),
+            (None, Mood::Puzzled) => (-0.5, -0.85),
             _ => (0., 0.),
         };
         let face = layer(a)
@@ -185,7 +225,7 @@ impl Orbit {
                     .shape(mouth(mood, u)),
             )
             .child(
-                eyes(mood, a, u)
+                eyes(mood, cheer, a, u)
                     .offset(gx * 4.5 * u, gy * 4.5 * u)
                     .offset_motion(LOOK),
             );
@@ -199,9 +239,35 @@ impl Orbit {
             .child(ring)
             .child(face);
         let body = match mood {
-            Mood::Happy => body
-                .looping(LoopSpec::sequence(Sequence::new(BOUNCE)))
-                .child(sparkles(a)),
+            Mood::Happy => {
+                let beats = match cheer {
+                    Cheer::Hop => HOP_UP,
+                    Cheer::Squish => SQUISH,
+                    Cheer::Puff => PUFF,
+                    Cheer::Nod => NOD,
+                    Cheer::Straighten => STRAIGHTEN,
+                    _ => BOUNCE,
+                };
+                body.looping(LoopSpec::sequence(Sequence::new(beats)))
+                    .child(if cheer == Cheer::Hearts {
+                        hearts(a, u)
+                    } else {
+                        sparkles(a, u, self.zoom > 1.)
+                    })
+            }
+            Mood::Puzzled => body
+                .looping(LoopSpec::sequence(Sequence::new(TILT)))
+                .child(cue(
+                    a,
+                    {
+                        // Inside the round plate, which a close-up clips to.
+                        let mark = "M65 59Q65 51 72 51Q79 51 79 58Q79 63 72 66V69M72 75.5V76";
+                        art()
+                            .stroke_svg(mark, 8.5 * u, LineCap::Round, cream())
+                            .stroke_svg(mark, 3.8 * u, LineCap::Round, ink())
+                    },
+                    PONDER,
+                )),
             Mood::Oops => body
                 .looping(LoopSpec::sequence(Sequence::new(WOBBLE)))
                 .child(cue(
@@ -269,9 +335,10 @@ fn mouth(mood: Mood, u: f32) -> Shape {
         }
         Mood::Oops => line("M94 113Q97 110 100 113Q103 116 106 113", 2.8),
         Mood::Sleepy => art().fill_svg(&ellipse(100., 113., 3., 3.6), ink()),
+        Mood::Puzzled => line("M95 113.5Q100 111 105 112", 3.),
     }
 }
-fn eyes(mood: Mood, s: f32, u: f32) -> El {
+fn eyes(mood: Mood, cheer: Cheer, s: f32, u: f32) -> El {
     let shut = || {
         art().stroke_svg(
             "M79 98Q86 103 93 98M107 98Q114 103 121 98",
@@ -292,6 +359,13 @@ fn eyes(mood: Mood, s: f32, u: f32) -> El {
     };
     let eyes = layer(s).key(format!("eyes-{mood:?}"));
     match mood {
+        // One eye open and one happy arc.
+        Mood::Happy if cheer == Cheer::Wink => eyes.shape(
+            art()
+                .fill_svg(&ellipse(86., 97., 7.4, 9.), ink())
+                .fill_svg(&ellipse(88.6, 93.4, 2.9, 2.9), Color::WHITE)
+                .stroke_svg("M107 99Q114 89 121 99", 3.6 * u, LineCap::Round, ink()),
+        ),
         Mood::Happy => eyes.shape(art().stroke_svg(
             "M79 99Q86 89 93 99M107 99Q114 89 121 99",
             3.6 * u,
@@ -311,8 +385,20 @@ fn eyes(mood: Mood, s: f32, u: f32) -> El {
         }
     }
 }
-/// Two gold sparkles that pop in after the spin and keep twinkling.
-fn sparkles(s: f32) -> El {
+/// Marks drawn in `c` with a cream outline, so they read on the wedges.
+fn haloed(paths: &[String], c: Color, u: f32) -> Shape {
+    let mut a = art();
+    for d in paths {
+        a = a.stroke_svg(d, 5. * u, LineCap::Round, cream())
+    }
+    for d in paths {
+        a = a.fill_svg(d, c)
+    }
+    a
+}
+/// Gold sparkles that pop in after the spin and keep twinkling: round the rim, or on the wedges
+/// in a close-up, which hides the rim.
+fn sparkles(s: f32, u: f32, close: bool) -> El {
     let star = |cx: f32, cy: f32, r: f32| {
         format!(
             "M{cx} {}Q{} {} {} {cy}Q{} {} {cx} {}Q{} {} {} {cy}Q{} {} {cx} {}Z",
@@ -333,10 +419,22 @@ fn sparkles(s: f32) -> El {
     };
     cue(
         s,
-        art()
-            .fill_svg(&star(160., 34., 12.), gold())
-            .fill_svg(&star(178., 62., 6.5), gold())
-            .fill_svg(&star(30., 150., 7.), gold()),
+        if close {
+            haloed(
+                &[
+                    star(64., 58., 12.),
+                    star(146., 146., 8.),
+                    star(50., 128., 6.),
+                ],
+                gold(),
+                u,
+            )
+        } else {
+            art()
+                .fill_svg(&star(160., 34., 12.), gold())
+                .fill_svg(&star(178., 62., 6.5), gold())
+                .fill_svg(&star(30., 150., 7.), gold())
+        },
         TWINKLE,
     )
     .transition(
@@ -345,6 +443,45 @@ fn sparkles(s: f32) -> El {
             .springs(SpringPair::new(BLOOM, Spring::new(0.16, 0.))),
     )
     .enter_delay(0.35)
+}
+/// Three coral hearts in place of the sparkles, inside the part a close-up shows.
+/// They sit clear of the coral wedge, which points to the top right.
+fn hearts(s: f32, u: f32) -> El {
+    let heart = |cx: f32, cy: f32, r: f32| {
+        format!(
+            "M{cx} {}C{} {} {} {} {cx} {}C{} {} {} {} {cx} {}Z",
+            cy + r * 0.9,
+            cx - r * 1.6,
+            cy - r * 0.1,
+            cx - r * 0.6,
+            cy - r * 1.3,
+            cy - r * 0.35,
+            cx + r * 0.6,
+            cy - r * 1.3,
+            cx + r * 1.6,
+            cy - r * 0.1,
+            cy + r * 0.9
+        )
+    };
+    cue(
+        s,
+        haloed(
+            &[
+                heart(63., 60., 11.),
+                heart(144., 144., 8.),
+                heart(50., 126., 6.),
+            ],
+            coral(),
+            u,
+        ),
+        TWINKLE,
+    )
+    .transition(
+        Transition::scale(0.3)
+            .combined(Transition::opacity())
+            .springs(SpringPair::new(BLOOM, Spring::new(0.16, 0.))),
+    )
+    .enter_delay(0.3)
 }
 /// A mood's extra mark, which keeps moving while the mood lasts.
 fn cue(s: f32, shape: Shape, beats: &'static [Beat]) -> El {
@@ -387,6 +524,64 @@ const POP: &[Beat] = &[
 const SPIN: &[Beat] = &[
     Beat::new(0.).rotate(0.),
     Beat::new(0.85).rotate(TAU).easing(Easing::ENTER),
+];
+const SPIN_TWICE: &[Beat] = &[
+    Beat::new(0.).rotate(0.),
+    Beat::new(1.1).rotate(2. * TAU).easing(Easing::ENTER),
+];
+const HOP_UP: &[Beat] = &[
+    Beat::new(0.).scale(0.85),
+    Beat::new(0.18)
+        .translate(0., -7.)
+        .scale(1.05)
+        .easing(Easing::EASE_OUT),
+    Beat::new(0.36).translate(0., 0.).scale(0.97),
+    Beat::new(0.5).translate(0., -2.),
+    Beat::new(0.62),
+];
+const SQUISH: &[Beat] = &[
+    Beat::new(0.),
+    Beat::new(0.14)
+        .scale(0.74)
+        .translate(0., 3.)
+        .easing(Easing::EASE_OUT),
+    Beat::new(0.34).scale(1.08),
+    Beat::new(0.5).scale(0.98),
+    Beat::new(0.62),
+];
+const PUFF: &[Beat] = &[
+    Beat::new(0.).scale(0.9),
+    Beat::new(0.3).scale(1.2).easing(Easing::EASE_OUT),
+    Beat::new(0.5).scale(1.16),
+    Beat::new(0.72).scale(0.97),
+    Beat::new(0.86),
+];
+const NOD: &[Beat] = &[
+    Beat::new(0.),
+    Beat::new(0.12).translate(0., 3.5).easing(Easing::EASE_OUT),
+    Beat::new(0.26),
+    Beat::new(0.38).translate(0., 3.5).easing(Easing::EASE_OUT),
+    Beat::new(0.54),
+];
+const STRAIGHTEN: &[Beat] = &[
+    Beat::new(0.).rotate(-0.3).scale(0.92),
+    Beat::new(0.16).rotate(-0.3).scale(0.92),
+    Beat::new(0.3)
+        .rotate(0.05)
+        .scale(1.06)
+        .easing(Easing::EASE_OUT),
+    Beat::new(0.44).rotate(0.).scale(1.),
+];
+/// Tips to one side and holds it, as if wondering.
+const TILT: &[Beat] = &[
+    Beat::new(0.).rotate(0.),
+    Beat::new(0.3).rotate(-0.16).easing(Easing::EASE_OUT),
+];
+const PONDER: &[Beat] = &[
+    Beat::new(0.).opacity(0.).scale(0.6),
+    Beat::new(0.35),
+    Beat::new(1.2).translate(0., -1.5),
+    Beat::new(2.),
 ];
 const BOUNCE: &[Beat] = &[
     Beat::new(0.).scale(0.8),

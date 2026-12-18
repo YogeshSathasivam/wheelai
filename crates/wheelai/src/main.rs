@@ -7,6 +7,7 @@ mod native_tests;
 mod pages;
 mod panel;
 mod providers;
+mod reaction;
 mod shortcuts;
 mod status;
 mod ui;
@@ -80,6 +81,10 @@ struct State {
     boops: u32,
     /// The Undo button's countdown while it shows.
     undo_left: Option<rune::LiveText>,
+    /// The running action and its language, to say what changed once it's done.
+    doing: (String, String),
+    /// Which waiting words the busy capsule shows.
+    busy_phase: usize,
     /// Whether the last page change went down the sidebar, so the new page rises from below.
     forward: bool,
     /// How many times the window has been brought forward; each time its page arrives afresh.
@@ -152,6 +157,8 @@ impl State {
             suppressed: false,
             boops: 0,
             undo_left: None,
+            doing: Default::default(),
+            busy_phase: 0,
             settings,
         }
     }

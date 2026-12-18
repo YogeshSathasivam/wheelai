@@ -49,8 +49,8 @@ impl State {
         let stage = match mode {
             Mode::Floating => Stage::Floating,
             Mode::Wheel | Mode::Input(_) => Stage::Picking,
-            Mode::Busy(_) => Stage::Busy,
-            Mode::Done => Stage::Done,
+            Mode::Busy(..) => Stage::Busy,
+            Mode::Done(..) => Stage::Done,
             Mode::Copy(_) | Mode::Failed(..) => Stage::Result,
             Mode::Message(_, Some(_)) => Stage::Fix,
             _ => Stage::Note,
@@ -63,14 +63,21 @@ impl State {
             .iter()
             .map(|id| (id.clone(), self.settings.name(id)))
             .collect();
+        let blurbs = self
+            .settings
+            .wheel
+            .iter()
+            .map(|id| self.blurb(id))
+            .collect();
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
         let recent = self.settings.recent_languages.clone();
         let undo = self.settings.undo_seconds;
-        if matches!(mode, Mode::Done) {
+        if matches!(mode, Mode::Done(..)) {
             self.tried = true
         }
-        let undo_left = matches!(mode, Mode::Done)
+        self.busy_phase = 0;
+        let undo_left = matches!(mode, Mode::Done(..))
             .then(|| rune::LiveText::new(crate::status::undo_words(undo)));
         self.undo_left = undo_left.clone();
         let fresh = self.stage == Stage::Hidden || stage == Stage::Floating;
@@ -81,12 +88,15 @@ impl State {
                 panel.turn = 0.;
             }
             panel.actions = actions;
+            panel.blurbs = blurbs;
+            panel.phase = 0;
             panel.mode = mode;
             panel.list = list;
             panel.appearance = appearance;
             panel.recent = recent;
             panel.input = TextEdit::new("");
-            panel.undo = matches!(panel.mode, Mode::Done).then(|| crate::status::undo_track(undo));
+            panel.undo =
+                matches!(panel.mode, Mode::Done(..)).then(|| crate::status::undo_track(undo));
             panel.undo_left = undo_left;
             if fresh {
                 panel.keyed = false
@@ -112,6 +122,23 @@ impl State {
         }
         self.stage = stage;
         self.since = Instant::now();
+    }
+    /// What an action does, for the wheel.
+    fn blurb(&self, id: &str) -> String {
+        let own = self.settings.saved.iter().find(|a| a.id == id);
+        crate::reaction::blurb(
+            id,
+            &self.settings.language,
+            own.map(|a| a.instruction.as_str()),
+        )
+    }
+    /// What changed and how Orbit celebrates it, from the text before and after.
+    fn done(&self, before: &str, after: &str) -> Mode {
+        let (id, language) = &self.doing;
+        Mode::Done(
+            crate::reaction::summary(id, language, before, after),
+            crate::reaction::cheer(id, crate::reaction::seed()),
+        )
     }
     pub fn wheel(&mut self) {
         self.display(Mode::Wheel)
@@ -213,6 +240,14 @@ impl State {
                 return self.message(e);
             }
         };
+        let language = if id == "translate" && !input.trim().is_empty() {
+            input.trim()
+        } else if id == "translate" {
+            self.settings.language.as_str()
+        } else {
+            ""
+        };
+        self.doing = (id.to_string(), language.to_string());
         if id == "translate" && !input.trim().is_empty() {
             let lang = input.trim().to_string();
             let mut p = self.settings.clone();
@@ -231,7 +266,7 @@ impl State {
         let token = Arc::new(AtomicBool::new(false));
         self.job = Some(token.clone());
         let name = self.settings.name(id);
-        self.display(Mode::Busy(name));
+        self.display(Mode::Busy(id.to_string(), name));
         let h = self.handle();
         let shrink = condense(id);
         std::thread::spawn(move || {
@@ -273,13 +308,14 @@ impl State {
             self.scratch.set_selection(start, end);
             self.scratch.insert(&answer);
             self.scratch.set_selection(start, start + answer.len());
+            let done = self.done(&original, &answer);
             self.local_undo = Some(LocalUndo {
                 start,
                 answer,
                 original,
                 expiry,
             });
-            return self.display(Mode::Done);
+            return self.display(done);
         }
         let Some(tx) = self.pending.take() else {
             return self.hide();
@@ -287,10 +323,11 @@ impl State {
         if !tx.writable() {
             return self.display(Mode::Copy(answer));
         }
+        let done = self.done(tx.text(), &answer);
         match tx.apply(&answer, seconds) {
             Ok(u) => {
                 self.undo = Some(u);
-                self.display(Mode::Done)
+                self.display(done)
             }
             Err(e) => self.display(Mode::Failed(e.into(), answer)),
         }
@@ -347,6 +384,19 @@ impl State {
         if expired {
             self.cancel();
             return true;
+        }
+        // The busy capsule's words move on the longer an action takes.
+        if self.stage == Stage::Busy {
+            let phase = crate::reaction::busy_phase(shown.as_secs_f32());
+            if phase != self.busy_phase
+                && let Some(o) = &self.overlay
+            {
+                self.busy_phase = phase;
+                o.update(move |p, tx| {
+                    tx.animated();
+                    p.phase = phase
+                })
+            }
         }
         if let (Stage::Done, Some(left)) = (self.stage, &self.undo_left) {
             let total = Duration::from_secs(self.settings.undo_seconds);

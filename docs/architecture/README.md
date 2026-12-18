@@ -54,6 +54,7 @@ credentials:
 | `views.rs`, `pages.rs`, `providers.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
 | `panel.rs` | The overlay: wheel, list and prompts, and its keys |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
+| `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
 | `welcome.rs` | The first run on Home: allow Accessibility, connect an AI, try a first rewrite |
 | `icons.rs` | Every icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
 | `ui.rs` | Orbit's palette, type scale, icons and shared controls |
@@ -91,7 +92,27 @@ own, at any size. Its moods:
 | Thinking | Eyes up, flat mouth | The coral wedge hops round the ring; Orbit breathes | While an action runs |
 | Happy | Closed smiling eyes, open mouth | Spins once, bounces, sparkles twinkle | Text replaced or copied; tapping Orbit on About |
 | Oops | Worried eyes, wavy mouth | Shakes its head; a sweat drop comes and goes | Something failed; Home while Accessibility is off |
+| Puzzled | Eyes up to one side, crooked mouth | Tilts its head; a question mark bobs | Nothing to work on yet: no selection, the text moved, a read-only field |
 | Sleepy | Closed eyes, "z z" | The z's fade in and out | Paused |
+
+Happy acts out the action that finished (`Cheer`): Shorten, Summarize and Bullet points squish
+down and spring back, Expand puffs up, Fix grammar nods twice, Friendly bounces with hearts,
+Professional and Assertive tip over and snap upright, Translate turns twice. Other actions spin,
+wink or hop, picked at random. In a capsule's close-up the sparkles and hearts sit on the wedges
+with a cream outline, clear of the coral one.
+
+## The moment of use
+
+- **Choosing.** The wheel's tag shows the picked action's name and a line on what it does. Moving
+  the pick gives a trackpad tick (`Haptic::Selection`), and choosing a firmer one. The chosen
+  icon flies from its wedge to a mint badge on Orbit in the busy capsule (`El::matched`, id
+  `act-<action>`); under Reduce Motion it just appears there.
+- **Waiting.** The capsule's words move on: the action's name, then an action-specific line at
+  2.5 s ("Trimming it down…"), "Almost there…" at 5.5 s and "Taking a little longer…" from 9 s.
+  `State::tick` advances the phase.
+- **Done.** The capsule says what changed instead of "Replaced": "8 words shorter", "3 fixes"
+  (a word-level diff), "In Tamil", "2 points", "Friendlier". It's worked out from the text before
+  and after when the result arrives, and neither is kept or logged.
 
 Under Reduce Motion the moods hold still, except the thinking hop, which shows work is going on.
 

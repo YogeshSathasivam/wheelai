@@ -1,6 +1,6 @@
 //! The overlay's status capsules: how an action went, with Orbit's mood, and the one step that
 //! moves on from it (Undo, Copy result, or the fix for a message).
-use crate::mascot::{Mood, coral, orbit};
+use crate::mascot::{Cheer, Mood, coral, ink, mint, orbit};
 use crate::panel::{Mode, Panel, glass};
 use crate::ui::*;
 use rune::{El, LiveText, Shape, Spring, SpringPair, Transition, Tween, Tx, el, row};
@@ -41,54 +41,60 @@ impl Fix {
 /// The capsule for a status mode: Orbit, a few words and at most one action.
 pub fn capsule(panel: &Panel, p: Paint) -> El {
     match &panel.mode {
-        Mode::Busy(name) => pill(
+        Mode::Busy(id, name) => pill(
             p,
             "busy",
-            face(Mood::Thinking),
-            &format!("{name}…"),
+            badge(p, face(Mood::Thinking), id),
+            words(p, &crate::reaction::busy_words(id, name, panel.phase)),
             Some(small(p, "Cancel", |p: &mut Panel| p.cancel())),
         ),
-        Mode::Done => pill(
+        Mode::Done(what, cheer) => pill(
             p,
             "done",
-            countdown(face(Mood::Happy), panel.undo.as_ref()),
-            "Replaced",
+            countdown(cheering(*cheer), panel.undo.as_ref()),
+            words(p, what),
             Some(undo(p, panel.undo_left.as_ref())),
         ),
         Mode::Copy(result) => pill(
             p,
             "copy",
-            face(Mood::Idle),
-            "This field can't be edited",
+            face(Mood::Puzzled),
+            words(p, "This field can't be edited"),
             Some(copy(p, result)),
         ),
-        Mode::Failed(m, result) => pill(p, "failed", face(Mood::Oops), m, Some(copy(p, result))),
+        Mode::Failed(m, result) => pill(
+            p,
+            "failed",
+            face(Mood::Oops),
+            words(p, m),
+            Some(copy(p, result)),
+        ),
         Mode::Copied => pill(
             p,
             "copied",
-            face(Mood::Happy),
-            "Copied. Paste it with ⌘V.",
+            cheering(Cheer::Wink),
+            words(p, "Copied. Paste it with ⌘V."),
             None,
         ),
         Mode::Message(m, fix) => {
-            let mood = match m.as_str() {
-                "WheelAI paused" => Mood::Sleepy,
-                "WheelAI resumed" => Mood::Happy,
-                _ if m.starts_with("Already looks good") => Mood::Happy,
-                _ => Mood::Oops,
-            };
+            let mood = crate::reaction::mood(m);
             let step = fix.map(|f| {
                 small(p, f.label(), move |p: &mut Panel| {
                     p.app.update(move |s, _| s.fix(f))
                 })
             });
-            pill(p, "message", face(mood), m, step)
+            let mark = if mood == Mood::Happy {
+                cheering(Cheer::Wink)
+            } else {
+                face(mood)
+            };
+            pill(p, "message", mark, words(p, m), step)
         }
         _ => el(),
     }
 }
 /// A compact status capsule: a mark, a few words and at most one action.
-fn pill(p: Paint, key: &str, mark: El, words: &str, action: Option<El>) -> El {
+fn pill(p: Paint, key: &str, mark: El, words: El, action: Option<El>) -> El {
     let mut r = glass(p, row())
         .key(key)
         .role("status")
@@ -100,11 +106,46 @@ fn pill(p: Paint, key: &str, mark: El, words: &str, action: Option<El>) -> El {
         .center_y()
         .transition(pop())
         .child(mark)
-        .child(label(p, words).max_w(260.).truncate());
+        .child(words);
     if let Some(a) = action {
         r = r.child(a)
     }
     r
+}
+/// A capsule's words, keyed by what they say so a change slides the new words in.
+fn words(p: Paint, s: &str) -> El {
+    label(p, s.to_string())
+        .key(format!("words-{s}"))
+        .max_w(260.)
+        .truncate()
+        .transition(
+            Transition::asymmetric(
+                Transition::offset(0., 8.).combined(Transition::opacity()),
+                Transition::opacity(),
+            )
+            .springs(SpringPair::new(ARRIVE, LEAVE)),
+        )
+}
+/// The running action's icon on a mint chip at Orbit's corner, so it's clear what's being done.
+fn badge(p: Paint, face: El, id: &str) -> El {
+    let chip = 20.;
+    // Beside the face rather than in it, which clips to its round plate.
+    el().size(FACE, FACE).child(face).child(
+        el().absolute(FACE - chip + 4., FACE - chip + 4.)
+            .size(chip, chip)
+            .radius(chip / 2.)
+            .center()
+            .fill(mint())
+            .border(1.5, p.t.bg)
+            .a11y_hidden()
+            .transition(pop())
+            .enter_delay(0.12)
+            .child(
+                rune::icon(action_icon(id), 11.)
+                    .matched(format!("act-{id}"))
+                    .color(ink()),
+            ),
+    )
 }
 /// Orbit's size in a capsule, close up so its expression reads.
 const FACE: f32 = 44.;
@@ -132,7 +173,14 @@ fn countdown(face: El, undo: Option<&Tween<[f32; 2]>>) -> El {
 }
 /// Orbit in a status capsule, showing how the action is going.
 fn face(mood: Mood) -> El {
-    orbit(FACE, mood).close_up().el().a11y_hidden().transition(
+    mark(orbit(FACE, mood).close_up().el())
+}
+/// Orbit acting out what was just done.
+fn cheering(cheer: Cheer) -> El {
+    mark(orbit(FACE, Mood::Happy).cheer(cheer).close_up().el())
+}
+fn mark(e: El) -> El {
+    e.a11y_hidden().transition(
         Transition::scale(0.4)
             .combined(Transition::opacity())
             .springs(SpringPair::new(Spring::new(0.4, 0.3), LEAVE)),
