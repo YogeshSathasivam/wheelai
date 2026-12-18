@@ -92,7 +92,8 @@ impl State {
         if keys {
             overlay.request_keys()
         } else {
-            overlay.release_keys()
+            overlay.release_keys();
+            wheelai_platform::return_keys()
         }
         self.stage = stage;
         self.since = Instant::now();
@@ -105,6 +106,7 @@ impl State {
             && self.stage != Stage::Hidden
         {
             o.release_keys();
+            wheelai_platform::return_keys();
             o.fade_out(Duration::from_millis(140))
         }
         self.stage = Stage::Hidden;

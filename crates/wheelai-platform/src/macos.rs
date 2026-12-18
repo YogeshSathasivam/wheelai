@@ -18,6 +18,24 @@ unsafe extern "C" {
 pub fn trusted() -> bool {
     unsafe { AXIsProcessTrusted() }
 }
+/// Gives typing back to the app the user was in. The overlay takes the keyboard for the wheel
+/// and the prompts, and Rune cannot release it on macOS, so Return after an action would reach
+/// WheelAI instead of, say, the chat being edited. Ordering the key panel out and straight back
+/// in without making it key moves the keyboard back to the active app's window.
+pub fn return_keys() {
+    use objc2::{ClassType, MainThreadMarker, runtime::NSObjectProtocol};
+    use objc2_app_kit::{NSApplication, NSPanel};
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(window) = NSApplication::sharedApplication(mtm).keyWindow() else {
+        return;
+    };
+    if window.isKindOfClass(NSPanel::class()) {
+        window.orderOut(None);
+        window.orderFrontRegardless();
+    }
+}
 /// Asks macOS to list this exact build under Accessibility and show its permission prompt.
 /// Opening System Settings alone is not enough after a rebuild: the old entry stays matched to
 /// the previous signature.

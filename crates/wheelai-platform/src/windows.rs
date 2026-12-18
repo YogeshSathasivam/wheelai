@@ -17,6 +17,7 @@ pub fn trusted() -> bool {
 pub fn request_trust() -> bool {
     false
 }
+pub fn return_keys() {}
 pub fn dragging() -> bool {
     false
 }
