@@ -85,6 +85,11 @@ impl State {
                 path = None;
                 Preferences::default()
             });
+        // A preview reads the real preferences but never writes them: a newer build's file
+        // would stop an older installed WheelAI from loading its settings.
+        if snapshot() {
+            path = None
+        }
         Self {
             app: None,
             overlay: None,
@@ -236,6 +241,10 @@ impl State {
         }
     }
 }
+/// Whether this run only renders a preview (`--snap`).
+fn snapshot() -> bool {
+    std::env::args().any(|a| a == "--snap")
+}
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = &[
@@ -290,7 +299,7 @@ fn main() {
             .on_key(panel::key),
         Panel::new(h.clone()),
     );
-    let tray = if std::env::args().any(|a| a == "--snap") {
+    let tray = if snapshot() {
         None
     } else {
         tray(h.clone()).map(std::sync::Arc::new)
