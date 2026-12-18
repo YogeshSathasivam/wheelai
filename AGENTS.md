@@ -5,3 +5,4 @@ Preserve parallel work. Ask before deleting, moving, overwriting existing work, 
 Pin Rune and test both platforms. Verify current upstream documentation before changing provider isolation or native contracts.
 Never log drafts, provider output, credentials or window titles. Fail closed on unknown controls, untrusted input or ambiguous edits. Never send messages or simulate Enter.
 Run cargo fmt --all -- --check, cargo clippy --workspace --all-targets --locked -- -D warnings, cargo test --workspace --locked and cargo build --workspace --locked.
+Every push to main that changes the app is released by CI; Conventional Commit subjects (feat:, fix:, feat!:) set the version. Keep the README, CONTRIBUTING and docs/ current with what you change.

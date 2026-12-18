@@ -1,0 +1,125 @@
+<p align="center">
+  <img src="assets/wheelai.svg" width="88" alt="WheelAI logo">
+</p>
+
+<h1 align="center">WheelAI</h1>
+
+<p align="center">
+  <strong>Your AI, one action away.</strong><br>
+  Select text in any app, pick an action, and WheelAI rewrites it in place. Undo if you change your mind.
+</p>
+
+<p align="center">
+  <a href="https://github.com/YogeshSathasivam/wheelai/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/YogeshSathasivam/wheelai?label=release"></a>
+  <a href="https://github.com/YogeshSathasivam/wheelai/actions/workflows/release.yml"><img alt="Release" src="https://github.com/YogeshSathasivam/wheelai/actions/workflows/release.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/YogeshSathasivam/wheelai"></a>
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-black">
+</p>
+
+WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
+document, select it, and run an action without copying, switching apps or typing a prompt. It uses
+the AI you already have: **OpenAI Codex** or **GitHub Copilot**. There is no WheelAI account,
+server or subscription.
+
+## Features
+
+- **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>⇧ Shift</kbd> <kbd>Space</kbd> to open a wheel of eight
+  actions at the pointer: Rephrase, Shorten, Fix grammar, Professional, Friendly, Expand,
+  Translate and Custom.
+- **Quick rephrase.** Double-tap <kbd>Right ⇧ Shift</kbd> to rephrase the selection straight away.
+- **In-place replacement with Undo.** The result replaces your selection. WheelAI checks that the
+  text it replaces is still the text you selected, and Undo puts the original back.
+- **Your own actions.** Save custom instructions, arrange the wheel and give any action its own
+  shortcut.
+- **Translate.** Pick a language each time or always use one.
+- **Works where you write.** Native text fields, browsers and Electron apps such as Teams and
+  Slack.
+- **Choose your AI and model.** Codex or Copilot, the cheapest model by default, and the other
+  as a backup when one is offline or out of usage.
+- **Automatic updates.** New releases install themselves; restart when WheelAI asks.
+
+## Install
+
+1. Download **WheelAI-*version*-macos.zip** from the
+   [latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest), unzip it and
+   move **WheelAI** to **Applications**. It runs on macOS 13 or later, on Apple silicon and Intel.
+2. Open WheelAI. Releases aren't notarized by Apple yet, so the first time macOS says it can't
+   check the app. Click **Done**, open **System Settings ▸ Privacy & Security**, scroll to
+   **Security** and click **Open Anyway** next to WheelAI. You only do this once; updates install
+   without it.
+3. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
+   needs it to read and replace the text you select.
+4. Link an AI on the **AI** page. You need one of these, signed in:
+   - [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a ChatGPT plan), or
+   - [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`, with a Copilot plan).
+
+WheelAI lives in the menu bar. Close the window whenever you like; the shortcuts keep working.
+
+## Use
+
+| Do this | To |
+| --- | --- |
+| Select text, press <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> | Open the action wheel at the pointer |
+| Select text, double-tap <kbd>Right ⇧</kbd> | Rephrase right away |
+| Click **Undo** in the toast | Put the original text back |
+| **Shortcuts** page | Change or add shortcuts, including one per action |
+| **Actions** page | Arrange the wheel and save your own actions |
+
+Try it first in the **Try it here** box on the Home page.
+
+## Updates
+
+Release builds check GitHub every few hours, download a new version, verify it and install it
+over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu and on the Home
+page. Turn this off, or check by hand, in **Settings ▸ Updates**.
+
+## Privacy
+
+- WheelAI reads text only when you run an action, and sends only that text to the AI you chose.
+- It keeps no history and does no clipboard monitoring, keystroke logging or analytics.
+- Codex and Copilot run without tools, web search or access to your files.
+- Password fields are never read.
+- Update checks ask GitHub for the latest release; nothing about you or your text is sent.
+
+## Build from source
+
+You need macOS 13 or later, the Xcode Command Line Tools and [rustup](https://rustup.rs). The
+Rust version is pinned in `rust-toolchain.toml`.
+
+```bash
+git clone https://github.com/YogeshSathasivam/wheelai.git
+cd wheelai
+cargo run -p wheelai
+```
+
+To install your build as `~/Applications/WheelAI.app`:
+
+```bash
+scripts/install-macos.sh
+```
+
+Source builds are development builds: they don't update themselves. Each new build has a new
+signature, so macOS asks for Accessibility again after you reinstall. Remove WheelAI from the
+Accessibility list and click **Allow…** again.
+
+## Project layout
+
+| Path | What's there |
+| --- | --- |
+| `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
+| `crates/wheelai-core` | Preferences, actions and the edit transaction with verified Undo |
+| `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
+| `crates/wheelai-codex` | The Codex and Copilot providers, isolated from tools and your files |
+| `docs/` | [Architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md) and the [product requirements](docs/product/WheelAI_PRD_v0.4.md) |
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Every merge to `main` ships as a release, so commit messages decide the version number.
+
+Please report security issues privately, as [SECURITY.md](SECURITY.md) describes.
+
+## License
+
+[MIT](LICENSE). WheelAI is built with [Rune](https://github.com/anomalyco/rune). It isn't affiliated
+with OpenAI or GitHub.
