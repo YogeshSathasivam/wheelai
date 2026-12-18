@@ -7,6 +7,7 @@ mod pages;
 mod panel;
 mod providers;
 mod shortcuts;
+mod status;
 mod ui;
 mod update;
 mod views;
@@ -60,6 +61,8 @@ struct State {
     editing: Option<String>,
     exclusion: TextEdit,
     slot: usize,
+    /// The Actions page wheel's coral wedge, unwrapped so it turns the short way.
+    slot_turn: f32,
     scratch: TextEdit,
     local: Option<workflow::Local>,
     local_undo: Option<workflow::LocalUndo>,
@@ -73,6 +76,8 @@ struct State {
     suppressed: bool,
     /// How many times Orbit has been tapped on the About page; each tap replays its spin.
     boops: u32,
+    /// The Undo button's countdown while it shows.
+    undo_left: Option<rune::LiveText>,
 }
 impl State {
     fn new() -> Self {
@@ -116,6 +121,7 @@ impl State {
             editing: None,
             exclusion: TextEdit::new(""),
             slot: 0,
+            slot_turn: 0.,
             scratch: TextEdit::new(SAMPLE),
             local: None,
             local_undo: None,
@@ -128,6 +134,7 @@ impl State {
             floating_visible: false,
             suppressed: false,
             boops: 0,
+            undo_left: None,
             settings,
         }
     }
@@ -136,9 +143,25 @@ impl State {
     }
     /// Shows the Shortcuts page in the main window.
     fn open_keys(&mut self) {
+        self.open_tab(Tab::Shortcuts)
+    }
+    /// Shows a page of the main window, bringing the window forward.
+    fn open_tab(&mut self, tab: Tab) {
         self.cancel();
-        self.go(Tab::Shortcuts);
+        self.go(tab);
         self.handle().open()
+    }
+    /// Registers this exact build for Accessibility and shows macOS's own prompt, or the
+    /// Accessibility list in System Settings when macOS won't prompt again.
+    fn ask_trust(&mut self) {
+        if !wheelai_platform::request_trust() {
+            #[cfg(target_os = "macos")]
+            let _ = std::process::Command::new("/usr/bin/open")
+                .arg(
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+                )
+                .spawn();
+        }
     }
     /// Moves to a page, ending any shortcut recording or test left on the Shortcuts page.
     fn go(&mut self, tab: Tab) {
@@ -241,6 +264,8 @@ impl State {
 fn snapshot() -> bool {
     std::env::args().any(|a| a == "--snap")
 }
+/// The window's first size: half as much room again as the original 720 × 560.
+const WINDOW: (f32, f32) = (880., 690.);
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = &[
@@ -260,7 +285,7 @@ fn main() {
     let quiet = state.settings.onboarding_done;
     let mut app = App::new(AppSpec {
         scenes: SCENES,
-        ..AppSpec::new("WheelAI", (720., 560.), State::new, views::view)
+        ..AppSpec::new("WheelAI", WINDOW, State::new, views::view)
     })
     .keep_running()
     .accessory()

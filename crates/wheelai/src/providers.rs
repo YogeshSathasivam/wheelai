@@ -257,6 +257,10 @@ fn provider(s: &State, p: Paint, kind: Kind) -> El {
         .child(trailing)
 }
 /// The primary AI and its model, for the Home page.
+/// Whether the chosen AI can't run actions until something is fixed on the AI page.
+pub fn stuck(s: &State) -> bool {
+    matches!(s.link(Kind::from_id(&s.settings.provider)), Link::Failed(_))
+}
 pub fn summary(s: &State, p: Paint) -> El {
     let kind = Kind::from_id(&s.settings.provider);
     let (words, c) = match s.link(kind) {
@@ -299,13 +303,17 @@ pub fn page(s: &State, p: Paint) -> El {
                 ),
             ],
         ))
-        .child(group(
-            p,
-            "providers",
-            "Providers",
-            Kind::ALL.map(|k| provider(s, p, k)),
-        ))
         .child(
-            row().justify_end().child(button(p, "Check again", State::refresh_all)),
+            col()
+                .key("providers")
+                .gap(8.)
+                .child(
+                    row()
+                        .justify_between()
+                        .center_y()
+                        .child(heading(p, "Providers"))
+                        .child(button(p, "Check again", State::refresh_all).h(24.)),
+                )
+                .child(group(p, "list", "", Kind::ALL.map(|k| provider(s, p, k)))),
         )
 }

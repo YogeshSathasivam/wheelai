@@ -24,7 +24,15 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions
    Accessibility edits get a paste fallback (`wheelai-platform/src/paste.rs`) that restores the
    clipboard.
 5. **Undo.** The toast's Undo writes the original back under the same checks, for a few
-   seconds (Settings ▸ Undo available for).
+   seconds (Settings ▸ Undo available for). A coral ring round Orbit's face drains over that time, and the button counts
+   the seconds down (`State::tick` updates its `LiveText`, so the view isn't rebuilt). Status capsules show Orbit close
+   up (`Orbit::close_up`), its face filling the circle with the wedges' tips round the rim, so its
+   expression reads at capsule size.
+
+A message that has a known way forward offers it as a button and stays up for seven seconds:
+**Open AI settings** when an AI is missing, signed out, out of usage or unreachable, **Allow…**
+for Accessibility, and **Resume** when WheelAI is paused. `status::Fix::of` maps only
+WheelAI's own messages; anything else shows without a button.
 
 Any step that sees something unexpected stops without editing and says why.
 
@@ -43,8 +51,9 @@ credentials:
 | File | Role |
 | --- | --- |
 | `main.rs` | App state, the menu-bar menu, startup and timers |
-| `views.rs`, `pages.rs`, `providers.rs`, `shortcuts.rs` | The window's pages |
-| `panel.rs` | The overlay: wheel, list, prompt and status |
+| `views.rs`, `pages.rs`, `providers.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
+| `panel.rs` | The overlay: wheel, list and prompts, and its keys |
+| `status.rs` | The overlay's status capsules, and the step each message offers |
 | `ui.rs` | Orbit's palette, type scale, icons and shared controls |
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods and their motion, and the menu-bar glyph |
 | `login.rs` | Open at login through macOS Login Items |
@@ -64,9 +73,12 @@ eight actions, and the coral one is the action that's picked or running.
 | Coral | `#FF8C78` | The picked action in the overlay's wheel |
 
 The overlay's wheel is Orbit itself, on its ink plate in both appearances: each wedge holds an
-action, the coral wedge springs to the one picked, and Orbit's eyes follow it. The wedges bloom
-open one after another, and the picked action's name shows on a tag under the wheel, so the
-pointer stays at the wheel's centre.
+action, the coral wedge springs the short way round to the one picked, and Orbit's eyes follow
+it. The wedges bloom open one after another, and the picked action's name shows on a tag under
+the wheel, so the pointer stays at the wheel's centre. The arrow keys pull the pick one wedge
+towards their side of the wheel (Tab steps clockwise); once the keyboard is used, each wedge
+shows its number. The Actions page uses the same Orbit to arrange the wheel, and the list view
+and prompts show a small Orbit looking at them.
 
 `mascot.rs` draws Orbit from vector shapes (plate, wedges, face, eyes) so each part moves on its
 own, at any size. Its moods:

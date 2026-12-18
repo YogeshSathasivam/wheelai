@@ -455,6 +455,20 @@ pub fn page(s: &State, p: Paint) -> El {
             }]
             .push(action_row(s, p, id, name))
         }
+        // The floating button is the other way to open the wheel, so it sits under its shortcut.
+        if i == 0 && "floating button".contains(&query) {
+            groups[0].push(item(
+                p,
+                "Floating button",
+                "Appears next to selected text, and opens the wheel.",
+                switch(
+                    p,
+                    "Floating button",
+                    s.settings.floating,
+                    |s: &mut State| s.change(|p| p.floating = !p.floating),
+                ),
+            ))
+        }
     }
     let mut list = col().gap(22.).pb(8.);
     for (rows, title) in groups
@@ -492,17 +506,10 @@ pub fn page(s: &State, p: Paint) -> El {
                         p.bindings = Preferences::default().bindings;
                         p.tap_ms = 350
                     })
-                }))
-                .child(primary(p, "Test shortcuts", |s: &mut State| {
-                    s.cancel();
-                    s.editor.test = true;
-                    s.editor.deadline = Some(Instant::now() + Duration::from_secs(30));
-                    s.status = "Waiting for a shortcut…".into()
                 })),
         ],
     );
     let search = row()
-        .w(220.)
         .gap(6.)
         .center_y()
         .child(glyph(p, &SEARCH, 14.))
@@ -528,8 +535,14 @@ pub fn page(s: &State, p: Paint) -> El {
                         .grow(1.)
                         .shrink(),
                 )
-                .child(search),
+                .child(primary(p, "Test shortcuts", |s: &mut State| {
+                    s.cancel();
+                    s.editor.test = true;
+                    s.editor.deadline = Some(Instant::now() + Duration::from_secs(30));
+                    s.status = "Waiting for a shortcut…".into()
+                })),
         )
+        .child(search)
         .child(list)
         .child(footer)
 }

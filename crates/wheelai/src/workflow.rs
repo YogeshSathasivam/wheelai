@@ -33,6 +33,8 @@ pub enum Stage {
     /// A result waiting to be copied.
     Result,
     Note,
+    /// A message with a step that solves it, shown long enough to take it.
+    Fix,
 }
 /// Actions allowed to drop details, as a summary does. They still cannot invent any.
 fn condense(id: &str) -> bool {
@@ -50,6 +52,7 @@ impl State {
             Mode::Busy(_) => Stage::Busy,
             Mode::Done => Stage::Done,
             Mode::Copy(_) | Mode::Failed(..) => Stage::Result,
+            Mode::Message(_, Some(_)) => Stage::Fix,
             _ => Stage::Note,
         };
         let keys = stage == Stage::Picking;
@@ -63,6 +66,10 @@ impl State {
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
         let recent = self.settings.recent_languages.clone();
+        let undo = self.settings.undo_seconds;
+        let undo_left = matches!(mode, Mode::Done)
+            .then(|| rune::LiveText::new(crate::status::undo_words(undo)));
+        self.undo_left = undo_left.clone();
         let fresh = self.stage == Stage::Hidden || stage == Stage::Floating;
         overlay.update(move |panel, tx| {
             tx.animated();
@@ -76,6 +83,11 @@ impl State {
             panel.appearance = appearance;
             panel.recent = recent;
             panel.input = TextEdit::new("");
+            panel.undo = matches!(panel.mode, Mode::Done).then(|| crate::status::undo_track(undo));
+            panel.undo_left = undo_left;
+            if fresh {
+                panel.keyed = false
+            }
             if input {
                 tx.focus("instruction", true)
             }
@@ -113,7 +125,16 @@ impl State {
         self.floating_visible = false;
     }
     pub fn message(&mut self, msg: &str) {
-        self.display(Mode::Message(msg.into()))
+        self.display(Mode::Message(msg.into(), crate::status::Fix::of(msg)))
+    }
+    /// Takes the step a message offered.
+    pub fn fix(&mut self, fix: crate::status::Fix) {
+        self.hide();
+        match fix {
+            crate::status::Fix::Ai => self.open_tab(Tab::Ai),
+            crate::status::Fix::Access => self.ask_trust(),
+            crate::status::Fix::Resume => self.toggle_pause(),
+        }
     }
     pub fn dismiss_button(&mut self) {
         self.hide();
@@ -311,6 +332,7 @@ impl State {
         let expired = match self.stage {
             Stage::Done => shown >= Duration::from_secs(self.settings.undo_seconds),
             Stage::Note => shown >= Duration::from_millis(3200),
+            Stage::Fix => shown >= Duration::from_secs(7),
             Stage::Result => shown >= Duration::from_secs(15),
             Stage::Picking => shown >= Duration::from_secs(45),
             _ => false,
@@ -318,6 +340,11 @@ impl State {
         if expired {
             self.cancel();
             return true;
+        }
+        if let (Stage::Done, Some(left)) = (self.stage, &self.undo_left) {
+            let total = Duration::from_secs(self.settings.undo_seconds);
+            let rest = total.saturating_sub(shown).as_millis().div_ceil(1000) as u64;
+            left.set(crate::status::undo_words(rest.max(1)));
         }
         // Clicking elsewhere or editing the text closes the wheel; during a rewrite it cancels.
         if matches!(self.stage, Stage::Picking | Stage::Busy)

@@ -1,26 +1,38 @@
-//! The Actions page: the wheel's eight positions, the action library and custom actions.
+//! The Actions page: the wheel's eight positions, how actions show and translate, custom
+//! actions and the action library.
 use super::*;
+use crate::mascot::{Mood, orbit, turn_to};
 use crate::ui::*;
-use rune::{Color, El, col, el, icon, row, text};
+use rune::{El, PopupItem, PopupMenu, Tx, col, el, icon, oklch, row, text};
 
-const DISC: f32 = 184.;
-const SLOT: f32 = 38.;
-const RING: f32 = 64.;
+const PLATE: f32 = 188.;
+/// Orbit a little larger than its plate, as on the overlay.
+const ART: f32 = 206.;
+/// The wedges' centres: 65 units of Orbit's 200, at this size.
+const RING: f32 = 67.;
+const SLOT: f32 = 36.;
 
-fn slot_at(i: usize) -> (f32, f32) {
-    let a = std::f32::consts::FRAC_PI_4 * i as f32;
-    let c = (DISC - SLOT) / 2.;
-    (c + a.sin() * RING, c - a.cos() * RING)
-}
-/// A small model of the wheel: pick a position, then an action for it.
+/// A model of the overlay's wheel, Orbit itself: pick a wedge, then an action for it.
 fn preview(s: &State, p: Paint) -> El {
+    let c = PLATE / 2.;
+    let ink = oklch(0.29, 0.042, 224.);
     let mut disc = el()
         .key("disc")
-        .size(DISC, DISC)
-        .radius(DISC / 2.)
-        .fill(p.t.control_track);
+        .size(PLATE, PLATE)
+        .radius(c)
+        .fill(ink)
+        .child(
+            orbit(ART, Mood::Idle)
+                .bare()
+                .turn(s.slot_turn)
+                .gaze(std::f32::consts::FRAC_PI_4 * s.slot as f32)
+                .nudge(s.slot)
+                .el()
+                .absolute(c - ART / 2., c - ART / 2.)
+                .a11y_hidden(),
+        );
     for (i, id) in s.settings.wheel.iter().enumerate() {
-        let (x, y) = slot_at(i);
+        let a = std::f32::consts::FRAC_PI_4 * i as f32;
         let on = s.slot == i;
         disc = disc.child(
             el().key(format!("slot{i}"))
@@ -29,24 +41,22 @@ fn preview(s: &State, p: Paint) -> El {
                 .checked(on)
                 .focusable(true)
                 .size(SLOT, SLOT)
-                .absolute(x, y)
+                .absolute(
+                    c + a.sin() * RING - SLOT / 2.,
+                    c - a.cos() * RING - SLOT / 2.,
+                )
                 .radius(SLOT / 2.)
                 .center()
-                .fill(if on { p.brand } else { p.t.card })
-                .border(
-                    1.,
-                    if on {
-                        Color::TRANSPARENT
-                    } else {
-                        p.t.card_border
-                    },
-                )
-                .motion(ARRIVE)
-                .hover_scale(1.08)
-                .press_scale(0.94)
+                .hover_scale(1.12)
+                .press_scale(0.9)
                 .help(s.settings.name(id))
-                .on_press(move |s: &mut State| s.slot = i)
-                .child(icon(action_icon(id), 16.).color(if on { p.on_brand } else { p.t.text })),
+                .on_press(move |s: &mut State| s.pick_slot(i))
+                .child(
+                    icon(action_icon(id), 16.)
+                        .color(ink)
+                        .scale(if on { 1.15 } else { 1. })
+                        .scale_motion(rune::Spring::new(0.3, 0.3)),
+                ),
         )
     }
     let current = &s.settings.wheel[s.slot];
@@ -111,8 +121,61 @@ pub fn actions(s: &State, p: Paint) -> El {
     col()
         .gap(24.)
         .child(group(p, "wheel", "", [preview(s, p)]))
-        .child(group(p, "library", "Library", library))
+        .child(options(s, p))
         .child(custom(s, p))
+        .child(group(p, "library", "Library", library))
+}
+/// How the actions show, and where Translate translates to.
+fn options(s: &State, p: Paint) -> El {
+    let current = if s.settings.language.is_empty() {
+        "Ask each time".to_string()
+    } else {
+        s.settings.language.clone()
+    };
+    let language = row()
+        .key("language")
+        .role("button")
+        .label(format!("Translate into: {current}"))
+        .focusable(true)
+        .h(28.)
+        .pl(10.)
+        .pr(8.)
+        .gap(6.)
+        .radius(7.)
+        .center_y()
+        .hover_fill(p.t.control_track)
+        .press_scale(0.97)
+        .on_press(|s: &mut State, tx: &mut Tx| s.pick_language(tx))
+        .child(text(current).font(MEDIUM).color(p.t.text).a11y_hidden())
+        .child(icon(&CHEVRON, 12.).color(p.t.text_secondary));
+    group(
+        p,
+        "options",
+        "Options",
+        [
+            item(
+                p,
+                "Show actions as a list",
+                "Instead of the wheel.",
+                switch(
+                    p,
+                    "Show actions as a list",
+                    s.settings.list,
+                    |s: &mut State| s.change(|p| p.list = !p.list),
+                ),
+            ),
+            item(
+                p,
+                "Translate into",
+                if s.settings.language.is_empty() {
+                    "Translate asks, starting with your last language."
+                } else {
+                    "Translate always uses this language."
+                },
+                language,
+            ),
+        ],
+    )
 }
 fn custom(s: &State, p: Paint) -> El {
     let editing = s.editing.is_some();
@@ -185,6 +248,13 @@ fn custom(s: &State, p: Paint) -> El {
     }
     group(p, "custom", "Your actions", rows)
 }
+impl State {
+    /// Picks a position on the Actions page's wheel; its coral wedge turns the short way there.
+    fn pick_slot(&mut self, i: usize) {
+        self.slot = i;
+        self.slot_turn = turn_to(self.slot_turn, i)
+    }
+}
 pub fn save_action(s: &mut State) {
     let id = s.editing.clone().unwrap_or_else(|| {
         format!(
@@ -218,5 +288,24 @@ pub fn save_action(s: &mut State) {
         s.editing = None;
         s.name = TextEdit::new("");
         s.instruction = TextEdit::new("")
+    }
+}
+
+impl State {
+    /// The default translation language: ask each time, or always one language.
+    fn pick_language(&mut self, tx: &mut Tx) {
+        let current = self.settings.language.clone();
+        let mut menu = PopupMenu::new()
+            .item(PopupItem::new("ask", "Ask each time").checked(current.is_empty()))
+            .separator();
+        for (name, _) in wheelai_core::LANGUAGES {
+            menu = menu.item(PopupItem::new(*name, *name).checked(*name == current))
+        }
+        tx.popup_menu(menu, "language", |s: &mut State, picked, _| {
+            if let Some(lang) = picked {
+                let lang = if lang == "ask" { "" } else { lang }.to_string();
+                s.change(|p| p.language = lang)
+            }
+        });
     }
 }

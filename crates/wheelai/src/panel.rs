@@ -1,10 +1,11 @@
 //! The floating overlay: the action wheel, its list form, the instruction prompt and status.
 use super::*;
-use crate::mascot::{Mood, orbit};
+use crate::mascot::{Mood, orbit, turn_to};
+use crate::status::{self, Fix, undo_track};
 use crate::ui::{self, *};
 use rune::{
     Color, Cx, El, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code, Spring, SpringPair,
-    SystemMaterial, Transition, Tx, col, el, icon, oklch, oklcha, row, text, text_input,
+    SystemMaterial, Transition, Tween, Tx, col, el, icon, oklch, oklcha, row, text, text_input,
 };
 use std::f32::consts::FRAC_PI_4;
 
@@ -19,10 +20,11 @@ pub enum Mode {
     /// The app did not take the edit: why, and the result to copy.
     Failed(String, String),
     Copied,
-    Message(String),
+    /// A short message, and the step that solves it when there is one.
+    Message(String, Option<Fix>),
 }
 pub struct Panel {
-    app: AppHandle<State>,
+    pub app: AppHandle<State>,
     pub mode: Mode,
     pub input: TextEdit,
     pub actions: Vec<(String, String)>,
@@ -35,6 +37,12 @@ pub struct Panel {
     pub recent: Vec<String>,
     /// The highlighted language, for the search text it was chosen under.
     pick: (usize, String),
+    /// Whether the wheel has been used from the keyboard, which shows each wedge's number.
+    pub keyed: bool,
+    /// How much of the Undo time is left, drained by the renderer.
+    pub undo: Option<Tween<[f32; 2]>>,
+    /// The seconds of Undo left, on its button; `State::tick` counts them down.
+    pub undo_left: Option<rune::LiveText>,
 }
 impl Panel {
     pub fn new(app: AppHandle<State>) -> Self {
@@ -49,6 +57,9 @@ impl Panel {
             appearance: "System".into(),
             recent: vec![],
             pick: (0, String::new()),
+            keyed: false,
+            undo: None,
+            undo_left: None,
         };
         #[cfg(debug_assertions)]
         let panel = panel.preview();
@@ -63,28 +74,42 @@ impl Panel {
         let p = Preferences::default();
         self.actions = p.wheel.iter().map(|id| (id.clone(), p.name(id))).collect();
         self.list = mode == "list";
+        self.keyed = mode == "keys";
         self.recent = vec!["Tamil".into(), "Spanish".into()];
         self.select(1);
         self.mode = match mode.as_str() {
-            "wheel" | "list" => Mode::Wheel,
+            "wheel" | "list" | "keys" => Mode::Wheel,
             "input" => Mode::Input("translate".into()),
+            "prompt" => Mode::Input("custom".into()),
             "busy" => Mode::Busy("Rephrase".into()),
-            "done" => Mode::Done,
+            "done" => {
+                self.undo = Some(undo_track(8));
+                self.undo_left = Some(rune::LiveText::new(status::undo_words(8)));
+                Mode::Done
+            }
             "copy" => Mode::Copy("Sample result".into()),
             "failed" => Mode::Failed(
                 "This app didn't take the edit".into(),
                 "Sample result".into(),
             ),
-            "message" => Mode::Message("Select some text first".into()),
+            "message" => Mode::Message("Select some text first".into(), None),
+            "fix" => Mode::Message("Install the Codex CLI".into(), Fix::of("Install the Codex")),
             _ => Mode::Floating,
         };
         self
     }
     fn select(&mut self, i: usize) {
-        let step = (i as i32 - self.at as i32).rem_euclid(8);
-        let step = if step > 4 { step - 8 } else { step };
-        self.turn += step as f32 * FRAC_PI_4;
+        self.turn = turn_to(self.turn, i);
         self.at = i
+    }
+    /// Moves the pick one wedge round the ring towards an arrow's side of the wheel: 0 is the
+    /// top, 2 the right, 4 the bottom and 6 the left. From the opposite side it goes clockwise.
+    fn toward(&mut self, side: usize) {
+        let n = self.actions.len();
+        if n != 8 {
+            return self.select((self.at + 1) % n.max(1));
+        }
+        self.select(step_toward(self.at, side))
     }
     fn choose(&self, i: usize) {
         if let Some((id, _)) = self.actions.get(i) {
@@ -141,22 +166,40 @@ impl Panel {
         };
         self.pick = (at, self.input.text.clone())
     }
-    fn cancel(&self) {
+    pub fn cancel(&self) {
         self.app.update(|s, _| s.cancel())
+    }
+}
+/// The wedge one step from `at` round the ring towards `side`, or `at` when it is that side.
+fn step_toward(at: usize, side: usize) -> usize {
+    match (side as i32 - at as i32).rem_euclid(8) {
+        0 => at,
+        1..=4 => (at + 1) % 8,
+        _ => (at + 7) % 8,
     }
 }
 pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
     let wheel = matches!(p.mode, Mode::Wheel);
+    let (list, radial) = (wheel && p.list, wheel && !p.list);
     let picking = matches!(&p.mode, Mode::Input(id) if id == "translate");
     let n = p.actions.len().max(1);
+    if wheel {
+        p.keyed = true
+    }
     match &e.key {
         Key::Escape => p.cancel(),
         Key::Enter if matches!(p.mode, Mode::Input(_)) => p.submit(),
         Key::Down if picking => p.step(true),
         Key::Up if picking => p.step(false),
         Key::Enter if wheel => p.choose(p.at),
-        Key::Right | Key::Down if wheel => p.select((p.at + 1) % n),
-        Key::Left | Key::Up if wheel => p.select((p.at + n - 1) % n),
+        // In the list the arrows step through it; on the wheel they pull towards their side.
+        Key::Right | Key::Down if list => p.select((p.at + 1) % n),
+        Key::Left | Key::Up if list => p.select((p.at + n - 1) % n),
+        Key::Up if radial => p.toward(0),
+        Key::Right if radial => p.toward(2),
+        Key::Down if radial => p.toward(4),
+        Key::Left if radial => p.toward(6),
+        Key::Tab if radial => p.select((p.at + 1) % n),
         Key::Text(t) if wheel => match t.parse::<usize>() {
             Ok(k @ 1..=8) if k <= n => {
                 p.select(k - 1);
@@ -199,7 +242,7 @@ const SLOT: f32 = 52.;
 
 /// The frosted surface every overlay shape sits on. `.hit()` makes it take clicks: the overlay
 /// uses `OverlayInput::Regions`, so anything not marked lets clicks through to the app beneath.
-fn glass(p: Paint, e: El) -> El {
+pub fn glass(p: Paint, e: El) -> El {
     e.hit()
         .system_material(SystemMaterial::Popover)
         .fill(p.t.bg.alpha(if p.dark { 0.78 } else { 0.82 }))
@@ -273,6 +316,21 @@ fn radial(panel: &Panel, p: Paint) -> El {
                 ),
         );
     }
+    if panel.keyed {
+        // Each wedge's number, near its outer edge, once the wheel is used from the keyboard.
+        for i in 0..panel.actions.len() {
+            let (x, y) = slot(i);
+            disc = disc.child(
+                text((i + 1).to_string())
+                    .key(format!("num-{i}"))
+                    .font(KEY)
+                    .color(ink.alpha(0.6))
+                    .absolute(c + x * 126. - 3.5, c + y * 126. - 7.)
+                    .a11y_hidden()
+                    .transition(Transition::opacity()),
+            )
+        }
+    }
     let name = panel
         .actions
         .get(panel.at)
@@ -321,7 +379,16 @@ fn list(panel: &Panel, p: Paint) -> El {
         .padding(5.)
         .gap(1.)
         .radius(12.)
-        .transition(pop());
+        .transition(pop())
+        .child(
+            row()
+                .h(34.)
+                .px(5.)
+                .gap(9.)
+                .center_y()
+                .child(guide(26., std::f32::consts::PI))
+                .child(hint(p, "Choose an action · esc to close")),
+        );
     for (i, (id, name)) in panel.actions.iter().enumerate() {
         let on = panel.at == i;
         menu = menu.child(
@@ -357,47 +424,6 @@ fn list(panel: &Panel, p: Paint) -> El {
     }
     menu
 }
-/// A compact status capsule: a mark, a few words and at most one action.
-fn pill(p: Paint, key: &str, mark: El, words: &str, action: Option<El>) -> El {
-    let mut r = glass(p, row())
-        .key(key)
-        .role("status")
-        .h(48.)
-        .pl(5.)
-        .pr(if action.is_some() { 9. } else { 18. })
-        .gap(10.)
-        .radius(24.)
-        .center_y()
-        .transition(pop())
-        .child(mark)
-        .child(label(p, words).max_w(260.).truncate());
-    if let Some(a) = action {
-        r = r.child(a)
-    }
-    r
-}
-/// Orbit in a status capsule, showing how the action is going.
-fn face(mood: Mood) -> El {
-    orbit(38., mood).el().a11y_hidden().transition(
-        Transition::scale(0.4)
-            .combined(Transition::opacity())
-            .springs(SpringPair::new(Spring::new(0.4, 0.3), LEAVE)),
-    )
-}
-fn small<M>(p: Paint, name: &str, f: impl rune::IntoPressHandler<M>) -> El {
-    button(p, name, f).h(30.).radius(15.)
-}
-/// Copies the result from the overlay itself, which is on screen whenever this button is, and
-/// says whether the clipboard took it.
-fn copy(p: Paint, result: &str) -> El {
-    let result = result.to_string();
-    small(p, "Copy result", move |_: &mut Panel, tx: &mut Tx| {
-        tx.copy_then(result.clone(), |p: &mut Panel, done, _| {
-            let ok = done.is_ok();
-            p.app.update(move |s, _| s.copied(ok))
-        })
-    })
-}
 fn prompt(panel: &Panel, p: Paint) -> El {
     let field = text_input(&panel.input, BODY)
         .key("instruction")
@@ -419,9 +445,15 @@ fn prompt(panel: &Panel, p: Paint) -> El {
         .radius(14.)
         .transition(pop())
         .child(
-            text("Rewrite with your own instruction")
-                .font(MEDIUM)
-                .color(p.t.text),
+            row()
+                .gap(10.)
+                .center_y()
+                .child(guide(30., std::f32::consts::PI))
+                .child(
+                    text("Rewrite with your own instruction")
+                        .font(MEDIUM)
+                        .color(p.t.text),
+                ),
         )
         .child(field)
         .child(
@@ -431,6 +463,10 @@ fn prompt(panel: &Panel, p: Paint) -> El {
                 .child(hint(p, "return to run · esc to cancel"))
                 .child(primary(p, "Run", |p: &mut Panel| p.submit())),
         )
+}
+/// A small Orbit beside a list or a field, looking towards it.
+fn guide(size: f32, look: f32) -> El {
+    orbit(size, Mood::Idle).gaze(look).el().a11y_hidden()
 }
 fn hint(p: Paint, words: &str) -> El {
     text(words).font(KEY).color(p.t.text_secondary)
@@ -444,7 +480,7 @@ fn languages(panel: &Panel, p: Paint) -> El {
         .px(10.)
         .gap(8.)
         .center_y()
-        .child(icon(&GLOBE, 16.).color(p.t.text_secondary))
+        .child(guide(26., std::f32::consts::PI))
         .child(
             text_input(&panel.input, BODY)
                 .key("instruction")
@@ -561,38 +597,23 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
             .child(tool(p, &CLOSE, "Hide", |p: &mut Panel| {
                 p.app.update(|s, _| s.dismiss_button())
             })),
-        Mode::Busy(name) => pill(
-            p,
-            "busy",
-            face(Mood::Thinking),
-            &format!("{name}…"),
-            Some(small(p, "Cancel", |p: &mut Panel| p.cancel())),
-        ),
-        Mode::Done => pill(
-            p,
-            "done",
-            face(Mood::Happy),
-            "Replaced",
-            Some(small(p, "Undo", |p: &mut Panel| {
-                p.app.update(|s, _| s.restore())
-            })),
-        ),
-        Mode::Copy(result) => pill(
-            p,
-            "copy",
-            face(Mood::Idle),
-            "This field can't be edited",
-            Some(copy(p, result)),
-        ),
-        Mode::Failed(m, result) => pill(p, "failed", face(Mood::Oops), m, Some(copy(p, result))),
-        Mode::Copied => pill(
-            p,
-            "copied",
-            face(Mood::Happy),
-            "Copied. Paste it with ⌘V.",
-            None,
-        ),
-        Mode::Message(m) => pill(p, "message", face(Mood::Oops), m, None),
+        _ => status::capsule(panel, p),
     };
     col().w_full().h_full().center().child(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn arrows_pull_the_pick_towards_their_side() {
+        // Right from the top goes clockwise, Left anticlockwise; at the side it stays.
+        assert_eq!(step_toward(0, 2), 1);
+        assert_eq!(step_toward(1, 2), 2);
+        assert_eq!(step_toward(2, 2), 2);
+        assert_eq!(step_toward(0, 6), 7);
+        // From the opposite side it goes clockwise.
+        assert_eq!(step_toward(0, 4), 1);
+        assert_eq!(step_toward(6, 2), 7);
+    }
 }

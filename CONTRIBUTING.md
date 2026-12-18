@@ -66,7 +66,7 @@ commit to one change, and squash fix-ups before merging.
 ## Reporting bugs and ideas
 
 Use the [issue forms](https://github.com/YogeshSathasivam/wheelai/issues/new/choose). For bugs,
-include your macOS version, the WheelAI version (Settings ▸ Updates) and the app you were writing
+include your macOS version, the WheelAI version (About) and the app you were writing
 in. Don't paste private text: describe it instead.
 
 Security problems go through [SECURITY.md](SECURITY.md), not public issues.

@@ -1,8 +1,8 @@
 //! Shared look for every WheelAI surface: Orbit's palette, one type scale, line icons, motion
 //! and a small set of controls.
 use rune::{
-    Align, Color, El, Icon, IntoPressHandler, LoopSpec, Spring, SpringPair, TextEdit, Transition,
-    col, el, icon, oklch, oklcha, row, text, text_input,
+    Align, Color, El, Icon, IntoPressHandler, LiveText, LoopSpec, Spring, SpringPair, TextEdit,
+    Transition, col, el, icon, oklch, oklcha, row, text, text_input,
     tok::{self, TextStyle, Theme, motion},
 };
 
@@ -10,7 +10,10 @@ pub const TITLE: TextStyle = TextStyle::new(20., 600.).tracking(-0.3);
 pub const BODY: TextStyle = TextStyle::new(13., 400.);
 pub const MEDIUM: TextStyle = TextStyle::new(13., 500.);
 /// The app's name beside Orbit.
-pub const HEADLINE: TextStyle = TextStyle::new(15., 600.);
+pub const HEADLINE: TextStyle = TextStyle::new(17., 600.);
+/// The sidebar's tabs.
+pub const NAV: TextStyle = TextStyle::new(14.5, 400.);
+pub const NAV_ON: TextStyle = TextStyle::new(14.5, 500.);
 pub const SMALL: TextStyle = TextStyle::new(12., 400.);
 pub const LABEL: TextStyle = TextStyle::new(12., 500.);
 pub const KEY: TextStyle = TextStyle::new(11., 500.);
@@ -218,12 +221,25 @@ fn base<M>(name: &str, f: impl IntoPressHandler<M>) -> El {
 /// A quiet button.
 pub fn button<M>(p: Paint, name: impl Into<String>, f: impl IntoPressHandler<M>) -> El {
     let name = name.into();
-    base(&name, f)
+    quiet(p, &name, f).child(text(name).font(LABEL).color(p.t.text).a11y_hidden())
+}
+/// A `button` whose words change while it shows, such as a countdown, without rebuilding the
+/// view. Screen readers hear `name`.
+pub fn live_button<M>(p: Paint, name: &str, words: &LiveText, f: impl IntoPressHandler<M>) -> El {
+    quiet(p, name, f).child(
+        text(words.get().to_string())
+            .font(LABEL)
+            .color(p.t.text)
+            .live_text_reflow(words)
+            .a11y_hidden(),
+    )
+}
+fn quiet<M>(p: Paint, name: &str, f: impl IntoPressHandler<M>) -> El {
+    base(name, f)
         .fill(p.t.control_track)
         .hover_fill(p.t.control_off)
         .focus_border(p.accent)
         .border(1., Color::TRANSPARENT)
-        .child(text(name).font(LABEL).color(p.t.text).a11y_hidden())
 }
 /// The one emphasised action on a surface, in Orbit's ink (mint in dark).
 pub fn primary<M>(p: Paint, name: impl Into<String>, f: impl IntoPressHandler<M>) -> El {

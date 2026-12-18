@@ -15,7 +15,7 @@ fn mint() -> Color {
 fn cream() -> Color {
     oklch(0.97, 0.03, 84.)
 }
-fn coral() -> Color {
+pub fn coral() -> Color {
     oklch(0.76, 0.143, 31.)
 }
 fn gold() -> Color {
@@ -52,6 +52,7 @@ pub struct Orbit {
     bloom: bool,
     nudge: Option<usize>,
     boop: u32,
+    zoom: f32,
 }
 /// Orbit on a round ink plate, its coral wedge where the logo has it.
 pub fn orbit(size: f32, mood: Mood) -> Orbit {
@@ -64,6 +65,7 @@ pub fn orbit(size: f32, mood: Mood) -> Orbit {
         bloom: false,
         nudge: None,
         boop: 0,
+        zoom: 1.,
     }
 }
 impl Orbit {
@@ -102,20 +104,31 @@ impl Orbit {
         self.boop = count;
         self
     }
+    /// Zooms in on the face, with the wedges' tips round the rim, so Orbit's expression reads
+    /// at sizes where the whole wheel would hide it.
+    pub fn close_up(mut self) -> Self {
+        self.zoom = 1.65;
+        self
+    }
     pub fn el(self) -> El {
         let (s, mood) = (self.size, self.mood);
+        // The drawing's size: larger than the plate when zoomed in on the face.
+        let a = s * self.zoom;
         // Points per unit of Orbit's 200-unit drawing; strokes are given in points.
-        let u = s / 200.;
+        let u = a / 200.;
         let mut root = el().size(s, s);
         if let Some(r) = self.corner {
             root = root.child(layer(s).radius(s * r).fill(ink()));
+            if self.zoom > 1. {
+                root = root.clip_rounded(s * r)
+            }
         }
-        let mut ring = layer(s).key("ring");
+        let mut ring = layer(a).key("ring");
         if mood == Mood::Happy {
             ring = ring.looping(LoopSpec::sequence(Sequence::new(SPIN)))
         }
         for k in 0..8 {
-            let mut w = layer(s)
+            let mut w = layer(a)
                 .key(format!("wedge-{k}"))
                 .rotate(k as f32 * FRAC_PI_4)
                 .shape(wedge(76., 54., 15., mint(), u));
@@ -130,7 +143,7 @@ impl Orbit {
             }
             ring = ring.child(w)
         }
-        let mut pick = layer(s)
+        let mut pick = layer(a)
             .key(format!("pop-{}", self.nudge.unwrap_or(0)))
             .transition(Transition::none())
             .shape(wedge(77.5, 52.5, 16.2, coral(), u));
@@ -142,7 +155,7 @@ impl Orbit {
         // Asleep, nothing is picked.
         if mood != Mood::Sleepy {
             ring = ring.child(
-                layer(s)
+                layer(a)
                     .key("pick")
                     .rotate(self.turn)
                     .rotate_motion(TRAVEL)
@@ -154,12 +167,12 @@ impl Orbit {
             (None, Mood::Thinking) => (0.6, -0.8),
             _ => (0., 0.),
         };
-        let face = layer(s)
+        let face = layer(a)
             .key("face")
             .offset(gx * 1.6 * u, gy * 1.6 * u)
             .offset_motion(LOOK)
             .child(
-                layer(s).shape(
+                layer(a).shape(
                     art()
                         .fill_svg(&ellipse(100., 100., 41., 41.), cream())
                         .fill_svg(&ellipse(75., 110., 6.5, 4.), coral().alpha(0.6))
@@ -167,16 +180,17 @@ impl Orbit {
                 ),
             )
             .child(
-                layer(s)
+                layer(a)
                     .key(format!("mouth-{mood:?}"))
                     .shape(mouth(mood, u)),
             )
             .child(
-                eyes(mood, s, u)
+                eyes(mood, a, u)
                     .offset(gx * 4.5 * u, gy * 4.5 * u)
                     .offset_motion(LOOK),
             );
-        let body = layer(s)
+        let body = layer(a)
+            .absolute((s - a) / 2., (s - a) / 2.)
             .key(format!("body-{mood:?}-{}", self.boop))
             .transition(Transition::asymmetric(
                 Transition::opacity(),
@@ -187,17 +201,17 @@ impl Orbit {
         let body = match mood {
             Mood::Happy => body
                 .looping(LoopSpec::sequence(Sequence::new(BOUNCE)))
-                .child(sparkles(s)),
+                .child(sparkles(a)),
             Mood::Oops => body
                 .looping(LoopSpec::sequence(Sequence::new(WOBBLE)))
                 .child(cue(
-                    s,
+                    a,
                     art().fill_svg("M131 68q-7 10 0 15q7-5 0-15Z", sky()),
                     DRIP,
                 )),
             Mood::Thinking => body.looping(LoopSpec::sequence(Sequence::new(BREATHE).repeating())),
             Mood::Sleepy => body.child(cue(
-                s,
+                a,
                 art()
                     .stroke_svg("M105 74h8l-8 9h8", 2.6 * u, LineCap::Round, ink())
                     .stroke_svg("M116 65h5l-5 6h5", 2. * u, LineCap::Round, ink()),
@@ -209,6 +223,11 @@ impl Orbit {
     }
 }
 
+/// The coral wedge's turn for wedge `i`, unwrapped from `turn` so it goes the short way round.
+pub fn turn_to(turn: f32, i: usize) -> f32 {
+    let delta = (i as f32 * FRAC_PI_4 - turn).rem_euclid(TAU);
+    turn + if delta > TAU / 2. { delta - TAU } else { delta }
+}
 /// A drawing layer covering the whole Orbit, drawn on the 200-unit grid.
 fn layer(s: f32) -> El {
     el().absolute(0., 0.).size(s, s).a11y_hidden()
@@ -469,6 +488,15 @@ mod tests {
 
     fn alpha(p: &[u8], px: usize, x: usize, y: usize) -> u8 {
         p[(y * px + x) * 4 + 3]
+    }
+    #[test]
+    fn the_coral_wedge_turns_the_short_way() {
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        assert!(close(turn_to(0., 1), FRAC_PI_4));
+        // From the top to the last wedge is one step back, not seven forward.
+        assert!(close(turn_to(0., 7), -FRAC_PI_4));
+        // Unwrapped turns keep going round.
+        assert!(close(turn_to(TAU - FRAC_PI_4, 0), TAU));
     }
     #[test]
     fn tray_glyph_has_wedges_eyes_and_gaps() {

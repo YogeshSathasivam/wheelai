@@ -2,10 +2,7 @@
 use super::*;
 use crate::mascot::{Mood, orbit};
 use crate::ui::{self, *};
-use rune::{
-    Cx, El, Icon, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, icon, row, text, text_input,
-    tok::motion,
-};
+use rune::{Cx, El, Icon, ScrollSpec, col, el, icon, row, text, text_input, tok::motion};
 
 pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
     ui::paint(&s.settings.appearance, cx.system_dark())
@@ -17,9 +14,11 @@ const TABS: [(Tab, &str, &Icon); 5] = [
     (Tab::Shortcuts, "Shortcuts", &KEYBOARD),
     (Tab::Settings, "Settings", &GEAR),
 ];
-const NAV_H: f32 = 30.;
-const NAV_GAP: f32 = 2.;
-const SIDE_W: f32 = 188.;
+const NAV_H: f32 = 36.;
+const NAV_GAP: f32 = 3.;
+const SIDE_W: f32 = 232.;
+/// The sidebar's inset from its edges.
+const SIDE_PAD: f32 = 12.;
 
 fn nav_item<M>(
     p: Paint,
@@ -35,16 +34,16 @@ fn nav_item<M>(
         .checked(on)
         .focusable(true)
         .h(NAV_H)
-        .px(9.)
-        .gap(9.)
-        .radius(7.)
+        .px(11.)
+        .gap(11.)
+        .radius(8.)
         .center_y()
         .hover(p.faint)
         .on_press(f)
-        .child(icon(i, 15.).color(if on { p.accent } else { p.t.text_secondary }))
+        .child(icon(i, 18.).color(if on { p.accent } else { p.t.text_secondary }))
         .child(
             text(name)
-                .font(if on { MEDIUM } else { BODY })
+                .font(if on { NAV_ON } else { NAV })
                 .color(if on { p.t.text } else { p.t.text_secondary })
                 .a11y_hidden(),
         )
@@ -55,8 +54,8 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
         items = items.child(
             el().key("nav-indicator")
                 .absolute(0., at as f32 * (NAV_H + NAV_GAP))
-                .size(SIDE_W - 20., NAV_H)
-                .radius(7.)
+                .size(SIDE_W - 2. * SIDE_PAD, NAV_H)
+                .radius(8.)
                 .fill(p.accent.alpha(if p.dark { 0.14 } else { 0.12 }))
                 .motion(ARRIVE)
                 .a11y_hidden(),
@@ -75,10 +74,10 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
             rune::Color::TRANSPARENT
         });
     let brand = line()
-        .gap(10.)
+        .gap(12.)
         .px(4.)
         .child(
-            orbit(32., if s.paused { Mood::Sleepy } else { Mood::Idle })
+            orbit(40., if s.paused { Mood::Sleepy } else { Mood::Idle })
                 .square()
                 .el()
                 .a11y_hidden(),
@@ -90,33 +89,33 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
         .label(if s.paused { "Resume" } else { "Pause" })
         .focusable(true)
         .h(NAV_H)
-        .px(9.)
-        .gap(9.)
-        .radius(7.)
+        .px(11.)
+        .gap(11.)
+        .radius(8.)
         .center_y()
         .hover(p.faint)
         .on_press(State::toggle_pause)
         .child(
-            el().size(7., 7.)
-                .radius(3.5)
+            el().size(8., 8.)
+                .radius(4.)
                 .fill(if s.paused { p.warn } else { p.good })
-                .mx(4.),
+                .mx(5.),
         )
         .child(
             text(if s.paused { "Paused" } else { "Active" })
-                .font(BODY)
+                .font(NAV)
                 .color(p.t.text_secondary)
                 .grow(1.),
         )
         .child(
             text(if s.paused { "Resume" } else { "Pause" })
-                .font(SMALL)
+                .font(BODY)
                 .color(p.t.text_secondary),
         );
     col()
         .w(SIDE_W)
         .h_full()
-        .px(10.)
+        .px(SIDE_PAD)
         .pt(top)
         .pb(12.)
         .gap(18.)
@@ -202,7 +201,7 @@ fn orbit_mood(s: &State) -> Mood {
     match s.stage {
         workflow::Stage::Busy => Mood::Thinking,
         workflow::Stage::Done => Mood::Happy,
-        workflow::Stage::Note => Mood::Oops,
+        workflow::Stage::Note | workflow::Stage::Fix => Mood::Oops,
         _ if s.paused => Mood::Sleepy,
         _ if !s.trusted => Mood::Oops,
         _ => Mood::Idle,
@@ -213,17 +212,16 @@ fn home(s: &State, p: Paint) -> El {
     let access = if trusted {
         status(p, "Allowed", p.good)
     } else {
-        button(p, "Allow…", |_: &mut State| {
-            // Registers this exact build and shows macOS's own prompt, then the list itself.
-            if !wheelai_platform::request_trust() {
-                #[cfg(target_os = "macos")]
-                let _ = std::process::Command::new("/usr/bin/open")
-                    .arg(
-                        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-                    )
-                    .spawn();
-            }
-        })
+        button(p, "Allow…", State::ask_trust)
+    };
+    // A missing or signed-out AI gets the way to fix it, as the overlay's messages do.
+    let ai = if providers::stuck(s) {
+        line()
+            .gap(10.)
+            .child(providers::summary(s, p))
+            .child(button(p, "Open AI settings", |s: &mut State| s.go(Tab::Ai)))
+    } else {
+        providers::summary(s, p)
     };
     let scratch = text_input(&s.scratch, BODY.lh(20.))
         .key("scratch")
@@ -292,7 +290,7 @@ fn home(s: &State, p: Paint) -> El {
             "status",
             "Status",
             [
-                item(p, "AI", "Rewrites the text you select.", providers::summary(s, p)),
+                item(p, "AI", "Rewrites the text you select.", ai),
                 item(
                     p,
                     "Accessibility",
@@ -366,27 +364,6 @@ fn settings(s: &State, p: Paint) -> El {
             .key(e.as_str()),
         )
     }
-    let current = if s.settings.language.is_empty() {
-        "Ask each time".to_string()
-    } else {
-        s.settings.language.clone()
-    };
-    let language = row()
-        .key("language")
-        .role("button")
-        .label(format!("Translate into: {current}"))
-        .focusable(true)
-        .h(28.)
-        .pl(10.)
-        .pr(8.)
-        .gap(6.)
-        .radius(7.)
-        .center_y()
-        .hover_fill(p.t.control_track)
-        .press_scale(0.97)
-        .on_press(|s: &mut State, tx: &mut Tx| s.pick_language(tx))
-        .child(text(current).font(MEDIUM).color(p.t.text).a11y_hidden())
-        .child(icon(&CHEVRON, 12.).color(p.t.text_secondary));
     col()
         .gap(24.)
         .child(group(
@@ -403,39 +380,6 @@ fn settings(s: &State, p: Paint) -> El {
                     }),
                 ),
                 login::item_view(s, p),
-                item(
-                    p,
-                    "Show actions as a list",
-                    "Instead of the wheel.",
-                    switch(p, "Show actions as a list", ps.list, |s: &mut State| {
-                        s.change(|p| p.list = !p.list)
-                    }),
-                ),
-                item(
-                    p,
-                    "Floating button",
-                    "Appears next to selected text.",
-                    switch(p, "Floating button", ps.floating, |s: &mut State| {
-                        s.change(|p| p.floating = !p.floating)
-                    }),
-                ),
-            ],
-        ))
-        .child(group(
-            p,
-            "writing",
-            "Writing",
-            [
-                item(
-                    p,
-                    "Translate into",
-                    if s.settings.language.is_empty() {
-                        "Translate asks, starting with your last language."
-                    } else {
-                        "Translate always uses this language."
-                    },
-                    language,
-                ),
                 item(
                     p,
                     "Undo available for",
@@ -455,19 +399,30 @@ fn settings(s: &State, p: Paint) -> El {
             p,
             "reset",
             "",
-            [item(
-                p,
-                "Reset all settings",
-                "Shortcuts, actions and preferences return to their defaults.",
-                danger(p, "Reset…", |s: &mut State| {
-                    if s.status == "Click Reset again to confirm" {
+            [
+                item(
+                    p,
+                    "Reset all settings",
+                    "Shortcuts, actions and preferences return to their defaults.",
+                    danger(p, "Reset…", |s: &mut State| {
+                        if s.status == "Click Reset again to confirm" {
+                            s.cancel();
+                            s.change(|p| *p = Preferences::default());
+                        } else {
+                            s.status = "Click Reset again to confirm".into()
+                        }
+                    }),
+                ),
+                item(
+                    p,
+                    "Quit WheelAI",
+                    "Shortcuts stop working until you open it again.",
+                    button(p, "Quit", |s: &mut State| {
                         s.cancel();
-                        s.change(|p| *p = Preferences::default());
-                    } else {
-                        s.status = "Click Reset again to confirm".into()
-                    }
-                }),
-            )],
+                        s.handle().quit()
+                    }),
+                ),
+            ],
         ))
 }
 fn updates(s: &State, p: Paint) -> El {
@@ -477,12 +432,12 @@ fn updates(s: &State, p: Paint) -> El {
         update::Update::Checking => button(p, "Checking…", |_: &mut State| {}),
         _ => button(p, "Check now", |s: &mut State| s.check_update(true)),
     };
-    let mut rows = vec![item(
-        p,
-        format!("WheelAI {}", update::VERSION),
-        &s.update_note(),
-        action,
-    )];
+    // About shows the version; this row only says how updates stand.
+    let title = match s.update {
+        update::Update::Unsupported => "Automatic updates",
+        _ => "Check for updates",
+    };
+    let mut rows = vec![item(p, title, &s.update_note(), action)];
     if s.update != update::Update::Unsupported {
         rows.push(item(
             p,
@@ -568,37 +523,4 @@ fn about(s: &State, p: Paint) -> El {
                 ),
             ],
         ))
-        .child(group(
-            p,
-            "quit",
-            "",
-            [item(
-                p,
-                "Quit WheelAI",
-                "Shortcuts stop working until you open it again.",
-                button(p, "Quit", |s: &mut State| {
-                    s.cancel();
-                    s.handle().quit()
-                }),
-            )],
-        ))
-}
-
-impl State {
-    /// The default translation language: ask each time, or always one language.
-    fn pick_language(&mut self, tx: &mut Tx) {
-        let current = self.settings.language.clone();
-        let mut menu = PopupMenu::new()
-            .item(PopupItem::new("ask", "Ask each time").checked(current.is_empty()))
-            .separator();
-        for (name, _) in wheelai_core::LANGUAGES {
-            menu = menu.item(PopupItem::new(*name, *name).checked(*name == current))
-        }
-        tx.popup_menu(menu, "language", |s: &mut State, picked, _| {
-            if let Some(lang) = picked {
-                let lang = if lang == "ask" { "" } else { lang }.to_string();
-                s.change(|p| p.language = lang)
-            }
-        });
-    }
 }
