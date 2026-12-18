@@ -9,6 +9,8 @@ wheelai-core.workspace = true
 [target.'cfg(target_os="macos")'.dependencies]
 core-foundation = "0.10"
 accessibility-sys = "0.2"
-objc2-app-kit = {version="0.3",default-features=false,features=["std","NSWorkspace","NSEvent","NSRunningApplication","libc"]}
+objc2 = "0.6"
+objc2-app-kit = {version="0.3",default-features=false,features=["std","NSWorkspace","NSEvent","NSRunningApplication","NSPasteboard","NSPasteboardItem","libc"]}
+objc2-foundation = {version="0.3",default-features=false,features=["std","NSArray","NSData","NSEnumerator","NSString"]}
 [target.'cfg(windows)'.dependencies]
 windows = {version="0.101",features=["Win32_UI_Accessibility","Win32_System_Com","Win32_UI_WindowsAndMessaging","Win32_System_Threading"]}

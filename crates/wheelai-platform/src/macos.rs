@@ -9,6 +9,8 @@ use core_foundation::{
 };
 use std::ptr;
 use wheelai_core::{Check, Selection, validate_text};
+#[path = "paste.rs"]
+mod paste;
 
 unsafe extern "C" {
     fn proc_pidpath(pid: i32, buffer: *mut std::ffi::c_void, size: u32) -> i32;
@@ -140,6 +142,21 @@ fn app(pid: i32) -> Check<(String, String, String)> {
         .unwrap_or_default();
     Ok((name.to_string(), id, exe))
 }
+/// Electron apps build their accessibility tree only when an assistive app asks, through
+/// `AXManualAccessibility` on the application element (electronjs.org, Accessibility tutorial).
+/// Asked once, it stays on for that app until it quits.
+fn reveal(root: &CFType) -> Check<CFType> {
+    let on = core_foundation::boolean::CFBoolean::true_value();
+    set(root, "AXManualAccessibility", &on.as_CFType())
+        .map_err(|_| "Click into some text first")?;
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if let Ok(f) = attr(root, "AXFocusedUIElement") {
+            return Ok(f);
+        }
+    }
+    Err("Click into some text first")
+}
 fn focus(excluded: &[String]) -> Check<Focus> {
     if !trusted() {
         return Err("Allow Accessibility for WheelAI in System Settings");
@@ -152,7 +169,10 @@ fn focus(excluded: &[String]) -> Check<Focus> {
         return Err("Select text in another app");
     }
     let root = owned(unsafe { AXUIElementCreateApplication(pid).cast() })?;
-    let field = attr(&root, "AXFocusedUIElement").map_err(|_| "Click into some text first")?;
+    let field = match attr(&root, "AXFocusedUIElement") {
+        Ok(f) => f,
+        Err(_) => reveal(&root)?,
+    };
     let mut owner = 0;
     if unsafe { AXUIElementGetPid(element(&field)?, &mut owner) } != 0 || owner != pid {
         return Err("Cannot verify source");
@@ -175,7 +195,8 @@ fn focus(excluded: &[String]) -> Check<Focus> {
     if !matches!(role.as_str(), "AXTextArea" | "AXTextField" | "AXComboBox") {
         return Err("Select text in an editable field");
     }
-    let writable = settable(&field, "AXSelectedText");
+    // Some editors only expose their value as settable; those take the paste fallback.
+    let writable = settable(&field, "AXSelectedText") || settable(&field, "AXValue");
     Ok(Focus {
         pid,
         field,
@@ -212,15 +233,57 @@ pub struct Snapshot {
     source: Focus,
     span: CFRange,
     content: String,
+    around: Around,
+}
+/// What surrounds a selection, to prove an edit changed it and nothing else.
+struct Around {
+    before: String,
+    after: String,
+    total: Option<isize>,
+}
+fn units(s: &str) -> isize {
+    s.encode_utf16().count() as isize
+}
+/// How many UTF-16 units the field holds.
+fn total(field: &CFType) -> Option<isize> {
+    attr(field, "AXNumberOfCharacters")
+        .ok()
+        .and_then(|v| v.downcast::<core_foundation::number::CFNumber>())
+        .and_then(|n| n.to_i64())
+        .map(|n| n as isize)
+        .or_else(|| {
+            attr(field, "AXValue")
+                .and_then(string)
+                .ok()
+                .map(|v| units(&v))
+        })
+}
+fn around(field: &CFType, span: CFRange) -> Around {
+    const NEAR: isize = 32;
+    let total = total(field);
+    let pre = span.location.min(NEAR);
+    let before = read_at(field, CFRange::init(span.location - pre, pre)).unwrap_or_default();
+    let end = span.location + span.length;
+    let after = total
+        .map(|t| (t - end).clamp(0, NEAR))
+        .and_then(|n| read_at(field, CFRange::init(end, n)).ok())
+        .unwrap_or_default();
+    Around {
+        before,
+        after,
+        total,
+    }
 }
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
     let Marker { focus, range: r } = marker(excluded)?;
     let content = read(&focus.field, r)?;
     validate_text(&content)?;
+    let around = around(&focus.field, r);
     Ok(Snapshot {
         source: focus,
         span: r,
         content,
+        around,
     })
 }
 /// Text as apps store it back: some turn line breaks into `\r` or spaces into no-break spaces.
@@ -229,25 +292,36 @@ fn plain(s: &str) -> String {
         .replace(['\r', '\u{2028}', '\u{2029}'], "\n")
         .replace('\u{a0}', " ")
 }
-/// Whether the field shows `value` at `span`, or anywhere when it cannot read by range.
-fn shows(field: &CFType, span: CFRange, value: &str) -> bool {
-    let value = plain(value);
-    match read_at(field, span) {
-        Ok(v) => plain(&v) == value,
-        Err(_) => attr(field, "AXValue")
-            .and_then(string)
-            .is_ok_and(|v| plain(&v).contains(&value)),
-    }
-}
-/// Reads `span` back until it shows `value`; some apps apply edits a moment later.
-fn settled(field: &CFType, span: CFRange, value: &str) -> bool {
-    for _ in 0..24 {
-        if shows(field, span, value) {
-            return true;
+impl Snapshot {
+    /// Whether the field now holds `value` in place of this selection, with the same text on
+    /// either side and the length that implies.
+    fn shows(&self, value: &str) -> bool {
+        let field = &self.source.field;
+        let a = &self.around;
+        if let Some(t) = a.total
+            && total(field) != Some(t - self.span.length + units(value))
+        {
+            return false;
         }
-        std::thread::sleep(std::time::Duration::from_millis(25))
+        let whole = format!("{}{value}{}", a.before, a.after);
+        let start = self.span.location - units(&a.before);
+        match read_at(field, CFRange::init(start, units(&whole))) {
+            Ok(v) => plain(&v) == plain(&whole),
+            Err(_) => attr(field, "AXValue")
+                .and_then(string)
+                .is_ok_and(|v| plain(&v).contains(&plain(&whole))),
+        }
     }
-    false
+    /// Checks until the field shows `value`; some apps apply edits a moment later.
+    fn settled(&self, value: &str, tries: u32) -> bool {
+        for _ in 0..tries {
+            if self.shows(value) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25))
+        }
+        false
+    }
 }
 impl Selection for Snapshot {
     fn text(&self) -> &str {
@@ -271,21 +345,37 @@ impl Selection for Snapshot {
         let field = &self.source.field;
         if range(field) != Ok(self.span) {
             set(field, "AXSelectedTextRange", &range_value(self.span)?)?;
+            // Browsers move the selection a moment after accepting the request.
+            for _ in 0..20 {
+                if range(field) == Ok(self.span) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25))
+            }
             if range(field) != Ok(self.span) || !self.current() {
                 return Err("Text changed. Original kept.");
             }
         }
-        set(field, "AXSelectedText", &CFString::new(value).as_CFType())?;
         let span = CFRange::init(self.span.location, value.encode_utf16().count() as isize);
-        if !settled(field, span, value) {
-            // Some apps accept the write and ignore it. Then the original is still there.
-            return Err(if shows(field, self.span, &self.content) {
-                "This app didn't take the edit"
-            } else {
-                "Edit uncertain. Check your text."
-            });
+        let direct = settable(field, "AXSelectedText")
+            && set(field, "AXSelectedText", &CFString::new(value).as_CFType()).is_ok();
+        if !(direct && self.settled(value, 24)) {
+            // Many web and Electron editors accept the write and ignore it, leaving the
+            // original selected. Only then is it safe to paste over the same selection.
+            if !self.current() || range(field) != Ok(self.span) {
+                return Err("Edit uncertain. Check your text.");
+            }
+            paste::paste(self.source.pid, value, || self.settled(value, 60))?;
         }
         Ok(Self {
+            around: Around {
+                before: self.around.before.clone(),
+                after: self.around.after.clone(),
+                total: self
+                    .around
+                    .total
+                    .map(|t| t - self.span.length + units(value)),
+            },
             source: Focus {
                 pid: self.source.pid,
                 field: self.source.field.clone(),
@@ -303,20 +393,36 @@ pub fn dragging() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Replaces the frontmost app's selection (or all of its focused field when nothing is
+    /// selected), undoes, and checks the field is exactly as before. Use synthetic text only.
     #[test]
-    #[ignore = "Requires a dedicated foreground synthetic TextEdit document"]
-    fn textedit() {
+    #[ignore = "Edits the focused field of the frontmost app, then undoes it"]
+    fn frontmost_field() {
         let f = focus(&[]).unwrap();
-        let field = &f.field;
-        let original = "WheelAI synthetic draft 80761";
-        let r = CFRange::init(0, original.len() as isize);
-        assert_eq!(read_at(field, r).unwrap(), original);
-        set(field, "AXSelectedTextRange", &range_value(r).unwrap()).unwrap();
+        let original = string(attr(&f.field, "AXValue").unwrap()).unwrap();
+        let all = CFRange::init(0, units(&original));
+        if range(&f.field).is_ok_and(|r| r.length == 0) {
+            let _ = set(&f.field, "AXSelectedTextRange", &range_value(all).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            // Editors that ignore an accessibility selection still take their own Select All.
+            if range(&f.field).map(|r| r.length) != Ok(all.length) {
+                assert!(paste::press(&paste::menu_item(f.pid, "a").unwrap()));
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+        }
         let t = wheelai_core::Transaction::begin(capture(&[]).unwrap()).unwrap();
         let start = std::time::Instant::now();
-        let undo = t.apply("WheelAI sample 80761 👋", 8).unwrap();
+        let edited = format!("{} (edited)", t.text().trim());
+        let undo = t.apply(&edited, 8).unwrap();
         eprintln!("Apply {:?}", start.elapsed());
         undo.restore().unwrap();
-        assert_eq!(read_at(field, r).unwrap(), original);
+        // Browsers refresh the field's whole value a moment after the edit itself.
+        let back = (0..20).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            attr(&f.field, "AXValue")
+                .and_then(string)
+                .is_ok_and(|v| plain(&v) == plain(&original))
+        });
+        assert!(back, "original not restored");
     }
 }
