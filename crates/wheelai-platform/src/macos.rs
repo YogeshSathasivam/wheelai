@@ -171,20 +171,30 @@ fn app(pid: i32) -> Check<(String, String, String)> {
 }
 /// Electron apps build their accessibility tree only when an assistive app asks, through
 /// `AXManualAccessibility` on the application element (electronjs.org, Accessibility tutorial).
-/// Asked once, it stays on for that app until it quits.
-fn reveal(root: &CFType) -> Check<CFType> {
-    let on = core_foundation::boolean::CFBoolean::true_value();
-    set(root, "AXManualAccessibility", &on.as_CFType())
-        .map_err(|_| "Click into some text first")?;
-    for _ in 0..30 {
-        std::thread::sleep(std::time::Duration::from_millis(50));
+/// Asked once, it stays on for that app until it quits. Only a shortcut (`patient`) waits for
+/// the tree, and only the first time: the background check for the floating button runs on the
+/// main thread every few frames, so waiting there froze WheelAI whenever an Electron app with no
+/// focused field was in front.
+fn reveal(root: &CFType, pid: i32, patient: bool) -> Check<CFType> {
+    let fresh = !listed(&REVEALED, pid);
+    if fresh {
+        let on = core_foundation::boolean::CFBoolean::true_value();
+        set(root, "AXManualAccessibility", &on.as_CFType())
+            .map_err(|_| "Click into some text first")?;
+        note(&REVEALED, pid);
+    }
+    let tries = if patient && fresh { 30 } else { 0 };
+    for i in 0..=tries {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         if let Ok(f) = attr(root, "AXFocusedUIElement") {
             return Ok(f);
         }
     }
     Err("Click into some text first")
 }
-fn focus(excluded: &[String]) -> Check<Focus> {
+fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
     if !trusted() {
         return Err("Allow Accessibility for WheelAI in System Settings");
     }
@@ -198,7 +208,7 @@ fn focus(excluded: &[String]) -> Check<Focus> {
     let root = owned(unsafe { AXUIElementCreateApplication(pid).cast() })?;
     let field = match attr(&root, "AXFocusedUIElement") {
         Ok(f) => f,
-        Err(_) => reveal(&root)?,
+        Err(_) => reveal(&root, pid, patient)?,
     };
     let mut owner = 0;
     if unsafe { AXUIElementGetPid(element(&field)?, &mut owner) } != 0 || owner != pid {
@@ -244,8 +254,12 @@ pub struct Marker {
     focus: Focus,
     range: CFRange,
 }
+/// The selection in the front app, checked without waiting: for the floating button.
 pub fn marker(excluded: &[String]) -> Check<Marker> {
-    let focus = focus(excluded)?;
+    find(excluded, false)
+}
+fn find(excluded: &[String], patient: bool) -> Check<Marker> {
+    let focus = focus(excluded, patient)?;
     let r = range(&focus.field).map_err(|_| "Select some text first")?;
     if r.length == 0 {
         return Err("Select some text first");
@@ -302,7 +316,7 @@ fn around(field: &CFType, span: CFRange) -> Around {
     }
 }
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
-    let Marker { focus, range: r } = marker(excluded)?;
+    let Marker { focus, range: r } = find(excluded, true)?;
     let content = read(&focus.field, r)?;
     validate_text(&content)?;
     let around = around(&focus.field, r);
@@ -321,12 +335,16 @@ fn plain(s: &str) -> String {
 }
 /// Apps, by process, that ignored a direct edit and took a paste: later edits paste at once
 /// instead of waiting to see the direct edit fail. Every paste is still verified.
-static PASTING: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
-fn pasting(pid: i32) -> bool {
-    PASTING.lock().is_ok_and(|p| p.contains(&pid))
+type Pids = std::sync::Mutex<Vec<i32>>;
+/// Apps that ignored a direct edit and take the paste fallback at once.
+static PASTING: Pids = Pids::new(Vec::new());
+/// Apps already asked to build their accessibility tree.
+static REVEALED: Pids = Pids::new(Vec::new());
+fn listed(list: &Pids, pid: i32) -> bool {
+    list.lock().is_ok_and(|p| p.contains(&pid))
 }
-fn remember(pid: i32) {
-    if let Ok(mut p) = PASTING.lock()
+fn note(list: &Pids, pid: i32) {
+    if let Ok(mut p) = list.lock()
         && !p.contains(&pid)
     {
         if p.len() >= 64 {
@@ -374,7 +392,7 @@ impl Selection for Snapshot {
         self.source.writable
     }
     fn current(&self) -> bool {
-        focus(&[]).is_ok_and(|f| f == self.source)
+        focus(&[], false).is_ok_and(|f| f == self.source)
             && read(&self.source.field, self.span).is_ok_and(|v| plain(&v) == plain(&self.content))
     }
     fn replace(&self, value: &str) -> Check<Self> {
@@ -401,7 +419,7 @@ impl Selection for Snapshot {
         }
         let span = CFRange::init(self.span.location, value.encode_utf16().count() as isize);
         let pid = self.source.pid;
-        let direct = !pasting(pid)
+        let direct = !listed(&PASTING, pid)
             && settable(field, "AXSelectedText")
             && set(field, "AXSelectedText", &CFString::new(value).as_CFType()).is_ok();
         if !(direct && self.settled(value, 24)) {
@@ -411,7 +429,7 @@ impl Selection for Snapshot {
                 return Err("Edit uncertain. Check your text.");
             }
             paste::paste(pid, value, || self.settled(value, 60))?;
-            remember(pid);
+            note(&PASTING, pid);
         }
         Ok(Self {
             around: Around {
@@ -444,7 +462,7 @@ mod tests {
     #[test]
     #[ignore = "Edits the focused field of the frontmost app, then undoes it"]
     fn frontmost_field() {
-        let f = focus(&[]).unwrap();
+        let f = focus(&[], true).unwrap();
         let original = string(attr(&f.field, "AXValue").unwrap()).unwrap();
         let all = CFRange::init(0, units(&original));
         if range(&f.field).is_ok_and(|r| r.length == 0) {
