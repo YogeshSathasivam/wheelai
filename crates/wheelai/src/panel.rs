@@ -2,8 +2,8 @@
 use super::*;
 use crate::ui::{self, *};
 use rune::{
-    Color, Cx, El, Icon, Key, KeyEvent, Spring, SpringPair, SystemMaterial, Transition, Tx, col,
-    el, icon, row, text, text_input,
+    Color, Cx, El, Icon, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code, Spring, SpringPair,
+    SystemMaterial, Transition, Tx, col, el, icon, row, text, text_input,
 };
 use std::f32::consts::FRAC_PI_4;
 
@@ -163,6 +163,27 @@ pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
             }
             _ => return false,
         },
+        _ => return false,
+    }
+    true
+}
+
+/// Return, the arrows and Esc in the language search, taken before the field edits with them.
+fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
+    let PhysicalInput::Key { key, pressed, .. } = e else {
+        return false;
+    };
+    match key {
+        _ if !*pressed => {
+            return matches!(
+                key,
+                Code::ArrowUp | Code::ArrowDown | Code::Enter | Code::NumpadEnter | Code::Escape
+            );
+        }
+        Code::ArrowDown => p.step(true),
+        Code::ArrowUp => p.step(false),
+        Code::Enter | Code::NumpadEnter => p.submit(),
+        Code::Escape => p.cancel(),
         _ => return false,
     }
     true
@@ -368,7 +389,8 @@ fn prompt(panel: &Panel, p: Paint) -> El {
         .radius(8.)
         .fill(p.t.control_track)
         .focus_border(p.accent)
-        .on_edit(|p: &mut Panel| &mut p.input);
+        .on_edit(|p: &mut Panel| &mut p.input)
+        .on_submit(|p: &mut Panel, _: &mut Tx| p.submit());
     glass(p, col())
         .key("prompt")
         .w(300.)
@@ -410,7 +432,12 @@ fn languages(panel: &Panel, p: Paint) -> El {
                 .placeholder("Translate to…", p.t.text_secondary)
                 .color(p.t.text)
                 .grow(1.)
-                .on_edit(|p: &mut Panel| &mut p.input),
+                .single_line()
+                .on_edit(|p: &mut Panel| &mut p.input)
+                // macOS gives Return and the arrows to a focused field as editing commands, so
+                // the picker takes them here, before the field does.
+                .on_physical_input(picker_key)
+                .on_submit(|p: &mut Panel, _: &mut Tx| p.submit()),
         );
     let choices = panel.choices();
     let at = panel.picked().min(choices.len().saturating_sub(1));
