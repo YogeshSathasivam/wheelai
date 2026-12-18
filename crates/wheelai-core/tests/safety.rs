@@ -125,9 +125,21 @@ fn catalog() {
         name: "Sample".into(),
         instruction: "Improve".into(),
         enabled: true,
+        icon: String::new(),
     });
     p.wheel[0] = "user-1".into();
     p.validate().unwrap();
+    // A chosen icon must be one WheelAI offers.
+    p.saved[0].icon = "rocket-launch".into();
+    p.validate().unwrap();
+    p.saved[0].icon = "../../etc".into();
+    assert!(p.validate().is_err());
+    p.saved[0].icon = String::new();
+    // An action saved before icons existed reads and writes without the field.
+    let json = serde_json::to_string(&p.saved[0]).unwrap();
+    assert!(!json.contains("icon"));
+    let back: Saved = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, p.saved[0]);
     p.unpin("user-1");
     p.saved.clear();
     p.validate().unwrap()

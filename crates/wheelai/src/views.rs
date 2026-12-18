@@ -4,7 +4,6 @@ use crate::mascot::{Mood, orbit};
 use crate::ui::{self, *};
 use rune::{
     Cx, El, Icon, ScrollSpec, SpringPair, Transition, col, el, icon, row, text, text_input,
-    tok::motion,
 };
 
 pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
@@ -94,12 +93,19 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
     let brand = line()
         .gap(12.)
         .px(4.)
-        .child(
-            orbit(40., if s.paused { Mood::Sleepy } else { Mood::Idle })
+        // The logo is a live Orbit: it thinks while an action runs, celebrates when it lands,
+        // sleeps while paused and answers a tap.
+        .child(tips::tappable(
+            orbit(40., sidebar_mood(s))
                 .square()
-                .el()
-                .a11y_hidden(),
-        )
+                .cheer(if s.boop_at.is_some() {
+                    tips::boop(s.boops).1
+                } else {
+                    s.cheered
+                })
+                .boop(s.boops)
+                .el(),
+        ))
         .child(text("WheelAI").font(HEADLINE).color(p.t.text));
     // Whether WheelAI is listening, and one icon to pause or resume it, named by its tooltip.
     let (glyph, tip) = if s.paused {
@@ -227,6 +233,19 @@ pub fn binding(s: &State, action: &str) -> Vec<String> {
         .map(|b| shortcuts::caps(&b.key))
         .unwrap_or_else(|| vec!["Not set".into()])
 }
+/// The sidebar's Orbit: a tap's reply, else what WheelAI is doing right now. Unlike Home's, it
+/// doesn't fret about setup, which Home explains.
+fn sidebar_mood(s: &State) -> Mood {
+    if s.boop_at.is_some() {
+        return tips::boop(s.boops).0;
+    }
+    match s.stage {
+        workflow::Stage::Busy => Mood::Thinking,
+        workflow::Stage::Done => Mood::Happy,
+        _ if s.paused => Mood::Sleepy,
+        _ => Mood::Idle,
+    }
+}
 /// Orbit on Home shows how WheelAI is doing: what it is working on, or what needs you.
 fn orbit_mood(s: &State) -> Mood {
     match s.stage {
@@ -308,84 +327,28 @@ fn home(s: &State, p: Paint) -> Page {
             .child(try_it)
             .child(welcome::footer(s, p));
     }
-    view.child(
-        line()
-            .gap(16.)
-            .child(orbit(56., orbit_mood(s)).square().el().a11y_hidden())
-            .child(
-                note(
+    view.child(tips::greeting(s, p, orbit_mood(s)))
+        .child(tips::tip(s, p))
+        .child(try_it)
+        .child(group(
+            p,
+            "status",
+            "Status",
+            [
+                item(p, "AI", "Rewrites the text you select.", ai),
+                item(
                     p,
-                    "Select text in any app, then use a shortcut. WheelAI rewrites it in place, and you can undo.",
-                )
-                .grow(1.)
-                .shrink(),
-            ),
-    )
-    .child(try_it)
-    .child(group(
-        p,
-        "status",
-        "Status",
-        [
-            item(p, "AI", "Rewrites the text you select.", ai),
-            item(
-                p,
-                "Accessibility",
-                "Needed to read and replace selected text.",
-                access,
-            ),
-        ],
-    ))
+                    "Accessibility",
+                    "Needed to read and replace selected text.",
+                    access,
+                ),
+            ],
+        ))
 }
 fn settings(s: &State, p: Paint) -> Page {
     let ps = &s.settings;
     let theme = ["System", "Light", "Dark"];
     let at = theme.iter().position(|v| *v == ps.appearance).unwrap_or(0);
-    let mut excluded = vec![
-        row()
-            .px(14.)
-            .py(10.)
-            .gap(8.)
-            .center_y()
-            .child(
-                field(
-                    p,
-                    "Excluded app",
-                    &s.exclusion,
-                    "App name or bundle ID",
-                    |s| &mut s.exclusion,
-                )
-                .grow(1.)
-                .shrink(),
-            )
-            .child(button(p, "Add", |s: &mut State| {
-                let name = s.exclusion.text.trim().to_string();
-                if name.is_empty() {
-                    return;
-                }
-                s.change(|p| {
-                    if !p.excluded.contains(&name) {
-                        p.excluded.push(name)
-                    }
-                });
-                s.exclusion = TextEdit::new("")
-            })),
-    ];
-    for (i, e) in ps.excluded.iter().enumerate() {
-        excluded.push(
-            item(
-                p,
-                e.clone(),
-                "",
-                tool(p, &CLOSE, "Remove", move |s: &mut State| {
-                    s.change(|p| {
-                        p.excluded.remove(i);
-                    })
-                }),
-            )
-            .key(e.as_str()),
-        )
-    }
     Page::new()
         .child(group(
             p,
@@ -414,7 +377,12 @@ fn settings(s: &State, p: Paint) -> Page {
                 ),
             ],
         ))
-        .child(group(p, "excluded", "Never use in", excluded))
+        .child(group(
+            p,
+            "excluded",
+            "Never use in",
+            crate::apps::rows(s, p),
+        ))
         .child(updates(s, p))
         .child(group(
             p,
@@ -493,42 +461,43 @@ fn credit(p: Paint) -> El {
         .child(link(AUTHOR.0, format!("{}, {}", AUTHOR.0, AUTHOR.1)))
 }
 fn about(s: &State, p: Paint) -> Page {
-    let mood = if s.boops > 0 { Mood::Happy } else { Mood::Idle };
+    let (mood, cheer) = tips::boop(s.boops);
+    let said = tips::boop_words(s.boops).filter(|_| s.boop_at.is_some());
+    let mut who = col()
+        .gap(3.)
+        .child(text("WheelAI").font(HEADLINE).color(p.t.text))
+        .child(note(
+            p,
+            format!(
+                "Version {} · {}",
+                update::VERSION,
+                if update::RELEASED {
+                    "Open source, MIT License"
+                } else {
+                    "Development build"
+                }
+            ),
+        ))
+        .child(credit(p));
+    // A tapping milestone gets a word from Orbit.
+    if let Some(words) = said {
+        who = who.child(
+            text(words)
+                .key(format!("said-{}", s.boops))
+                .font(LABEL)
+                .color(p.accent)
+                .mt(4.)
+                .transition(pop()),
+        )
+    }
     Page::new()
         .child(
             line()
                 .gap(18.)
-                .child(
-                    orbit(88., mood)
-                        .square()
-                        .boop(s.boops)
-                        .el()
-                        .role("button")
-                        .label("Orbit, the WheelAI mascot")
-                        .focusable(true)
-                        .hover_scale(1.05)
-                        .press_scale(0.94)
-                        .motion(motion::POP)
-                        .on_press(|s: &mut State| s.boops += 1),
-                )
-                .child(
-                    col()
-                        .gap(3.)
-                        .child(text("WheelAI").font(HEADLINE).color(p.t.text))
-                        .child(note(
-                            p,
-                            format!(
-                                "Version {} · {}",
-                                update::VERSION,
-                                if update::RELEASED {
-                                    "Open source, MIT License"
-                                } else {
-                                    "Development build"
-                                }
-                            ),
-                        ))
-                        .child(credit(p)),
-                ),
+                .child(tips::tappable(
+                    orbit(88., mood).square().cheer(cheer).boop(s.boops).el(),
+                ))
+                .child(who),
         )
         .child(group(
             p,

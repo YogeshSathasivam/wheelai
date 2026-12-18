@@ -56,9 +56,12 @@ credentials:
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
 | `welcome.rs` | The first run on Home: allow Accessibility, connect an AI, try a first rewrite |
+| `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
+| `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
+| `glyph.rs` | The menu-bar glyph and its states: ready, working, done and paused |
 | `icons.rs` | Every icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
 | `ui.rs` | Orbit's palette, type scale, icons and shared controls |
-| `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods and their motion, and the menu-bar glyph |
+| `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
 | `login.rs` | Open at login through macOS Login Items |
 | `update.rs` | Automatic updates from GitHub Releases |
 
@@ -122,7 +125,48 @@ Until it's finished, Home walks through three steps (`welcome.rs`): allow Access
 connect an AI (`State::route` succeeds), and a first rewrite (`State::tried`, set when the overlay
 shows Done). Each step reads live state, so a step done in System Settings or on the AI page
 ticks here too; `track_first_run` notices it on the next tick and Orbit cheers for a few
-seconds. **Skip for now** or **Done** ends it, and Home shows status instead.
+seconds. **Skip for now** or **Done** ends it.
+
+## Home after setup
+
+Home then opens with Orbit and a greeting for the hour on this Mac's clock (`rune::LocalTime`),
+with the wheel shortcut to remember, and a tip (`tips.rs`). Each time the window opens it shows
+the next of nine tips; the arrow skips ahead, and tips that live on a page link to it. Status
+follows the Try it box.
+
+Orbit answers taps on Home, on About and in the sidebar with a different move each time: dizzy
+on the ninth and tenth, a nap every twenty-fifth, with a word on About at those milestones. A
+tap's reply lasts four seconds (`State::boop_at`), then Orbit shows how WheelAI is doing again.
+
+The sidebar's Orbit is live: it thinks while an action runs, celebrates as the overlay's Orbit
+did when one lands, and sleeps while paused.
+
+## Menu bar
+
+`glyph.rs` draws the menu-bar glyph as a template, from alpha alone, in four states: ready (eyes
+open), working (the ring dimmed and one wedge lit, hopping clockwise once a second), done (a
+check in place of the eyes, for 2.5 s) and paused (eyes shut, ring faded). The eleven images
+are drawn once; `State::show_glyph` swaps them on the 125 ms tick, only when the state changes.
+
+## Your actions
+
+A saved action can have one of fourteen Phosphor icons (`wheelai_core::ICONS`, drawn by
+`ui::OWN_ICONS`), shown on the wheel, in the list, on the busy badge and on the Actions page.
+`Saved::icon` is optional and left out of the file when empty, so preferences written before
+icons existed load unchanged; an icon outside the list fails validation.
+
+**Never use in ▸ Choose apps…** (`apps.rs`) opens a picker in the same card: a search box over
+a scrolling list of every app in `/Applications`, `/System/Applications` and `~/Applications`,
+and one folder down in each (`wheelai_platform::installed_apps`), each with its icon and a
+checkbox. Ticking an app keeps it out by bundle ID; unticking removes any exclusion that names it
+by ID or by name. When a search matches no app, one button keeps WheelAI out of the typed name,
+which is how apps outside those folders, and every app on Windows for now, are added.
+
+Only each bundle's Info.plist and icon are read. A background thread reads the folders, then
+draws icons not yet drawn (`app_icon`: `NSWorkspace.iconForFile` drawn into a 64-pixel bitmap,
+which AppKit allows off the main thread) twelve at a time, so the list shows at once and icons
+fill in; they're kept for the run. Settings reads the list once per launch when there are
+exclusions, so they show with their names and icons.
 
 When Codex or Copilot isn't installed, or isn't the signed build, the AI page shows the makers'
 own install commands to copy: their installer scripts first, which put the command in

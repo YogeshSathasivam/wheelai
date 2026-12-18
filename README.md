@@ -87,11 +87,16 @@ WheelAI lives in the menu bar. Close the window whenever you like; the shortcuts
 | On the wheel: arrows, <kbd>1</kbd>–<kbd>8</kbd>, <kbd>Return</kbd> | Move towards a side, pick by number, run the picked action |
 | Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
-| **Actions** page | Arrange the wheel, show it as a list, pick a translation language and save your own actions |
+| **Actions** page | Arrange the wheel, show it as a list, pick a translation language and save your own actions, each with its own icon |
+| **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
 AI, and try a first rewrite in the **Try it here** box. If Codex or Copilot isn't installed,
 the AI page shows the install command to copy and picks the app up as soon as it's there.
+After that, Home greets you and shows a new tip each time you open it.
+
+The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
+appears when the text is replaced, and Orbit's eyes close while it's paused.
 
 ## Updates
 

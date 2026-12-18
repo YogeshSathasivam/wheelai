@@ -17,7 +17,28 @@ pub struct Saved {
     pub name: String,
     pub instruction: String,
     pub enabled: bool,
+    /// One of [`ICONS`], or empty for the default. Left out of the file while empty, so
+    /// preferences from before icons existed read and write unchanged.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
 }
+/// The icons a saved action can have, by their Phosphor names.
+pub const ICONS: [&str; 14] = [
+    "sparkle",
+    "magic-wand",
+    "heart",
+    "star",
+    "lightning",
+    "rocket-launch",
+    "coffee",
+    "code",
+    "envelope-simple",
+    "book-open",
+    "graduation-cap",
+    "music-notes",
+    "leaf",
+    "hand-waving",
+];
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Preferences {
@@ -210,6 +231,7 @@ impl Preferences {
                 || a.name.chars().any(char::is_control)
                 || a.instruction.trim().is_empty()
                 || a.instruction.len() > 4096
+                || !(a.icon.is_empty() || ICONS.contains(&a.icon.as_str()))
             {
                 return Err("Check saved action details");
             }

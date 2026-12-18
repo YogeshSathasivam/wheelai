@@ -44,7 +44,7 @@ pub fn capsule(panel: &Panel, p: Paint) -> El {
         Mode::Busy(id, name) => pill(
             p,
             "busy",
-            badge(p, face(Mood::Thinking), id),
+            badge(p, face(Mood::Thinking), action_icon(id, &panel.own), id),
             words(p, &crate::reaction::busy_words(id, name, panel.phase)),
             Some(small(p, "Cancel", |p: &mut Panel| p.cancel())),
         ),
@@ -127,7 +127,7 @@ fn words(p: Paint, s: &str) -> El {
         )
 }
 /// The running action's icon on a mint chip at Orbit's corner, so it's clear what's being done.
-fn badge(p: Paint, face: El, id: &str) -> El {
+fn badge(p: Paint, face: El, glyph: &'static rune::Icon, id: &str) -> El {
     let chip = 20.;
     // Beside the face rather than in it, which clips to its round plate.
     el().size(FACE, FACE).child(face).child(
@@ -141,7 +141,7 @@ fn badge(p: Paint, face: El, id: &str) -> El {
             .transition(pop())
             .enter_delay(0.12)
             .child(
-                rune::icon(action_icon(id), 11.)
+                rune::icon(glyph, 11.)
                     .matched(format!("act-{id}"))
                     .color(ink()),
             ),

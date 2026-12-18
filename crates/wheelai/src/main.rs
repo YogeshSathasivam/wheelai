@@ -1,4 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod apps;
+mod glyph;
 mod icons;
 mod login;
 mod mascot;
@@ -10,6 +12,7 @@ mod providers;
 mod reaction;
 mod shortcuts;
 mod status;
+mod tips;
 mod ui;
 mod update;
 mod views;
@@ -18,8 +21,7 @@ mod workflow;
 use panel::Panel;
 use rune::{
     App, AppHandle, AppSpec, DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput, OverlayOptions,
-    OverlayPlacement, OverlaySpec, ShortcutId, TextEdit, Tray, TrayEvent, TrayIcon, TrayItem,
-    TraySpec,
+    OverlayPlacement, OverlaySpec, ShortcutId, TextEdit, Tray, TrayEvent, TrayItem, TraySpec,
 };
 use shortcuts::Editor;
 use std::{
@@ -61,8 +63,11 @@ struct State {
     editor: Editor,
     name: TextEdit,
     instruction: TextEdit,
+    /// The icon picked for the action being added or edited.
+    icon: String,
+    /// Installed apps and their icons, for Settings ▸ Never use in.
+    apps: apps::Apps,
     editing: Option<String>,
-    exclusion: TextEdit,
     slot: usize,
     /// The Actions page wheel's coral wedge, unwrapped so it turns the short way.
     slot_turn: f32,
@@ -77,14 +82,22 @@ struct State {
     marker: Option<(Marker, Instant)>,
     floating_visible: bool,
     suppressed: bool,
-    /// How many times Orbit has been tapped on the About page; each tap replays its spin.
+    /// How many times Orbit has been tapped, on Home or About; each tap gets a reply.
     boops: u32,
+    /// When Orbit was last tapped: its reply shows for a few seconds.
+    boop_at: Option<Instant>,
+    /// Which tip Home shows; a new one each time the window opens.
+    tip: usize,
     /// The Undo button's countdown while it shows.
     undo_left: Option<rune::LiveText>,
     /// The running action and its language, to say what changed once it's done.
     doing: (String, String),
     /// Which waiting words the busy capsule shows.
     busy_phase: usize,
+    /// How Orbit celebrated the last rewrite, which the sidebar's Orbit echoes.
+    cheered: mascot::Cheer,
+    /// The menu-bar glyph now showing.
+    glyph: glyph::Glyph,
     /// Whether the last page change went down the sidebar, so the new page rises from below.
     forward: bool,
     /// How many times the window has been brought forward; each time its page arrives afresh.
@@ -135,8 +148,9 @@ impl State {
             editor: Editor::default(),
             name: TextEdit::new(""),
             instruction: TextEdit::new(""),
+            icon: String::new(),
+            apps: apps::Apps::default(),
             editing: None,
-            exclusion: TextEdit::new(""),
             slot: 0,
             slot_turn: 0.,
             forward: true,
@@ -156,9 +170,13 @@ impl State {
             floating_visible: false,
             suppressed: false,
             boops: 0,
+            boop_at: None,
+            tip: 0,
             undo_left: None,
             doing: Default::default(),
             busy_phase: 0,
+            cheered: mascot::Cheer::Spin,
+            glyph: glyph::Glyph::Idle,
             settings,
         }
     }
@@ -178,6 +196,7 @@ impl State {
     /// Brings the window forward, its page arriving section by section.
     fn show(&mut self) {
         self.visits += 1;
+        self.tip += 1;
         self.forward = true;
         self.handle().open()
     }
@@ -200,6 +219,10 @@ impl State {
             self.forward = tab as u8 > self.tab as u8
         }
         self.tab = tab;
+        // So apps kept out by bundle ID show by name; the folders are read once per launch.
+        if tab == Tab::Settings && self.apps.list.is_empty() && !self.settings.excluded.is_empty() {
+            self.load_apps()
+        }
         self.status.clear()
     }
     fn change(&mut self, f: impl FnOnce(&mut Preferences)) {
@@ -241,7 +264,7 @@ impl State {
 }
 
 fn tray(h: AppHandle<State>) -> Option<Tray> {
-    let icon = TrayIcon::rgba(44, 44, mascot::tray_pixels(44)).template(true);
+    let icon = glyph::icon(glyph::Glyph::Idle);
     let menu = menu(None);
     Tray::new(
         TraySpec::new("app.wheelai.desktop", "WheelAI", icon)
@@ -319,6 +342,26 @@ const SCENES: &[Scene] = &[
     ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),
     ("about", |s| s.tab = Tab::About),
+    // Home once setup is done, and About at Orbit's tenth tap; neither is saved.
+    ("ready", |s| {
+        s.tab = Tab::Home;
+        s.settings.onboarding_done = true
+    }),
+    ("boop", |s| {
+        s.tab = Tab::About;
+        s.boops = 10;
+        s.boop_at = Some(Instant::now())
+    }),
+    ("apps", |s| {
+        // Settings ▸ Never use in with the picker open, apps read here so the frame has them.
+        s.tab = Tab::Settings;
+        s.preview_apps();
+        s.apps.open = true
+    }),
+    ("skipped", |s| {
+        s.tab = Tab::Settings;
+        s.preview_apps()
+    }),
 ];
 fn main() {
     let state = State::new();

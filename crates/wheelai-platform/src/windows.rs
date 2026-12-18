@@ -108,6 +108,15 @@ fn inspect_fixture() -> Check<()> {
         Ok(())
     }
 }
+/// Installed apps to choose from for exclusions; Windows has no list yet, so they are typed.
+pub fn installed_apps() -> Vec<crate::App> {
+    Vec::new()
+}
+/// App icons come with the app list.
+pub fn app_icon(_path: &str, _px: u32) -> Option<Vec<u8>> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

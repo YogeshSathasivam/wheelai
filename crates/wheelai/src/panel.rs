@@ -35,6 +35,8 @@ pub struct Panel {
     pub blurbs: Vec<String>,
     /// Which waiting words show while an action runs.
     pub phase: usize,
+    /// Saved actions' icons.
+    pub own: Own,
     pub at: usize,
     /// The highlight's angle, unwrapped so it always takes the short way round.
     pub turn: f32,
@@ -60,6 +62,7 @@ impl Panel {
             actions: vec![],
             blurbs: vec![],
             phase: 0,
+            own: vec![],
             at: 0,
             turn: 0.,
             list: false,
@@ -347,7 +350,7 @@ fn radial(panel: &Panel, p: Paint) -> El {
                 .enter_delay(0.06 + 0.022 * i as f32)
                 .child(
                     // Flies into the busy capsule's badge once chosen.
-                    icon(action_icon(id), 21.)
+                    icon(action_icon(id, &panel.own), 21.)
                         .key("icon")
                         .matched(format!("act-{id}"))
                         .color(ink)
@@ -471,7 +474,7 @@ fn list(panel: &Panel, p: Paint) -> El {
                 .on_hover_handler(Panel::hover(i))
                 .on_press(Panel::press(i))
                 .child(
-                    icon(action_icon(id), 15.)
+                    icon(action_icon(id, &panel.own), 15.)
                         .matched(format!("act-{id}"))
                         .color(if on { p.t.text } else { p.t.text_secondary }),
                 )

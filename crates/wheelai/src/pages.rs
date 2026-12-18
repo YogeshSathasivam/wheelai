@@ -14,6 +14,7 @@ const SLOT: f32 = 36.;
 
 /// A model of the overlay's wheel, Orbit itself: pick a wedge, then an action for it.
 fn preview(s: &State, p: Paint) -> El {
+    let own = own_icons(&s.settings);
     let c = PLATE / 2.;
     let ink = oklch(0.29, 0.042, 224.);
     let mut disc = el()
@@ -52,7 +53,7 @@ fn preview(s: &State, p: Paint) -> El {
                 .help(s.settings.name(id))
                 .on_press(move |s: &mut State| s.pick_slot(i))
                 .child(
-                    icon(action_icon(id), 16.)
+                    icon(action_icon(id, &own), 16.)
                         .color(ink)
                         .scale(if on { 1.15 } else { 1. })
                         .scale_motion(rune::Spring::new(0.3, 0.3)),
@@ -83,28 +84,19 @@ fn preview(s: &State, p: Paint) -> El {
             )),
     )
 }
+/// What an action does, in the words the wheel uses; a saved action's own instruction.
 fn detail(s: &State, id: &str) -> String {
-    match id {
-        "translate" => "Into your chosen language.".into(),
-        "custom" => "Type an instruction each time.".into(),
-        _ => wheelai_core::ACTIONS
-            .iter()
-            .find(|a| a.0 == id)
-            .map(|a| a.2.to_string())
-            .or_else(|| {
-                s.settings
-                    .saved
-                    .iter()
-                    .find(|a| a.id == id)
-                    .map(|a| a.instruction.clone())
-            })
-            .unwrap_or_default(),
+    match s.settings.saved.iter().find(|a| a.id == id) {
+        Some(a) => a.instruction.clone(),
+        None => crate::reaction::blurb(id, &s.settings.language, None) + ".",
     }
 }
 pub fn actions(s: &State, p: Paint) -> Page {
+    let own = own_icons(&s.settings);
     let mut library = vec![];
     for (id, name) in s.settings.actions().into_iter().skip(2) {
         let about = detail(s, &id);
+        let glyph = action_icon(&id, &own);
         let control = match s.settings.wheel.iter().position(|v| *v == id) {
             Some(k) if k == s.slot => status(p, "Here", p.good),
             Some(k) => text(format!("Position {}", k + 1))
@@ -116,7 +108,7 @@ pub fn actions(s: &State, p: Paint) -> Page {
                 s.change(|p| p.wheel[slot] = id)
             }),
         };
-        library.push(item(p, name, &about, control))
+        library.push(icon_item(p, glyph, name, &about, control))
     }
     Page::new()
         .child(group(p, "wheel", "", [preview(s, p)]))
@@ -204,9 +196,45 @@ fn custom(s: &State, p: Paint) -> El {
         form = form.child(tool(p, &CLOSE, "Stop editing", |s: &mut State| {
             s.editing = None;
             s.name = TextEdit::new("");
-            s.instruction = TextEdit::new("")
+            s.instruction = TextEdit::new("");
+            s.icon = String::new()
         }))
     }
+    // The icon the action gets, picked from a short row.
+    let picked = if s.icon.is_empty() {
+        "sparkle"
+    } else {
+        s.icon.as_str()
+    };
+    let mut icons = line()
+        .key("icons")
+        .px(14.)
+        .pb(10.)
+        .gap(4.)
+        .child(note(p, "Icon").w(40.));
+    for (name, glyph) in OWN_ICONS {
+        let on = name == picked;
+        icons = icons.child(
+            el().key(format!("icon-{name}"))
+                .role("radio")
+                .label(name.replace('-', " "))
+                .checked(on)
+                .focusable(true)
+                .size(28., 28.)
+                .radius(14.)
+                .center()
+                .fill(if on {
+                    p.brand
+                } else {
+                    rune::Color::TRANSPARENT
+                })
+                .hover_fill(if on { p.brand } else { p.t.control_track })
+                .press_scale(0.9)
+                .on_press(move |s: &mut State| s.icon = name.to_string())
+                .child(icon(glyph, 15.).color(if on { p.on_brand } else { p.t.text_secondary })),
+        )
+    }
+    let form = col().child(form).child(icons);
     let mut rows = vec![form];
     for (i, a) in s.settings.saved.iter().enumerate() {
         let controls = line()
@@ -226,6 +254,7 @@ fn custom(s: &State, p: Paint) -> El {
                 let a = &s.settings.saved[i];
                 s.name = TextEdit::new(&a.name);
                 s.instruction = TextEdit::new(&a.instruction);
+                s.icon = a.icon.clone();
                 s.editing = Some(a.id.clone())
             }))
             .child(tool(p, &UP, "Move up", move |s: &mut State| {
@@ -243,7 +272,16 @@ fn custom(s: &State, p: Paint) -> El {
                     s.status = confirm
                 }
             }));
-        rows.push(item(p, a.name.clone(), &a.instruction, controls).key(a.id.as_str()))
+        rows.push(
+            icon_item(
+                p,
+                own_icon(&a.icon),
+                a.name.clone(),
+                &a.instruction,
+                controls,
+            )
+            .key(a.id.as_str()),
+        )
     }
     group(p, "custom", "Your actions", rows)
 }
@@ -266,6 +304,12 @@ pub fn save_action(s: &mut State) {
     });
     let name = s.name.text.trim().to_string();
     let instruction = s.instruction.text.trim().to_string();
+    // The spark is the default, which stays out of the file.
+    let icon = if s.icon == "sparkle" {
+        String::new()
+    } else {
+        s.icon.clone()
+    };
     if name.is_empty() || instruction.is_empty() {
         s.status = "Add a name and an instruction".into();
         return;
@@ -273,20 +317,23 @@ pub fn save_action(s: &mut State) {
     s.change(|p| {
         if let Some(a) = p.saved.iter_mut().find(|a| a.id == id) {
             a.name = name;
-            a.instruction = instruction
+            a.instruction = instruction;
+            a.icon = icon
         } else {
             p.saved.push(wheelai_core::Saved {
                 id,
                 name,
                 instruction,
                 enabled: true,
+                icon,
             })
         }
     });
     if s.status == "Saved" {
         s.editing = None;
         s.name = TextEdit::new("");
-        s.instruction = TextEdit::new("")
+        s.instruction = TextEdit::new("");
+        s.icon = String::new()
     }
 }
 

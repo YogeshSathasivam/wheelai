@@ -69,12 +69,14 @@ impl State {
             .iter()
             .map(|id| self.blurb(id))
             .collect();
+        let own = crate::ui::own_icons(&self.settings);
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
         let recent = self.settings.recent_languages.clone();
         let undo = self.settings.undo_seconds;
-        if matches!(mode, Mode::Done(..)) {
-            self.tried = true
+        if let Mode::Done(_, cheer) = &mode {
+            self.tried = true;
+            self.cheered = *cheer
         }
         self.busy_phase = 0;
         let undo_left = matches!(mode, Mode::Done(..))
@@ -89,6 +91,7 @@ impl State {
             }
             panel.actions = actions;
             panel.blurbs = blurbs;
+            panel.own = own;
             panel.phase = 0;
             panel.mode = mode;
             panel.list = list;
@@ -365,11 +368,20 @@ impl State {
         self.hide()
     }
     pub fn tick(&mut self) -> bool {
+        self.show_glyph();
         if self.recording_timeout() {
             return true;
         }
         self.watch_ai();
         if self.track_first_run() {
+            return true;
+        }
+        // Orbit's reply to a tap shows for a few seconds, then it goes back to how WheelAI is.
+        if self
+            .boop_at
+            .is_some_and(|t| t.elapsed() >= Duration::from_secs(4))
+        {
+            self.boop_at = None;
             return true;
         }
         let shown = self.since.elapsed();

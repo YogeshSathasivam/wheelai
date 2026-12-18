@@ -636,54 +636,10 @@ const DOZE: &[Beat] = &[
     Beat::new(2.).opacity(0.25),
 ];
 
-/// Orbit's menu-bar glyph, `px` pixels square: eight soft wedges and two eyes, drawn on a
-/// 24-point grid and smoothed by sampling each pixel 16 times. In Orbit's teal, which shows on
-/// light and dark Windows taskbars; macOS draws it as a template, from its alpha alone.
-pub fn tray_pixels(px: usize) -> Vec<u8> {
-    const SS: usize = 4;
-    let unit = 24. / px as f32;
-    let mut out = Vec::with_capacity(px * px * 4);
-    for y in 0..px {
-        for x in 0..px {
-            let mut hits = 0;
-            for sy in 0..SS {
-                for sx in 0..SS {
-                    let gx = (x as f32 + (sx as f32 + 0.5) / SS as f32) * unit;
-                    let gy = (y as f32 + (sy as f32 + 0.5) / SS as f32) * unit;
-                    hits += usize::from(in_glyph(gx, gy));
-                }
-            }
-            out.extend([26, 156, 130, (hits * 255 / (SS * SS)) as u8]);
-        }
-    }
-    out
-}
-/// Whether a point of the 24-point grid is inked: a wedge is an arc of radius 8 spanning 10°,
-/// 3.4 thick with round ends, which leaves a clear gap between wedges at menu-bar size.
-fn in_glyph(x: f32, y: f32) -> bool {
-    let eye = |cx: f32| (x - cx).hypot(y - 11.8) <= 1.45;
-    if eye(10.) || eye(14.) {
-        return true;
-    }
-    let (dx, dy) = (x - 12., y - 12.);
-    // Degrees clockwise from the top, as the wedges are laid out.
-    let a = dx.atan2(-dy).to_degrees();
-    let k = (a / 45.).round();
-    let off = a - k * 45.;
-    if off.abs() <= 5. {
-        return (dx.hypot(dy) - 8.).abs() <= 1.7;
-    }
-    let end = (k * 45. + 5f32.copysign(off)).to_radians();
-    (x - 12. - 8. * end.sin()).hypot(y - 12. + 8. * end.cos()) <= 1.7
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn alpha(p: &[u8], px: usize, x: usize, y: usize) -> u8 {
-        p[(y * px + x) * 4 + 3]
-    }
     #[test]
     fn the_coral_wedge_turns_the_short_way() {
         let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
@@ -692,20 +648,5 @@ mod tests {
         assert!(close(turn_to(0., 7), -FRAC_PI_4));
         // Unwrapped turns keep going round.
         assert!(close(turn_to(TAU - FRAC_PI_4, 0), TAU));
-    }
-    #[test]
-    fn tray_glyph_has_wedges_eyes_and_gaps() {
-        let p = tray_pixels(44);
-        assert_eq!(p.len(), 44 * 44 * 4);
-        // The top wedge, both eyes, the face between them and a gap between two wedges.
-        assert!(alpha(&p, 44, 22, 7) > 200);
-        assert!(alpha(&p, 44, 18, 21) > 200);
-        assert!(alpha(&p, 44, 25, 21) > 200);
-        assert_eq!(alpha(&p, 44, 22, 22), 0);
-        let gap = (22. + 14.67 * 22.5f32.to_radians().sin()) as usize;
-        let gy = (22. - 14.67 * 22.5f32.to_radians().cos()) as usize;
-        assert_eq!(alpha(&p, 44, gap, gy), 0);
-        // Only alpha carries the shape, so the macOS menu bar can tint it as a template.
-        assert!(p.chunks(4).all(|c| c[..3] == [26, 156, 130]));
     }
 }
