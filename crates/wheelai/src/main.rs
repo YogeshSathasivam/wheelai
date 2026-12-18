@@ -46,6 +46,8 @@ struct State {
     status: String,
     links: [providers::Link; 2],
     login: login::Login,
+    /// Whether macOS lets WheelAI read and edit other apps; checked every second.
+    trusted: bool,
     paused: bool,
     registered: Vec<ShortcutId>,
     editor: Editor,
@@ -89,6 +91,7 @@ impl State {
             status,
             links: [providers::Link::Checking, providers::Link::Checking],
             login: login::Login::Checking,
+            trusted: wheelai_platform::trusted(),
             paused: false,
             registered: vec![],
             editor: Editor::default(),
@@ -281,10 +284,19 @@ fn main() {
             s.handle().open()
         }
     });
+    let trust = h.clone();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_millis(125));
             h.update_if(|s, _| s.tick());
+        }
+    });
+    // Accessibility can be granted or revoked at any time in System Settings.
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let now = wheelai_platform::trusted();
+            trust.update_if(move |s, _| std::mem::replace(&mut s.trusted, now) != now);
         }
     });
     app.run();

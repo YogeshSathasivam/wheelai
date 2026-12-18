@@ -14,6 +14,9 @@ const UNVERIFIED: &str = "Windows editing requires native compatibility testing"
 pub fn trusted() -> bool {
     false
 }
+pub fn request_trust() -> bool {
+    false
+}
 pub fn dragging() -> bool {
     false
 }

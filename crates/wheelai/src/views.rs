@@ -180,17 +180,20 @@ fn binding(s: &State, action: &str) -> Vec<String> {
         .unwrap_or_else(|| vec!["Not set".into()])
 }
 fn home(s: &State, p: Paint) -> El {
-    let trusted = wheelai_platform::trusted();
+    let trusted = s.trusted;
     let access = if trusted {
         status(p, "Allowed", p.good)
     } else {
         button(p, "Allow…", |_: &mut State| {
-            #[cfg(target_os = "macos")]
-            let _ = std::process::Command::new("/usr/bin/open")
-                .arg(
-                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-                )
-                .spawn();
+            // Registers this exact build and shows macOS's own prompt, then the list itself.
+            if !wheelai_platform::request_trust() {
+                #[cfg(target_os = "macos")]
+                let _ = std::process::Command::new("/usr/bin/open")
+                    .arg(
+                        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+                    )
+                    .spawn();
+            }
         })
     };
     let scratch = text_input(&s.scratch, BODY.lh(20.))

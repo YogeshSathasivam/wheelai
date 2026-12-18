@@ -18,6 +18,15 @@ unsafe extern "C" {
 pub fn trusted() -> bool {
     unsafe { AXIsProcessTrusted() }
 }
+/// Asks macOS to list this exact build under Accessibility and show its permission prompt.
+/// Opening System Settings alone is not enough after a rebuild: the old entry stays matched to
+/// the previous signature.
+pub fn request_trust() -> bool {
+    use core_foundation::{boolean::CFBoolean, dictionary::CFDictionary};
+    let key = unsafe { CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt) };
+    let options = CFDictionary::from_CFType_pairs(&[(key, CFBoolean::true_value())]);
+    unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) }
+}
 fn owned(raw: CFTypeRef) -> Check<CFType> {
     if raw.is_null() {
         return Err("Accessibility unavailable");
