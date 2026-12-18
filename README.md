@@ -76,7 +76,8 @@ Security**. Either way you do it once; updates install without it.
 
 </details>
 
-WheelAI lives in the menu bar. Close the window whenever you like; the shortcuts keep working.
+WheelAI lives in the menu bar. While its window is open it also shows in the Dock; close it
+with ⌘W whenever you like and the shortcuts keep working. ⌘Q quits WheelAI.
 
 ## Use
 
@@ -104,6 +105,9 @@ appears when the text is replaced, and Orbit's eyes close while it's paused.
 Release builds check GitHub every few hours, download a new version, verify it and install it
 over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu and on the Home
 page. Turn this off, or check by hand, in **Settings ▸ Updates**.
+
+If macOS asks for Accessibility again after an update, WheelAI opens with the steps on Home:
+remove the old WheelAI from the Accessibility list, then click **Allow…** and switch it on.
 
 ## Privacy
 

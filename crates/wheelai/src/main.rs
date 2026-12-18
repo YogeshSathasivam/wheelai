@@ -110,6 +110,8 @@ struct State {
     cheer: (Option<usize>, Option<Instant>),
     /// When a missing AI app was last looked for.
     rechecked: Instant,
+    /// Whether Accessibility was asked for since launch: the guide's first step.
+    asked_access: bool,
 }
 impl State {
     fn new() -> Self {
@@ -161,6 +163,7 @@ impl State {
             tried: false,
             cheer: (None, None),
             rechecked: Instant::now(),
+            asked_access: false,
             scratch: TextEdit::new(SAMPLE),
             local: None,
             local_undo: None,
@@ -187,6 +190,11 @@ impl State {
     fn handle(&self) -> AppHandle<State> {
         self.app.as_ref().unwrap().clone()
     }
+    /// Stops any action and the AI before WheelAI quits, however the quit came.
+    fn wind_down(&mut self) {
+        self.cancel();
+        ai::shutdown()
+    }
     /// Shows the Shortcuts page in the main window.
     fn open_keys(&mut self) {
         self.open_tab(Tab::Shortcuts)
@@ -203,11 +211,16 @@ impl State {
         self.tip += 1;
         self.tip_back = false;
         self.forward = true;
-        self.handle().open()
+        // The open window has a Dock icon and the app menu (⌘Q); closing it returns to the
+        // menu bar only.
+        let h = self.handle();
+        h.set_dock_icon(true);
+        h.open()
     }
     /// Registers this exact build for Accessibility and shows macOS's own prompt, or the
     /// Accessibility list in System Settings when macOS won't prompt again.
     fn ask_trust(&mut self) {
+        self.asked_access = true;
         if !wheelai_platform::request_trust() {
             #[cfg(target_os = "macos")]
             let _ = std::process::Command::new("/usr/bin/open")
@@ -279,8 +292,7 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
         move |event| match event {
             TrayEvent::Menu(id) => match id.as_str() {
                 "quit" => h.update(|s, tx| {
-                    s.cancel();
-                    ai::shutdown();
+                    s.wind_down();
                     tx.quit()
                 }),
                 "pause" => h.update(|s, _| s.toggle_pause()),
@@ -353,6 +365,13 @@ const SCENES: &[Scene] = &[
         s.tab = Tab::Home;
         s.settings.onboarding_done = true
     }),
+    // Home after an update that macOS wants Accessibility for again, Settings opened once.
+    ("access", |s| {
+        s.tab = Tab::Home;
+        s.settings.onboarding_done = true;
+        s.trusted = false;
+        s.asked_access = true
+    }),
     ("boop", |s| {
         s.tab = Tab::About;
         s.boops = 10;
@@ -371,24 +390,29 @@ const SCENES: &[Scene] = &[
 ];
 fn main() {
     let state = State::new();
-    let quiet = state.settings.onboarding_done;
+    // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again, as it
+    // does after every update: then the window opens with the steps.
+    let quiet = state.settings.onboarding_done && !state.needs_access();
     let mut app = App::new(AppSpec {
         scenes: SCENES,
         ..AppSpec::new("WheelAI", WINDOW, State::new, views::view)
     })
     .keep_running()
     .accessory()
+    // ⌘W closes the window and the Edit keys reach AppKit panels; Rune's fields see them first.
+    .standard_menus()
     .on_key_capture(shortcuts::record_key)
     .on_close(|s, _| {
         s.end_recording();
         if s.local.is_some() || s.local_undo.is_some() {
             s.cancel()
         }
-        // Opening the window adds a Dock icon; closing it goes back to the menu bar only.
         if let Some(h) = &s.app {
             h.set_dock_icon(false)
         }
-    });
+    })
+    // ⌘Q and the Dock's Quit end here too.
+    .on_quit(|s, _| s.wind_down());
     let h = app.handle();
     h.set_color_scheme(ui::scheme(&state.settings.appearance));
     let overlay = app.overlay(
@@ -417,6 +441,8 @@ fn main() {
     };
     if quiet && tray.is_some() {
         app = app.windowless()
+    } else {
+        h.set_dock_icon(true)
     }
     let init = h.clone();
     let shared = tray.clone();
@@ -431,7 +457,7 @@ fn main() {
         s.check_login();
         if let Err(e) = s.install(&s.settings.clone()) {
             s.status = e.into();
-            s.handle().open()
+            s.show()
         }
     });
     let trust = h.clone();

@@ -49,11 +49,18 @@ impl State {
             _ => false,
         }
     }
+    /// macOS no longer trusts this build: after an update or a reinstall, since a new build has
+    /// a new signature. Windows has no Accessibility switch to guide to.
+    pub fn needs_access(&self) -> bool {
+        cfg!(target_os = "macos") && !self.trusted
+    }
     /// Ends the first run; Home then shows status instead, and the window steps aside.
     fn finish_first_run(&mut self) {
         self.change(|p| p.onboarding_done = true);
         if self.settings.onboarding_done {
-            self.handle().hide()
+            let h = self.handle();
+            h.set_dock_icon(false);
+            h.hide()
         }
     }
 }
@@ -230,6 +237,48 @@ fn step(p: Paint, i: usize, done: bool, next: bool, title: &str, detail: &str, a
                 ),
         )
         .child(action)
+}
+
+/// After setup, the way back when macOS stops trusting WheelAI. macOS keeps the old entry in the
+/// list, switched on, but it no longer matches, so it has to go before the new one works.
+pub fn regrant(s: &State, p: Paint) -> El {
+    let asked = s.asked_access;
+    let (open, allow) = if asked {
+        (
+            button(p, "Open again", State::ask_trust),
+            primary(p, "Allow…", State::ask_trust),
+        )
+    } else {
+        (
+            primary(p, "Open Settings", State::ask_trust),
+            button(p, "Allow…", State::ask_trust),
+        )
+    };
+    let rows = [
+        (
+            "Open Accessibility settings",
+            "macOS asks again after WheelAI updates. Until then its shortcuts can't edit text.",
+            open,
+        ),
+        (
+            "Remove the old WheelAI",
+            "Select WheelAI in the list and click −. That entry was for the previous version.",
+            el(),
+        ),
+        (
+            "Switch the new one on",
+            "Click Allow… here, then turn WheelAI on in the list. This card goes by itself.",
+            allow,
+        ),
+    ];
+    let rows = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, (title, detail, action))| {
+            let done = i == 0 && asked;
+            step(p, i, done, (i == 0) != asked, title, detail, action)
+        });
+    group(p, "access-again", "Allow Accessibility again", rows)
 }
 
 /// What happens to WheelAI when the window closes, and the way out of the first run.

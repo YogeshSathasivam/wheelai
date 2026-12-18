@@ -160,6 +160,13 @@ with the wheel shortcut to remember, and a tip (`tips.rs`). Each time the window
 the next of nine tips. The back and forward buttons beside the Tip heading step through them,
 and a tip about a page has a button to it. Status follows the Try it box.
 
+When macOS no longer trusts the running build (`State::needs_access`: after an ad hoc signed
+update or a reinstall), WheelAI opens its window at launch instead of starting in the menu bar,
+and Home shows **Allow Accessibility again** in place of the tip (`welcome::regrant`): open the
+Accessibility list, remove the old entry, which macOS keeps switched on but no longer matches,
+and switch the new one on. The first step ticks once `State::ask_trust` ran; the card goes when
+the trust poll sees access. Windows has no such switch, so this is macOS only.
+
 Orbit answers taps on Home, on About and in the sidebar with a different move each time: dizzy
 on the ninth and tenth, a nap every twenty-fifth, with a word on About at those milestones. A
 tap's reply lasts four seconds (`State::boop_at`), then Orbit shows how WheelAI is doing again.
@@ -168,6 +175,13 @@ The sidebar's Orbit is live: it thinks while an action runs, celebrates as the o
 did when one lands, and sleeps while paused.
 
 ## Menu bar
+
+WheelAI runs as an accessory app: no Dock icon while only the menu bar shows it. `State::show`
+calls `set_dock_icon(true)` before opening the window, which also brings in the app menu and its
+⌘Q; closing the window (`on_close`) and finishing the first run switch back. `standard_menus`
+adds Window ▸ Close ⌘W and the Edit keys, which Rune hands to text fields first. Every quit, from
+⌘Q, the Dock, the tray, Settings or a restart, runs `State::wind_down` (cancel the action, stop
+the AI) through `on_quit`.
 
 `glyph.rs` draws the menu-bar glyph as a template, from alpha alone, in four states: ready (eyes
 open), working (the ring dimmed and one wedge lit, hopping clockwise once a second), done (a
@@ -233,4 +247,5 @@ The running process keeps its executable until it restarts, so nothing changes u
 ## Windows
 
 The platform layer has a Windows UI Automation probe and the app builds and passes its checks on
-Windows in CI, but selection capture and replacement aren't finished there yet.
+Windows in CI, but selection capture and replacement aren't finished there yet. [docs/windows](../windows/README.md)
+is the plan for bringing the whole app to Windows.

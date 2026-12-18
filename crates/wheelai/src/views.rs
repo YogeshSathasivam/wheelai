@@ -327,8 +327,13 @@ fn home(s: &State, p: Paint) -> Page {
             .child(try_it)
             .child(welcome::footer(s, p));
     }
+    let tip = if s.needs_access() {
+        welcome::regrant(s, p)
+    } else {
+        tips::tip(s, p)
+    };
     view.child(tips::greeting(s, p, orbit_mood(s)))
-        .child(tips::tip(s, p))
+        .child(tip)
         .child(try_it)
         .child(group(
             p,
@@ -422,7 +427,7 @@ fn settings(s: &State, p: Paint) -> Page {
                     "Quit WheelAI",
                     "Shortcuts stop working until you open it again.",
                     button(p, "Quit", |s: &mut State| {
-                        s.cancel();
+                        s.wind_down();
                         s.handle().quit()
                     }),
                 ),

@@ -28,7 +28,8 @@ Each page can be rendered without a window:
 cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --at 1
 ```
 
-Scenes: `home`, `actions`, `ai`, `shortcuts`, `settings`, `about`. Debug builds can also render
+Scenes: `home`, `actions`, `ai`, `shortcuts`, `settings`, `about`, `ready` (Home after setup)
+and `access` (Home when macOS wants Accessibility again). Debug builds can also render
 the overlay and play scripted input:
 
 ```bash

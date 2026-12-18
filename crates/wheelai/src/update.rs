@@ -88,8 +88,7 @@ impl State {
                 return;
             }
         }
-        self.cancel();
-        ai::shutdown();
+        self.wind_down();
         self.handle().quit()
     }
     /// What the Settings page says about updates.
