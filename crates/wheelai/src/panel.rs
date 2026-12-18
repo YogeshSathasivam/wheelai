@@ -196,9 +196,11 @@ const HUB: f32 = 112.;
 /// How the highlight travels round the ring.
 const TRAVEL: Spring = Spring::new(0.3, 0.1);
 
-/// The frosted surface every overlay shape sits on.
+/// The frosted surface every overlay shape sits on. `.hit()` makes it take clicks: the overlay
+/// uses `OverlayInput::Regions`, so anything not marked lets clicks through to the app beneath.
 fn glass(p: Paint, e: El) -> El {
-    e.system_material(SystemMaterial::Popover)
+    e.hit()
+        .system_material(SystemMaterial::Popover)
         .fill(p.t.bg.alpha(if p.dark { 0.78 } else { 0.82 }))
         .border(1., p.t.card_border)
         .shadow(16., 40., p.t.shadow)
