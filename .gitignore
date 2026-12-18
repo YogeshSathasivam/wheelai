@@ -1,0 +1,11 @@
+/target/
+.DS_Store
+.env*
+*.pem
+*.p12
+*.pfx
+*.key
+*.app/
+*.dmg
+*.msix
+preferences.json
