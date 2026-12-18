@@ -12,8 +12,8 @@ mod workflow;
 use panel::Panel;
 use rune::{
     App, AppHandle, AppSpec, DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput, OverlayOptions,
-    OverlayPlacement, OverlaySpec, SharedWindowSpec, ShortcutId, TextEdit, Tray, TrayEvent,
-    TrayIcon, TrayItem, TraySpec, WindowHandle,
+    OverlayPlacement, OverlaySpec, ShortcutId, TextEdit, Tray, TrayEvent, TrayIcon, TrayItem,
+    TraySpec,
 };
 use shortcuts::Editor;
 use std::{
@@ -30,6 +30,7 @@ enum Tab {
     Home,
     Actions,
     Ai,
+    Shortcuts,
     Settings,
     About,
 }
@@ -38,7 +39,6 @@ const SAMPLE: &str = "hey, i looked at the new designs and they mostly look fine
 
 struct State {
     app: Option<AppHandle<State>>,
-    keys: Option<WindowHandle>,
     overlay: Option<OverlayHandle<Panel>>,
     settings: Preferences,
     location: Option<PathBuf>,
@@ -84,7 +84,6 @@ impl State {
             });
         Self {
             app: None,
-            keys: None,
             overlay: None,
             location: path,
             tab: Tab::Home,
@@ -117,27 +116,19 @@ impl State {
     fn handle(&self) -> AppHandle<State> {
         self.app.as_ref().unwrap().clone()
     }
+    /// Shows the Shortcuts page in the main window.
     fn open_keys(&mut self) {
         self.cancel();
-        if let Some(w) = &self.keys {
-            w.open();
-            return;
+        self.go(Tab::Shortcuts);
+        self.handle().open()
+    }
+    /// Moves to a page, ending any shortcut recording or test left on the Shortcuts page.
+    fn go(&mut self, tab: Tab) {
+        if tab != self.tab {
+            self.end_recording()
         }
-        let keys = self.handle().open_shared_window(
-            SharedWindowSpec::new(
-                "shortcuts",
-                "Keyboard Shortcuts",
-                (720., 620.),
-                shortcuts::view,
-            )
-            .keep_running()
-            .on_key_capture(shortcuts::record_key)
-            .on_close_request(|s, _| {
-                s.end_recording();
-                rune::CloseResponse::Close
-            }),
-        );
-        self.keys = Some(keys);
+        self.tab = tab;
+        self.status.clear()
     }
     fn change(&mut self, f: impl FnOnce(&mut Preferences)) {
         let mut p = self.settings.clone();
@@ -225,6 +216,7 @@ const SCENES: &[Scene] = &[
         #[cfg(debug_assertions)]
         providers::preview(s)
     }),
+    ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),
     ("about", |s| s.tab = Tab::About),
 ];
@@ -237,7 +229,9 @@ fn main() {
     })
     .keep_running()
     .accessory()
+    .on_key_capture(shortcuts::record_key)
     .on_close(|s, _| {
+        s.end_recording();
         if s.local.is_some() || s.local_undo.is_some() {
             s.cancel()
         }

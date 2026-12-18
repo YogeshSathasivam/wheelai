@@ -1,9 +1,8 @@
 use super::*;
 use crate::ui::*;
-use crate::views::paint;
 use rune::{
-    Cx, DoublePress, El, Key, KeyEvent, LoopSpec, ScrollSpec, Shortcut, ShortcutModifier, Tx, col,
-    el, icon, row, text,
+    DoublePress, El, Key, KeyEvent, LoopSpec, Shortcut, ShortcutModifier, Tx, col, el, icon, row,
+    text,
 };
 use wheelai_core::{Binding, Check};
 
@@ -415,12 +414,15 @@ fn action_row(s: &State, p: Paint, id: String, name: String) -> El {
     }
     item(p, name, "", controls).key(id.as_str())
 }
-pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let p = paint(s, cx);
+/// Recording or testing a shortcut: a card that takes the whole page, while one is running.
+pub fn session(s: &State, p: Paint) -> Option<El> {
     if let Some(id) = &s.editor.active {
-        return recording(s, p, id);
+        return Some(recording(s, p, id));
     }
-    if s.editor.test {
+    if !s.editor.test {
+        return None;
+    }
+    {
         let heard = if s.status.starts_with("Recognized") {
             text(s.status.clone())
                 .key(s.status.as_str())
@@ -430,15 +432,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         } else {
             note(p, "Waiting for a shortcut…")
         };
-        return capture(
+        Some(capture(
             s,
             p,
             "Test your shortcuts".into(),
             "Press any registered shortcut. No text will be sent.",
             heard,
             primary(p, "Done", State::end_recording),
-        );
+        ))
     }
+}
+/// The Shortcuts page: every action's shortcut, grouped, with search and timing.
+pub fn page(s: &State, p: Paint) -> El {
     let query = s.editor.search.text.trim().to_lowercase();
     let mut groups: [Vec<El>; 3] = Default::default();
     for (i, (id, name)) in s.settings.actions().into_iter().enumerate() {
@@ -513,35 +518,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     col()
         .key("shortcuts")
-        .w_full()
-        .h_full()
-        .px(24.)
-        .pt(22.)
-        .pb(18.)
         .gap(18.)
-        .fill(p.t.bg)
-        .transition(rise())
         .child(
             row()
                 .gap(16.)
                 .center_y()
                 .child(
-                    col()
-                        .gap(4.)
+                    note(p, "Click a shortcut to record a new one.")
                         .grow(1.)
-                        .shrink()
-                        .child(text("Keyboard Shortcuts").font(TITLE).color(p.t.text))
-                        .child(note(p, "Click a shortcut to record a new one.")),
+                        .shrink(),
                 )
                 .child(search),
         )
-        .child(
-            col()
-                .grow(1.)
-                .min_h(0.)
-                .scroll(ScrollSpec::default())
-                .child(list),
-        )
+        .child(list)
         .child(footer)
 }
 #[cfg(test)]

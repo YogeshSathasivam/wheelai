@@ -13,8 +13,8 @@ const TABS: [(Tab, &str, &Icon); 5] = [
     (Tab::Home, "Home", &HOME),
     (Tab::Actions, "Actions", &GRID),
     (Tab::Ai, "AI", &SPARK),
+    (Tab::Shortcuts, "Shortcuts", &KEYBOARD),
     (Tab::Settings, "Settings", &GEAR),
-    (Tab::About, "About", &INFO),
 ];
 const NAV_H: f32 = 30.;
 const NAV_GAP: f32 = 2.;
@@ -49,22 +49,30 @@ fn nav_item<M>(
         )
 }
 fn nav(s: &State, p: Paint) -> El {
-    let at = TABS.iter().position(|t| t.0 == s.tab).unwrap_or(0);
-    let mut items = col().key("nav").role("tablist").gap(NAV_GAP).child(
-        el().key("nav-indicator")
-            .absolute(0., at as f32 * (NAV_H + NAV_GAP))
-            .size(SIDE_W - 20., NAV_H)
-            .radius(7.)
-            .fill(p.t.control_track)
-            .motion(ARRIVE)
-            .a11y_hidden(),
-    );
+    let mut items = col().key("nav").role("tablist").gap(NAV_GAP);
+    if let Some(at) = TABS.iter().position(|t| t.0 == s.tab) {
+        items = items.child(
+            el().key("nav-indicator")
+                .absolute(0., at as f32 * (NAV_H + NAV_GAP))
+                .size(SIDE_W - 20., NAV_H)
+                .radius(7.)
+                .fill(p.t.control_track)
+                .motion(ARRIVE)
+                .a11y_hidden(),
+        )
+    }
     for (tab, name, i) in TABS {
         items = items.child(nav_item(p, name, i, s.tab == tab, move |s: &mut State| {
-            s.tab = tab;
-            s.status.clear()
+            s.go(tab)
         }))
     }
+    let about = s.tab == Tab::About;
+    let about =
+        nav_item(p, "About", &INFO, about, |s: &mut State| s.go(Tab::About)).fill(if about {
+            p.t.control_track
+        } else {
+            rune::Color::TRANSPARENT
+        });
     let brand = line()
         .gap(9.)
         .px(9.)
@@ -110,7 +118,7 @@ fn nav(s: &State, p: Paint) -> El {
         .child(brand)
         .child(items)
         .child(el().grow(1.))
-        .child(nav_item(p, "Shortcuts", &KEYBOARD, false, State::open_keys))
+        .child(about)
         .child(pause)
 }
 fn toast(s: &State, p: Paint) -> El {
@@ -130,15 +138,12 @@ fn toast(s: &State, p: Paint) -> El {
     )
 }
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    #[cfg(debug_assertions)]
-    if std::env::var("WHEELAI_PREVIEW").as_deref() == Ok("keys") {
-        return shortcuts::view(s, cx);
-    }
     let p = paint(s, cx);
     let (title, body) = match s.tab {
         Tab::Home => ("Home", home(s, p)),
         Tab::Actions => ("Actions", pages::actions(s, p)),
         Tab::Ai => ("AI", providers::page(s, p)),
+        Tab::Shortcuts => ("Shortcuts", shortcuts::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
         Tab::About => ("About", about(p)),
     };
@@ -151,18 +156,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .transition(rise())
         .child(text(title).font(TITLE).color(p.t.text))
         .child(body);
-    let content = col()
-        .grow(1.)
-        .min_w(0.)
-        .h_full()
-        .child(
-            col()
-                .grow(1.)
-                .min_h(0.)
-                .scroll(ScrollSpec::default())
-                .child(page),
-        )
-        .child(toast(s, p));
+    // Recording or testing a shortcut takes the whole page and shows its own status.
+    let session = (s.tab == Tab::Shortcuts)
+        .then(|| shortcuts::session(s, p))
+        .flatten();
+    let content = col().grow(1.).min_w(0.).h_full();
+    let content = match session {
+        Some(card) => content.child(card.grow(1.)),
+        None => content
+            .child(
+                col()
+                    .grow(1.)
+                    .min_h(0.)
+                    .scroll(ScrollSpec::default())
+                    .child(page),
+            )
+            .child(toast(s, p)),
+    };
     row()
         .w_full()
         .h_full()
