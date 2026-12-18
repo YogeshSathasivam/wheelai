@@ -1,0 +1,116 @@
+use std::{cell::Cell, rc::Rc};
+use wheelai_core::*;
+struct Draft {
+    revision: Rc<Cell<usize>>,
+    at: usize,
+    text: String,
+}
+impl Selection for Draft {
+    fn current(&self) -> bool {
+        self.revision.get() == self.at
+    }
+    fn text(&self) -> &str {
+        &self.text
+    }
+    fn replace(&self, value: &str) -> Check<Self> {
+        assert!(self.current());
+        self.revision.set(self.at + 1);
+        Ok(Self {
+            revision: self.revision.clone(),
+            at: self.at + 1,
+            text: value.into(),
+        })
+    }
+}
+fn start() -> (Transaction<Draft>, Rc<Cell<usize>>) {
+    let revision = Rc::new(Cell::new(0));
+    let draft = Draft {
+        revision: revision.clone(),
+        at: 0,
+        text: "வணக்கம் Paul 👋".into(),
+    };
+    (Transaction::begin(draft).unwrap(), revision)
+}
+#[test]
+fn verified_undo() {
+    let (tx, r) = start();
+    let undo = tx.apply("Hi Paul 👋", 8).unwrap();
+    assert_eq!(undo.recovery(), Some("வணக்கம் Paul 👋"));
+    undo.restore().unwrap();
+    assert_eq!(r.get(), 2)
+}
+#[test]
+fn late_result() {
+    let (tx, r) = start();
+    r.set(2);
+    assert!(tx.apply("Hi Paul", 8).is_err());
+    assert_eq!(r.get(), 2)
+}
+#[test]
+fn stale_undo() {
+    let (tx, r) = start();
+    let undo = tx.apply("Hi Paul", 8).unwrap();
+    r.set(3);
+    assert!(undo.restore().is_err());
+    assert_eq!(r.get(), 3)
+}
+#[test]
+fn expiry() {
+    let (tx, r) = start();
+    let undo = tx.apply("Hi Paul", 0).unwrap();
+    assert_eq!(undo.recovery(), None);
+    assert!(undo.restore().is_err());
+    assert_eq!(r.get(), 1)
+}
+#[test]
+fn validation() {
+    assert!(validate_text(&"🛞".repeat(10000)).is_ok());
+    assert!(validate_text(&"x".repeat(10001)).is_err());
+    for s in [
+        "",
+        "  ",
+        "\0",
+        "Here is your result",
+        "OK 15",
+        "ok",
+        "ok 14",
+        "ok 14 x@y.net",
+    ] {
+        assert!(validate_output("ok 14 x@y.com", s).is_err())
+    }
+    assert!(validate_output("ok 14 x@y.com", "OK 14 x@y.com").is_ok())
+}
+#[test]
+fn persistence() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("prefs");
+    let mut p = Preferences::load(&file).unwrap();
+    p.save(&file).unwrap();
+    assert_eq!(p, Preferences::load(&file).unwrap());
+    p.tap_ms = 601;
+    assert!(p.save(&file).is_err());
+    assert_eq!(Preferences::load(&file).unwrap().tap_ms, 350);
+    p.tap_ms = 200;
+    p.bindings.push(p.bindings[0].clone());
+    assert!(p.validate().is_err());
+    std::fs::write(&file, "{}").unwrap();
+    assert!(Preferences::load(&file).is_err());
+}
+#[test]
+fn catalog() {
+    let mut p = Preferences::default();
+    for (id, _, _) in &ACTIONS[2..] {
+        assert!(p.instruction(id, "Tamil").is_ok())
+    }
+    p.saved.push(Saved {
+        id: "user-1".into(),
+        name: "Sample".into(),
+        instruction: "Improve".into(),
+        enabled: true,
+    });
+    p.wheel[0] = "user-1".into();
+    p.validate().unwrap();
+    p.unpin("user-1");
+    p.saved.clear();
+    p.validate().unwrap()
+}
