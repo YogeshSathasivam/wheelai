@@ -6,6 +6,7 @@
 //! that is malformed, uses a tool or changes protected details is rejected.
 mod codex;
 mod copilot;
+mod warm;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -20,6 +21,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+pub use warm::shutdown;
 use wheelai_core::{validate_output, validate_text};
 
 pub use codex::VERSION;
@@ -164,29 +166,6 @@ fn fit(source: &str, answer: &str) -> String {
     let trail = &source[source.trim_end().len()..];
     format!("{lead}{}{trail}", answer.trim())
 }
-
-pub const LANGUAGES: &[&str] = &[
-    "English",
-    "Spanish",
-    "French",
-    "German",
-    "Tamil",
-    "Hindi",
-    "Arabic",
-    "Japanese",
-    "Chinese",
-    "Korean",
-    "Portuguese",
-    "Malayalam",
-    "Telugu",
-    "Kannada",
-    "Italian",
-    "Dutch",
-    "Bengali",
-    "Punjabi",
-    "Marathi",
-    "Urdu",
-];
 
 /// Rewrites `text` by `instruction` with `model`. `condense` allows dropping details.
 pub fn rewrite(
@@ -473,35 +452,36 @@ mod tests {
     #[ignore = "Sends a synthetic sentence using the signed-in accounts"]
     fn live_probe() {
         let cancel = AtomicBool::new(false);
+        let only = std::env::var("WHEELAI_PROBE").ok();
         for kind in Kind::ALL {
+            if only.as_deref().is_some_and(|o| o != kind.id()) {
+                continue;
+            }
             let start = Instant::now();
             let account = account(kind, &cancel);
             eprintln!(
-                "{kind:?}: {:?} in {:?}",
-                account.as_ref().map(|a| a
-                    .models
-                    .iter()
-                    .map(|m| m.id.as_str())
-                    .collect::<Vec<_>>()),
+                "{kind:?}: {} models in {:?}",
+                account.as_ref().map_or(0, |a| a.models.len()),
                 start.elapsed()
             );
             let Ok(account) = account else { continue };
             let m = cheapest(&account.models).unwrap();
-            let start = Instant::now();
-            let out = rewrite(
-                kind,
-                m,
-                "Improve clarity and natural wording.",
+            for text in [
                 "hey can u send me the report by 5pm thx",
-                false,
-                &cancel,
-            );
-            eprintln!(
-                "{kind:?} {}: {:?} in {:?}",
-                m.id,
-                out.map(|o| o.len()),
-                start.elapsed()
-            )
+                "pls review the deck b4 the call tmrw",
+            ] {
+                let start = Instant::now();
+                let out = rewrite(
+                    kind,
+                    m,
+                    "Improve clarity and natural wording.",
+                    text,
+                    false,
+                    &cancel,
+                );
+                eprintln!("{kind:?} {}: {out:?} in {:?}", m.id, start.elapsed())
+            }
         }
+        shutdown();
     }
 }

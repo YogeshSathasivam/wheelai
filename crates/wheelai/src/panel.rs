@@ -30,6 +30,10 @@ pub struct Panel {
     pub turn: f32,
     pub list: bool,
     pub appearance: String,
+    /// Recent translation languages, most recent first.
+    pub recent: Vec<String>,
+    /// The highlighted language, for the search text it was chosen under.
+    pick: (usize, String),
 }
 impl Panel {
     pub fn new(app: AppHandle<State>) -> Self {
@@ -42,6 +46,8 @@ impl Panel {
             turn: 0.,
             list: false,
             appearance: "System".into(),
+            recent: vec![],
+            pick: (0, String::new()),
         };
         #[cfg(debug_assertions)]
         let panel = panel.preview();
@@ -56,6 +62,7 @@ impl Panel {
         let p = Preferences::default();
         self.actions = p.wheel.iter().map(|id| (id.clone(), p.name(id))).collect();
         self.list = mode == "list";
+        self.recent = vec!["Tamil".into(), "Spanish".into()];
         self.select(1);
         self.mode = match mode.as_str() {
             "wheel" | "list" => Mode::Wheel,
@@ -86,10 +93,52 @@ impl Panel {
     }
     fn submit(&self) {
         if let Mode::Input(id) = &self.mode {
-            let action = id.clone();
-            let input = self.input.text.clone();
-            self.app.update(move |s, _| s.run(&action, &input))
+            let input = if id == "translate" {
+                match self.choices().get(self.picked()) {
+                    Some(l) => l.clone(),
+                    None => return,
+                }
+            } else {
+                self.input.text.clone()
+            };
+            self.run(id.clone(), input)
         }
+    }
+    fn run(&self, action: String, input: String) {
+        self.app.update(move |s, _| s.run(&action, &input))
+    }
+    /// Languages matching the search, plus the typed name itself when it is not listed.
+    fn choices(&self) -> Vec<String> {
+        let typed = self.input.text.trim();
+        let mut out = wheelai_core::languages(typed, &self.recent);
+        if !typed.is_empty()
+            && wheelai_core::language(typed)
+            && !out.iter().any(|l| l.eq_ignore_ascii_case(typed))
+        {
+            out.push(typed.to_string())
+        }
+        out
+    }
+    /// The highlight resets to the best match whenever the search changes.
+    fn picked(&self) -> usize {
+        if self.pick.1 == self.input.text {
+            self.pick.0
+        } else {
+            0
+        }
+    }
+    fn step(&mut self, down: bool) {
+        let n = self.choices().len();
+        if n == 0 {
+            return;
+        }
+        let at = self.picked();
+        let at = if down {
+            (at + 1).min(n - 1)
+        } else {
+            at.saturating_sub(1)
+        };
+        self.pick = (at, self.input.text.clone())
     }
     fn cancel(&self) {
         self.app.update(|s, _| s.cancel())
@@ -97,10 +146,13 @@ impl Panel {
 }
 pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
     let wheel = matches!(p.mode, Mode::Wheel);
+    let picking = matches!(&p.mode, Mode::Input(id) if id == "translate");
     let n = p.actions.len().max(1);
     match &e.key {
         Key::Escape => p.cancel(),
         Key::Enter if matches!(p.mode, Mode::Input(_)) => p.submit(),
+        Key::Down if picking => p.step(true),
+        Key::Up if picking => p.step(false),
         Key::Enter if wheel => p.choose(p.at),
         Key::Right | Key::Down if wheel => p.select((p.at + 1) % n),
         Key::Left | Key::Up if wheel => p.select((p.at + n - 1) % n),
@@ -305,19 +357,11 @@ fn copy(p: Paint, result: &str) -> El {
         })
     })
 }
-fn prompt(panel: &Panel, p: Paint, action: &str) -> El {
-    let translate = action == "translate";
+fn prompt(panel: &Panel, p: Paint) -> El {
     let field = text_input(&panel.input, BODY)
         .key("instruction")
-        .label(if translate { "Language" } else { "Instruction" })
-        .placeholder(
-            if translate {
-                "Language"
-            } else {
-                "Describe the change"
-            },
-            p.t.text_secondary,
-        )
+        .label("Instruction")
+        .placeholder("Describe the change", p.t.text_secondary)
         .color(p.t.text)
         .min_h(32.)
         .padding(8.)
@@ -325,7 +369,7 @@ fn prompt(panel: &Panel, p: Paint, action: &str) -> El {
         .fill(p.t.control_track)
         .focus_border(p.accent)
         .on_edit(|p: &mut Panel| &mut p.input);
-    let mut card = glass(p, col())
+    glass(p, col())
         .key("prompt")
         .w(300.)
         .gap(10.)
@@ -333,68 +377,122 @@ fn prompt(panel: &Panel, p: Paint, action: &str) -> El {
         .radius(14.)
         .transition(pop())
         .child(
-            text(if translate {
-                "Translate into"
-            } else {
-                "Rewrite with your own instruction"
-            })
-            .font(MEDIUM)
-            .color(p.t.text),
+            text("Rewrite with your own instruction")
+                .font(MEDIUM)
+                .color(p.t.text),
         )
-        .child(field);
-    if translate {
-        let query = panel.input.text.trim().to_lowercase();
-        let mut chips = row().gap(4.).flex_wrap();
-        for language in ai::LANGUAGES
-            .iter()
-            .copied()
-            .filter(|l| l.to_lowercase().starts_with(&query))
-            .take(6)
-        {
-            chips = chips.child(
-                row()
-                    .key(language)
-                    .role("button")
-                    .label(language)
-                    .focusable(true)
-                    .h(24.)
-                    .px(9.)
-                    .radius(12.)
-                    .center()
-                    .hover_fill(p.t.control_track)
-                    .press_scale(0.94)
-                    .on_press(move |p: &mut Panel| {
-                        p.input = TextEdit::new(language);
-                        p.submit()
-                    })
-                    .child(
-                        text(language)
-                            .font(SMALL)
-                            .color(p.t.text_secondary)
-                            .a11y_hidden(),
-                    ),
+        .child(field)
+        .child(
+            row()
+                .center_y()
+                .justify_between()
+                .child(hint(p, "return to run · esc to cancel"))
+                .child(primary(p, "Run", |p: &mut Panel| p.submit())),
+        )
+}
+fn hint(p: Paint, words: &str) -> El {
+    text(words).font(KEY).color(p.t.text_secondary)
+}
+/// How many languages show at once; the list scrolls with the highlight.
+const SHOWN: usize = 6;
+/// Translate: search a language, or take the last one with Return.
+fn languages(panel: &Panel, p: Paint) -> El {
+    let search = row()
+        .h(36.)
+        .px(10.)
+        .gap(8.)
+        .center_y()
+        .child(icon(&GLOBE, 16.).color(p.t.text_secondary))
+        .child(
+            text_input(&panel.input, BODY)
+                .key("instruction")
+                .label("Translate to")
+                .placeholder("Translate to…", p.t.text_secondary)
+                .color(p.t.text)
+                .grow(1.)
+                .on_edit(|p: &mut Panel| &mut p.input),
+        );
+    let choices = panel.choices();
+    let at = panel.picked().min(choices.len().saturating_sub(1));
+    let first = at.saturating_sub(SHOWN - 1);
+    let mut rows = col().gap(2.);
+    for (i, lang) in choices.iter().enumerate().skip(first).take(SHOWN) {
+        let listed = wheelai_core::native(lang);
+        let recent = panel.recent.iter().any(|r| r == lang);
+        let name = lang.clone();
+        let mut r = row()
+            .key(format!("lang-{lang}"))
+            .role("button")
+            .label(format!("Translate to {lang}"))
+            .focusable(true)
+            .h(32.)
+            .px(10.)
+            .gap(8.)
+            .radius(8.)
+            .center_y()
+            .hover_fill(p.t.control_track)
+            .press_scale(0.98)
+            .on_press(move |p: &mut Panel| p.run("translate".into(), name.clone()))
+            .child(
+                text(if listed.is_some() {
+                    lang.clone()
+                } else {
+                    format!("Translate to “{lang}”")
+                })
+                .font(MEDIUM)
+                .color(p.t.text)
+                .a11y_hidden(),
+            )
+            .child(el().grow(1.));
+        if let Some(native) = listed.filter(|n| n != lang) {
+            r = r.child(
+                text(native)
+                    .font(SMALL)
+                    .color(p.t.text_secondary)
+                    .a11y_hidden(),
             )
         }
-        card = card.child(chips)
+        if recent && panel.input.text.trim().is_empty() {
+            r = r.child(icon(&CLOCK, 12.).color(p.t.text_secondary))
+        }
+        if i == at {
+            r = r.fill(p.t.control_track)
+        }
+        rows = rows.child(r)
     }
-    card.child(
-        row()
-            .center_y()
-            .justify_between()
-            .child(
-                text("return to run · esc to cancel")
-                    .font(KEY)
-                    .color(p.t.text_secondary),
-            )
-            .child(primary(p, "Run", |p: &mut Panel| p.submit())),
-    )
+    if choices.is_empty() {
+        rows = rows.child(
+            row()
+                .h(32.)
+                .px(10.)
+                .center_y()
+                .child(hint(p, "No language matches")),
+        )
+    }
+    glass(p, col())
+        .key("prompt")
+        .w(300.)
+        .gap(4.)
+        .padding(6.)
+        .radius(14.)
+        .transition(pop())
+        .child(search)
+        .child(rows)
+        .child(
+            row()
+                .px(10.)
+                .pt(4.)
+                .pb(2.)
+                .child(hint(p, "↑↓ choose · return translate · esc cancel")),
+        )
 }
 pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
     let p = ui::paint(&panel.appearance, cx.system_dark());
     let content = match &panel.mode {
         Mode::Wheel if panel.list => list(panel, p),
         Mode::Wheel => radial(panel, p),
-        Mode::Input(action) => prompt(panel, p, action),
+        Mode::Input(action) if action == "translate" => languages(panel, p),
+        Mode::Input(_) => prompt(panel, p),
         Mode::Floating => glass(p, row())
             .key("floating")
             .gap(0.)

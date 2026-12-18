@@ -86,6 +86,16 @@ fn validation() {
     assert!(validate_output("send it by 5pm", "Send it by 5 PM.", false).is_ok());
     assert!(validate_output("costs $1,200 on 3/4", "It costs $1,200 on 3/4.", false).is_ok());
     assert!(validate_output("send it by 5pm", "Send it by 6 PM.", false).is_err());
+    // Shorthand digits are sounds; real values stay protected.
+    assert!(
+        validate_output(
+            "pls check b4 the call",
+            "Please check before the call.",
+            false
+        )
+        .is_ok()
+    );
+    assert!(validate_output("use the v2 deck", "Use the deck.", false).is_err());
     assert!(validate_output("see https://a.b/c", "See https://a.b/d", false).is_err())
 }
 #[test]

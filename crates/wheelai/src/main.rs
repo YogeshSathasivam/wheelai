@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod login;
 #[cfg(test)]
 mod native_tests;
 mod pages;
@@ -44,13 +45,13 @@ struct State {
     tab: Tab,
     status: String,
     links: [providers::Link; 2],
+    login: login::Login,
     paused: bool,
     registered: Vec<ShortcutId>,
     editor: Editor,
     name: TextEdit,
     instruction: TextEdit,
     editing: Option<String>,
-    language: TextEdit,
     exclusion: TextEdit,
     slot: usize,
     scratch: TextEdit,
@@ -87,13 +88,13 @@ impl State {
             tab: Tab::Home,
             status,
             links: [providers::Link::Checking, providers::Link::Checking],
+            login: login::Login::Checking,
             paused: false,
             registered: vec![],
             editor: Editor::default(),
             name: TextEdit::new(""),
             instruction: TextEdit::new(""),
             editing: None,
-            language: TextEdit::new(&settings.language),
             exclusion: TextEdit::new(""),
             slot: 0,
             scratch: TextEdit::new(SAMPLE),
@@ -154,18 +155,9 @@ impl State {
         if shortcuts {
             self.install(&p)?;
         }
-        let login = p.login != self.settings.login;
-        let result = if login && rune::login_item::set_enabled(p.login).is_err() {
-            Err("Launch at login unavailable")
-        } else {
-            p.save(&path)
-        };
-        if let Err(e) = result {
+        if let Err(e) = p.save(&path) {
             if shortcuts {
                 self.install(&self.settings.clone())?;
-            }
-            if login {
-                let _ = rune::login_item::set_enabled(self.settings.login);
             }
             return Err(e);
         }
@@ -207,6 +199,7 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
             TrayEvent::Menu(id) => match id.as_str() {
                 "quit" => h.update(|s, tx| {
                     s.cancel();
+                    ai::shutdown();
                     tx.quit()
                 }),
                 "pause" => h.update(|s, _| s.toggle_pause()),
@@ -282,6 +275,7 @@ fn main() {
     });
     h.update(|s, _| {
         s.refresh_all();
+        s.check_login();
         if let Err(e) = s.install(&s.settings.clone()) {
             s.status = e.into();
             s.handle().open()

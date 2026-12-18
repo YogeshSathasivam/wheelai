@@ -118,6 +118,7 @@ icons! {
     BULB "bulb" r#"<path d="M9.5 18h5M10.5 21h3M12 3.5a5.5 5.5 0 0 0-3.2 10V16h6.4v-2.5A5.5 5.5 0 0 0 12 3.5z"/>"#;
     PROMPT "prompt" r#"<path d="M6 8l4 4-4 4M12.5 16H18"/>"#;
     ARROW "arrow" r#"<path d="M7.5 16.5l9-9M9 7.5h7.5V15"/>"#;
+    CLOCK "clock" r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>"#;
     CHEVRON "chevron" r#"<path d="M7 10l5 5 5-5"/>"#;
     BOT "bot" r#"<rect x="4.5" y="7" width="15" height="11" rx="4"/><path d="M9.5 12v1.5M14.5 12v1.5M12 7V4.5"/>"#;
     SPARK "spark" r#"<path d="M12 4.5l1.7 4.8 4.8 1.7-4.8 1.7L12 17.5l-1.7-4.8L5.5 11l4.8-1.7z"/>"#;

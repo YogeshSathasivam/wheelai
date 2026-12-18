@@ -1,7 +1,10 @@
 //! The main window: sidebar, toast and the Home, Settings and About pages.
 use super::*;
 use crate::ui::{self, *};
-use rune::{Cx, El, Icon, ScrollSpec, col, el, icon, row, text, text_input, tok::motion};
+use rune::{
+    Cx, El, Icon, PopupItem, PopupMenu, ScrollSpec, Tx, col, el, icon, row, text, text_input,
+    tok::motion,
+};
 
 pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
     ui::paint(&s.settings.appearance, cx.system_dark())
@@ -328,26 +331,27 @@ fn settings(s: &State, p: Paint) -> El {
             .key(e.as_str()),
         )
     }
+    let current = if s.settings.language.is_empty() {
+        "Ask each time".to_string()
+    } else {
+        s.settings.language.clone()
+    };
     let language = row()
-        .gap(8.)
+        .key("language")
+        .role("button")
+        .label(format!("Translate into: {current}"))
+        .focusable(true)
+        .h(28.)
+        .pl(10.)
+        .pr(8.)
+        .gap(6.)
+        .radius(7.)
         .center_y()
-        .child(
-            field(p, "Language", &s.language, "Ask each time", |s| {
-                &mut s.language
-            })
-            .w(150.),
-        )
-        .child(button(p, "Save", |s: &mut State| {
-            let l = s.language.text.trim().to_string();
-            match ai::LANGUAGES.iter().find(|v| v.eq_ignore_ascii_case(&l)) {
-                Some(v) => {
-                    s.language = TextEdit::new(*v);
-                    s.change(|p| p.language = (*v).into())
-                }
-                None if l.is_empty() => s.change(|p| p.language.clear()),
-                None => s.status = "Choose a listed language, such as Spanish".into(),
-            }
-        }));
+        .hover_fill(p.t.control_track)
+        .press_scale(0.97)
+        .on_press(|s: &mut State, tx: &mut Tx| s.pick_language(tx))
+        .child(text(current).font(MEDIUM).color(p.t.text).a11y_hidden())
+        .child(icon(&CHEVRON, 12.).color(p.t.text_secondary));
     col()
         .gap(24.)
         .child(group(
@@ -363,14 +367,7 @@ fn settings(s: &State, p: Paint) -> El {
                         s.change(|p| p.appearance = v.into())
                     }),
                 ),
-                item(
-                    p,
-                    "Open at login",
-                    "",
-                    switch(p, "Open at login", ps.login, |s: &mut State| {
-                        s.change(|p| p.login = !p.login)
-                    }),
-                ),
+                login::item_view(s, p),
                 item(
                     p,
                     "Show actions as a list",
@@ -397,7 +394,7 @@ fn settings(s: &State, p: Paint) -> El {
                 item(
                     p,
                     "Translate into",
-                    "Leave empty to choose each time.",
+                    "Ask each time starts with your last language.",
                     language,
                 ),
                 item(
@@ -432,7 +429,6 @@ fn settings(s: &State, p: Paint) -> El {
                     if s.status == "Click Reset again to confirm" {
                         s.cancel();
                         s.change(|p| *p = Preferences::default());
-                        s.language = TextEdit::new("")
                     } else {
                         s.status = "Click Reset again to confirm".into()
                     }
@@ -499,4 +495,23 @@ fn about(p: Paint) -> El {
                 }),
             )],
         ))
+}
+
+impl State {
+    /// The default translation language: ask each time, or always one language.
+    fn pick_language(&mut self, tx: &mut Tx) {
+        let current = self.settings.language.clone();
+        let mut menu = PopupMenu::new()
+            .item(PopupItem::new("ask", "Ask each time").checked(current.is_empty()))
+            .separator();
+        for (name, _) in wheelai_core::LANGUAGES {
+            menu = menu.item(PopupItem::new(*name, *name).checked(*name == current))
+        }
+        tx.popup_menu(menu, "language", |s: &mut State, picked, _| {
+            if let Some(lang) = picked {
+                let lang = if lang == "ask" { "" } else { lang }.to_string();
+                s.change(|p| p.language = lang)
+            }
+        });
+    }
 }

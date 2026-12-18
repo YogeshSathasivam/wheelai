@@ -47,6 +47,9 @@ pub struct Preferences {
     /// Use the other linked AI when the chosen one is unavailable or out of usage.
     #[serde(default = "yes")]
     pub fallback: bool,
+    /// The last few languages translated into, most recent first.
+    #[serde(default)]
+    pub recent_languages: Vec<String>,
 }
 fn yes() -> bool {
     true
@@ -93,6 +96,7 @@ impl Default for Preferences {
             codex_model: String::new(),
             copilot_model: String::new(),
             fallback: true,
+            recent_languages: vec![],
         }
     }
 }
@@ -159,6 +163,17 @@ impl Preferences {
         }
         self.bindings.retain(|b| b.action != id);
     }
+    /// Puts `lang` first among the recent languages.
+    pub fn used_language(&mut self, lang: &str) {
+        let lang = lang.trim();
+        if !language(lang) {
+            return;
+        }
+        self.recent_languages
+            .retain(|l| !l.eq_ignore_ascii_case(lang));
+        self.recent_languages.insert(0, lang.into());
+        self.recent_languages.truncate(4);
+    }
     pub fn validate(&self) -> Check<()> {
         if self.version != 1
             || !(200..=600).contains(&self.tap_ms)
@@ -169,6 +184,8 @@ impl Preferences {
             || !matches!(self.provider.as_str(), "codex" | "copilot")
             || !model_id(&self.codex_model)
             || !model_id(&self.copilot_model)
+            || self.recent_languages.len() > 4
+            || !self.recent_languages.iter().all(|l| language(l))
         {
             return Err("Unsupported preferences");
         }
@@ -256,7 +273,8 @@ impl Preferences {
         Ok(())
     }
 }
-fn language(s: &str) -> bool {
+/// A language name safe to put in an instruction: letters, spaces and a little punctuation.
+pub fn language(s: &str) -> bool {
     !s.trim().is_empty()
         && s.len() <= 80
         && s.chars().all(|x| x.is_alphabetic() || " -()".contains(x))

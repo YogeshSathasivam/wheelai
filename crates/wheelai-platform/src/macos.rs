@@ -292,6 +292,22 @@ fn plain(s: &str) -> String {
         .replace(['\r', '\u{2028}', '\u{2029}'], "\n")
         .replace('\u{a0}', " ")
 }
+/// Apps, by process, that ignored a direct edit and took a paste: later edits paste at once
+/// instead of waiting to see the direct edit fail. Every paste is still verified.
+static PASTING: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+fn pasting(pid: i32) -> bool {
+    PASTING.lock().is_ok_and(|p| p.contains(&pid))
+}
+fn remember(pid: i32) {
+    if let Ok(mut p) = PASTING.lock()
+        && !p.contains(&pid)
+    {
+        if p.len() >= 64 {
+            p.remove(0);
+        }
+        p.push(pid)
+    }
+}
 impl Snapshot {
     /// Whether the field now holds `value` in place of this selection, with the same text on
     /// either side and the length that implies.
@@ -357,7 +373,9 @@ impl Selection for Snapshot {
             }
         }
         let span = CFRange::init(self.span.location, value.encode_utf16().count() as isize);
-        let direct = settable(field, "AXSelectedText")
+        let pid = self.source.pid;
+        let direct = !pasting(pid)
+            && settable(field, "AXSelectedText")
             && set(field, "AXSelectedText", &CFString::new(value).as_CFType()).is_ok();
         if !(direct && self.settled(value, 24)) {
             // Many web and Electron editors accept the write and ignore it, leaving the
@@ -365,7 +383,8 @@ impl Selection for Snapshot {
             if !self.current() || range(field) != Ok(self.span) {
                 return Err("Edit uncertain. Check your text.");
             }
-            paste::paste(self.source.pid, value, || self.settled(value, 60))?;
+            paste::paste(pid, value, || self.settled(value, 60))?;
+            remember(pid);
         }
         Ok(Self {
             around: Around {

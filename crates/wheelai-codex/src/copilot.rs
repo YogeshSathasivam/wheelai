@@ -3,8 +3,8 @@
 //!
 //! Every run gets a throwaway Copilot home holding only which GitHub user is signed in (never a
 //! token: the CLI reads its own from the system credential store), so the user's Copilot config,
-//! plugins and history stay out, and the prompt Copilot records in its session files is deleted
-//! with the home when the run ends. Models come from the Agent Client Protocol's `session/new`.
+//! plugins and history stay out. Actions run through a warm Agent Client Protocol process (see
+//! `warm`), which also lists the models.
 use super::*;
 use serde_json::json;
 use std::{
@@ -16,7 +16,7 @@ use tempfile::TempDir;
 /// The release line this build was tested against.
 const TESTED: &str = "GitHub Copilot CLI 1.0.";
 /// Flags every Copilot run takes.
-const ISOLATION: [&str; 5] = [
+pub(crate) const ISOLATION: [&str; 5] = [
     "--no-auto-update",
     "--disable-builtin-mcps",
     "--no-custom-instructions",
@@ -47,7 +47,7 @@ fn binary() -> Check<PathBuf> {
 /// Verified once per launch; a failure is retried on the next request.
 static EXECUTABLE: Mutex<Option<Arc<PathBuf>>> = Mutex::new(None);
 
-fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
+pub(crate) fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
     if let Some(p) = EXECUTABLE
         .lock()
         .map_err(|_| "Provider unavailable")?
@@ -69,7 +69,7 @@ fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
     *EXECUTABLE.lock().map_err(|_| "Provider unavailable")? = Some(p.clone());
     Ok(p)
 }
-fn session<'a>(
+pub(crate) fn session<'a>(
     path: &'a Path,
     seconds: u64,
     cancel: &'a AtomicBool,
@@ -116,7 +116,7 @@ fn identity(raw: &str) -> Check<(String, String)> {
     Ok((config.to_string(), login))
 }
 /// A throwaway Copilot home for one run, and the signed-in login.
-fn home() -> Check<(TempDir, String)> {
+pub(crate) fn home() -> Check<(TempDir, String)> {
     let path = PathBuf::from(std::env::var_os("HOME").ok_or("Home unavailable")?)
         .join(".copilot/config.json");
     let mut raw = String::new();
@@ -132,17 +132,8 @@ fn home() -> Check<(TempDir, String)> {
 }
 
 pub fn account(cancel: &AtomicBool) -> Check<Account> {
-    let path = executable(cancel)?;
-    let (dir, login) = home()?;
-    let cwd = dir.path().to_string_lossy();
-    let requests = [
-        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}}),
-        json!({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": cwd, "mcpServers": []}}),
-    ];
-    let mut args = vec!["--acp"];
-    args.extend(ISOLATION);
-    let r = session(&path, 30, cancel, dir.path())?.converse(dir.path(), &args, &requests, &[1])?;
-    catalog(&r[0], login)
+    let (login, reply) = warm::catalog(cancel)?;
+    catalog(&reply, login)
 }
 /// The models in a `session/new` reply. Copilot offers none until someone is signed in.
 fn catalog(reply: &Value, login: String) -> Check<Account> {
@@ -203,7 +194,7 @@ pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
 }
 
 /// Copilot's own failure, in words for the user. The raw message is never shown or logged.
-fn failure(event: &Value) -> &'static str {
+pub(crate) fn failure(event: &Value) -> &'static str {
     let message = event["data"]["message"]
         .as_str()
         .or(event["data"]["error"].as_str())
@@ -226,80 +217,8 @@ fn failure(event: &Value) -> &'static str {
         "Copilot could not finish. Try again."
     }
 }
-/// The final answer from Copilot's JSON event stream. Any tool, permission or subagent event,
-/// any tool request and any unreadable line rejects the reply.
-fn events(raw: &[u8], ok: bool) -> Check<String> {
-    let mut answer = None;
-    let mut finished = false;
-    for line in raw
-        .split(|b| *b == b'\n')
-        .filter(|l| !l.trim_ascii().is_empty())
-    {
-        let event: Value = serde_json::from_slice(line).map_err(|_| "Malformed event")?;
-        let kind = event["type"].as_str().ok_or("Malformed event")?;
-        let data = &event["data"];
-        if ["tool.", "permission.", "subagent.", "skill.", "hook."]
-            .iter()
-            .any(|p| kind.starts_with(p))
-        {
-            return Err("Unexpected provider event. Request rejected.");
-        }
-        if kind == "error" || kind.ends_with(".error") {
-            return Err(failure(&event));
-        }
-        match kind {
-            "assistant.message" => {
-                if data["toolRequests"]
-                    .as_array()
-                    .is_some_and(|t| !t.is_empty())
-                {
-                    return Err("Unexpected provider event. Request rejected.");
-                }
-                // GPT models label their answer `final_answer` and may send `commentary` first;
-                // Claude and other families send one unlabeled answer.
-                if data["phase"].is_null() || data["phase"] == "final_answer" {
-                    if answer.is_some() {
-                        return Err("Unexpected provider event. Request rejected.");
-                    }
-                    answer = Some(reply(data["content"].as_str().ok_or("Missing response")?)?)
-                }
-            }
-            "result" => {
-                if event["exitCode"] != 0 {
-                    return Err("Copilot could not finish. Try again.");
-                }
-                finished = true
-            }
-            _ => {}
-        }
-    }
-    if !ok || !finished {
-        return Err("Copilot could not finish. Try again.");
-    }
-    answer.ok_or("Missing response")
-}
-
 pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
-    let path = executable(cancel)?;
-    let (dir, _) = home()?;
-    let mut args = vec!["--output-format", "json", "--model", model.id.as_str()];
-    // Every GPT model takes a low effort; other families keep their default.
-    if model.id.starts_with("gpt-") {
-        args.extend(["--reasoning-effort", "low"])
-    }
-    args.extend([
-        "--no-ask-user",
-        "--disable-client-telemetry",
-        "--sync-session=off",
-        "--stream",
-        "off",
-        "--disallow-temp-dir",
-    ]);
-    args.extend(ISOLATION);
-    // Last, with no names: the model gets no tools at all.
-    args.push("--available-tools");
-    let (ok, raw) = session(&path, 60, cancel, dir.path())?.invoke(dir.path(), &args, prompt)?;
-    events(&raw, ok)
+    warm::ask(model, prompt, cancel)
 }
 
 #[cfg(test)]
@@ -340,40 +259,5 @@ mod tests {
             catalog(&signed_out, String::new()),
             Err("Sign in to Copilot")
         );
-    }
-    #[test]
-    fn event_stream() {
-        let good = r#"{"type":"session.start","data":{}}
-{"type":"assistant.message","data":{"content":"{\"text\":\"He and I went.\"}","toolRequests":[],"phase":"final_answer"}}
-{"type":"result","exitCode":0}"#;
-        assert_eq!(events(good.as_bytes(), true).unwrap(), "He and I went.");
-        assert!(events(good.as_bytes(), false).is_err());
-        let tool = good.replace(
-            r#""toolRequests":[]"#,
-            r#""toolRequests":[{"name":"bash"}]"#,
-        );
-        assert!(events(tool.as_bytes(), true).is_err());
-        let started = format!("{good}\n{{\"type\":\"tool.execution_start\",\"data\":{{}}}}");
-        assert!(events(started.as_bytes(), true).is_err());
-        let limit = r#"{"type":"session.error","data":{"message":"Rate limit exceeded"}}"#;
-        assert_eq!(
-            events(limit.as_bytes(), true),
-            Err("Copilot limit reached. Try again later.")
-        );
-        // Claude models send no phase.
-        let claude = good.replace(r#","phase":"final_answer""#, "");
-        assert_eq!(events(claude.as_bytes(), true).unwrap(), "He and I went.");
-        let commentary = good.replace("final_answer", "commentary");
-        assert!(events(commentary.as_bytes(), true).is_err());
-        let twice = good.replace(
-            "\n{\"type\":\"result\"",
-            &format!(
-                "\n{}\n{{\"type\":\"result\"",
-                claude.lines().nth(1).unwrap()
-            ),
-        );
-        assert!(events(twice.as_bytes(), true).is_err());
-        assert!(events(b"not json", true).is_err());
-        assert!(events(br#"{"type":"result","exitCode":0}"#, true).is_err());
     }
 }

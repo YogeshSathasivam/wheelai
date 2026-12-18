@@ -1,5 +1,7 @@
+mod languages;
 mod settings;
 mod transaction;
+pub use languages::*;
 pub use settings::*;
 pub use transaction::*;
 
@@ -65,6 +67,11 @@ pub fn validate_text(text: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Texting shorthand whose digit stands for a sound, not a value: "b4" may become "before".
+const SHORTHAND: &[&str] = &[
+    "b4", "2day", "2nite", "2morrow", "2moro", "gr8", "l8r", "l8", "w8", "m8", "str8", "4u", "2u",
+    "4ever", "any1", "some1", "no1", "every1", "ne1", "sum1", "h8", "2gether", "f2f",
+];
 /// Tokens a rewrite must not invent or lose: links, emails, mentions, numbers, placeholders, ids.
 fn protected(input: &str) -> std::collections::BTreeSet<String> {
     let mut found = std::collections::BTreeSet::new();
@@ -74,6 +81,9 @@ fn protected(input: &str) -> std::collections::BTreeSet<String> {
     {
         if word.contains("://") || word.contains('@') || word.contains('{') || word.contains('_') {
             found.insert(word.to_string());
+            continue;
+        }
+        if SHORTHAND.contains(&word.to_lowercase().as_str()) {
             continue;
         }
         // Only the numbers in other words matter: "5pm" and "5 PM" both keep 5.

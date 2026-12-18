@@ -62,6 +62,7 @@ impl State {
             .collect();
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
+        let recent = self.settings.recent_languages.clone();
         let fresh = self.stage == Stage::Hidden || stage == Stage::Floating;
         overlay.update(move |panel, tx| {
             tx.animated();
@@ -73,6 +74,7 @@ impl State {
             panel.mode = mode;
             panel.list = list;
             panel.appearance = appearance;
+            panel.recent = recent;
             panel.input = TextEdit::new("");
             if input {
                 tx.focus("instruction", true)
@@ -185,6 +187,14 @@ impl State {
                 return self.message(e);
             }
         };
+        if id == "translate" && !input.trim().is_empty() {
+            let lang = input.trim().to_string();
+            let mut p = self.settings.clone();
+            p.used_language(&lang);
+            if p != self.settings {
+                let _ = self.commit(p);
+            }
+        }
         let route = match self.route() {
             Ok(r) => r,
             Err(e) => {
