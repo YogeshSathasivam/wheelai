@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/YogeshSathasivam/wheelai/security/advisories/new
+    about: Please report vulnerabilities privately.
+  - name: Download the latest release
+    url: https://github.com/YogeshSathasivam/wheelai/releases/latest
+    about: Installation steps are in the README.

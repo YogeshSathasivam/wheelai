@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in WheelAI doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please don't paste private text; describe it instead.
+        Security problems go through [private reporting](https://github.com/YogeshSathasivam/wheelai/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Select a sentence in …
+        2. Press Control-Shift-Space and choose …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App you were writing in
+      placeholder: Teams 25.x, Safari, TextEdit…
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: WheelAI version
+      description: Shown in Settings ▸ Updates.
+      placeholder: "0.3.1"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "26.1, Apple silicon"
+    validations:
+      required: true
+  - type: dropdown
+    id: ai
+    attributes:
+      label: AI
+      options: [Codex, Copilot, Not relevant]
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots or screen recordings help, with private text hidden.

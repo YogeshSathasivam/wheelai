@@ -1,0 +1,128 @@
+name: Release
+
+# Every push to main that changes the app is checked, versioned from its commit messages
+# (scripts/next-version.sh), built as a universal macOS app and published as a GitHub release.
+# Installed copies of WheelAI pick the release up through their updater.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/pull_request_template.md"
+      - ".github/dependabot.yml"
+      - "LICENSE"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release at a time, in order; a newer push waits rather than cancelling one in flight.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: next
+        name: Work out the next version
+        run: |
+          version=$(scripts/next-version.sh)
+          if [ -n "$version" ] && git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version already exists" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Next version: ${version:-none, nothing new since the last release}"
+
+  build-macos:
+    needs: [checks, version]
+    if: needs.version.outputs.version != ''
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release
+      - name: Load the signing certificate
+        env:
+          MACOS_SIGNING_CERT: ${{ secrets.MACOS_SIGNING_CERT }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_SIGNING_CERT" ]; then
+            echo "::warning::No signing certificate. This release is signed ad hoc, so macOS asks for Accessibility again after each update. Run scripts/make-signing-identity.sh."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          echo "$MACOS_SIGNING_CERT" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$MACOS_SIGNING_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/signing.p12"
+          identity=$(security find-identity -p codesigning "$keychain" | awk '/WheelAI Release Signing/ { print $2; exit }')
+          [ -n "$identity" ] || { echo "The certificate has no code signing identity" >&2; exit 1; }
+          echo "MAC_APP_SIGN=$identity" >> "$GITHUB_ENV"
+      - name: Build the app
+        run: WHEELAI_VERSION="$VERSION" scripts/bundle-macos.sh --universal
+      - name: Package
+        run: |
+          mkdir dist
+          zip="WheelAI-$VERSION-macos.zip"
+          ditto -c -k --keepParent target/bundle/WheelAI.app "dist/$zip"
+          (cd dist && shasum -a 256 "$zip" > "$zip.sha256")
+          lipo -info target/bundle/WheelAI.app/Contents/MacOS/wheelai
+          codesign -dv target/bundle/WheelAI.app 2>&1 | grep -E "Identifier|Authority|Signature"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos
+          path: dist
+      - name: Publish the release
+        run: |
+          scripts/release-notes.sh "$VERSION" > notes.md
+          gh release create "v$VERSION" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "WheelAI $VERSION" \
+            --notes-file notes.md \
+            --latest
