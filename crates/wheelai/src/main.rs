@@ -241,6 +241,10 @@ fn main() {
         if s.local.is_some() || s.local_undo.is_some() {
             s.cancel()
         }
+        // Opening the window adds a Dock icon; closing it goes back to the menu bar only.
+        if let Some(h) = &s.app {
+            h.set_dock_icon(false)
+        }
     });
     let h = app.handle();
     let overlay = app.overlay(
