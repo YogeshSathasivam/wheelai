@@ -7,7 +7,16 @@ fn textedit_round_trip() {
     let tx = Transaction::begin(wheelai_platform::capture(&[]).unwrap()).unwrap();
     let original = tx.text().to_string();
     let start = Instant::now();
+    let model = ai::Model {
+        id: "gpt-6-luna".into(),
+        name: String::new(),
+        detail: String::new(),
+        cost: 0,
+        efforts: vec![],
+    };
     let answer = ai::rewrite(
+        ai::Kind::Copilot,
+        &model,
         "Improve clarity and natural wording.",
         &original,
         false,

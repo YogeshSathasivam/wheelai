@@ -183,6 +183,13 @@ impl State {
                 return self.message(e);
             }
         };
+        let route = match self.route() {
+            Ok(r) => r,
+            Err(e) => {
+                self.cancel();
+                return self.message(e);
+            }
+        };
         let token = Arc::new(AtomicBool::new(false));
         self.job = Some(token.clone());
         let name = self.settings.name(id);
@@ -190,7 +197,17 @@ impl State {
         let h = self.handle();
         let shrink = condense(id);
         std::thread::spawn(move || {
-            let answer = ai::rewrite(&instruction, &text, shrink, &token);
+            let mut answer = Err("Choose a model");
+            for (i, (kind, model)) in route.iter().enumerate() {
+                answer = ai::rewrite(*kind, model, &instruction, &text, shrink, &token);
+                // Only an AI that never answered hands over; a rejected answer is final.
+                let handover = matches!(answer, Err(e) if e.contains("limit reached")
+                    || e.contains("unreachable")
+                    || e.starts_with("Sign in"));
+                if !handover || i + 1 == route.len() {
+                    break;
+                }
+            }
             h.update(move |s, _| {
                 if !s.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &token)) {
                     return;

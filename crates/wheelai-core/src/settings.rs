@@ -36,6 +36,30 @@ pub struct Preferences {
     pub appearance: String,
     pub diagnostics: bool,
     pub login: bool,
+    /// Which AI runs the actions: `codex` or `copilot`.
+    #[serde(default = "codex")]
+    pub provider: String,
+    /// Model ids chosen per provider; empty means the cheapest available.
+    #[serde(default)]
+    pub codex_model: String,
+    #[serde(default)]
+    pub copilot_model: String,
+    /// Use the other linked AI when the chosen one is unavailable or out of usage.
+    #[serde(default = "yes")]
+    pub fallback: bool,
+}
+fn yes() -> bool {
+    true
+}
+fn codex() -> String {
+    "codex".into()
+}
+/// A model id as the providers spell them: short, lowercase and punctuation-light.
+fn model_id(id: &str) -> bool {
+    id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.' | '_'))
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -65,6 +89,10 @@ impl Default for Preferences {
             appearance: "System".into(),
             diagnostics: false,
             login: false,
+            provider: codex(),
+            codex_model: String::new(),
+            copilot_model: String::new(),
+            fallback: true,
         }
     }
 }
@@ -138,6 +166,9 @@ impl Preferences {
             || !(3..=30).contains(&self.undo_seconds)
             || !matches!(self.appearance.as_str(), "System" | "Dark" | "Light")
             || (!self.language.is_empty() && !language(&self.language))
+            || !matches!(self.provider.as_str(), "codex" | "copilot")
+            || !model_id(&self.codex_model)
+            || !model_id(&self.copilot_model)
         {
             return Err("Unsupported preferences");
         }

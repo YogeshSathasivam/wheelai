@@ -3,6 +3,7 @@
 mod native_tests;
 mod pages;
 mod panel;
+mod providers;
 mod shortcuts;
 mod ui;
 mod views;
@@ -27,6 +28,7 @@ use wheelai_platform::{Marker, Snapshot};
 enum Tab {
     Home,
     Actions,
+    Ai,
     Settings,
     About,
 }
@@ -41,7 +43,7 @@ struct State {
     location: Option<PathBuf>,
     tab: Tab,
     status: String,
-    health: String,
+    links: [providers::Link; 2],
     paused: bool,
     registered: Vec<ShortcutId>,
     editor: Editor,
@@ -85,7 +87,7 @@ impl State {
             location: path,
             tab: Tab::Home,
             status,
-            health: "Checking Codex…".into(),
+            links: [providers::Link::Checking, providers::Link::Checking],
             paused: false,
             registered: vec![],
             editor: Editor::default(),
@@ -134,14 +136,6 @@ impl State {
             }),
         );
         self.keys = Some(keys);
-    }
-    fn health(&mut self) {
-        let handle = self.handle();
-        self.health = "Checking Codex…".into();
-        std::thread::spawn(move || {
-            let result = ai::health().unwrap_or_else(|e| e);
-            handle.update(move |s, _| s.health = result.into());
-        });
     }
     fn change(&mut self, f: impl FnOnce(&mut Preferences)) {
         let mut p = self.settings.clone();
@@ -232,6 +226,11 @@ type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = &[
     ("home", |s| s.tab = Tab::Home),
     ("actions", |s| s.tab = Tab::Actions),
+    ("ai", |s| {
+        s.tab = Tab::Ai;
+        #[cfg(debug_assertions)]
+        providers::preview(s)
+    }),
     ("settings", |s| s.tab = Tab::Settings),
     ("about", |s| s.tab = Tab::About),
 ];
@@ -284,7 +283,7 @@ fn main() {
         ..state
     });
     h.update(|s, _| {
-        s.health();
+        s.refresh_all();
         if let Err(e) = s.install(&s.settings.clone()) {
             s.status = e.into();
             s.handle().open()

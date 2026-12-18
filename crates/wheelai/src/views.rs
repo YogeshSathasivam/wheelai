@@ -6,9 +6,10 @@ use rune::{Cx, El, Icon, ScrollSpec, col, el, icon, row, text, text_input, tok::
 pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
     ui::paint(&s.settings.appearance, cx.system_dark())
 }
-const TABS: [(Tab, &str, &Icon); 4] = [
+const TABS: [(Tab, &str, &Icon); 5] = [
     (Tab::Home, "Home", &HOME),
     (Tab::Actions, "Actions", &GRID),
+    (Tab::Ai, "AI", &SPARK),
     (Tab::Settings, "Settings", &GEAR),
     (Tab::About, "About", &INFO),
 ];
@@ -134,6 +135,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (title, body) = match s.tab {
         Tab::Home => ("Home", home(s, p)),
         Tab::Actions => ("Actions", pages::actions(s, p)),
+        Tab::Ai => ("AI", providers::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
         Tab::About => ("About", about(p)),
     };
@@ -173,16 +175,6 @@ fn binding(s: &State, action: &str) -> Vec<String> {
         .find(|b| b.action == action && b.enabled)
         .map(|b| shortcuts::caps(&b.key))
         .unwrap_or_else(|| vec!["Not set".into()])
-}
-fn codex_status(s: &State, p: Paint) -> El {
-    let c = if s.health == "Ready" {
-        p.good
-    } else if s.health.starts_with("Checking") {
-        p.t.text_secondary
-    } else {
-        p.warn
-    };
-    status(p, &s.health, c)
 }
 fn home(s: &State, p: Paint) -> El {
     let trusted = wheelai_platform::trusted();
@@ -257,14 +249,11 @@ fn home(s: &State, p: Paint) -> El {
             [
                 item(
                     p,
-                    "Codex",
-                    "Uses your own Codex CLI sign-in.",
-                    line().child(codex_status(s, p)).child(tool(
-                        p,
-                        &REPHRASE,
-                        "Check again",
-                        State::health,
-                    )),
+                    "AI",
+                    "Choose the AI and model on the AI page.",
+                    line()
+                        .child(providers::summary(s, p))
+                        .child(button(p, "Open", |s: &mut State| s.tab = Tab::Ai)),
                 ),
                 item(
                     p,

@@ -67,18 +67,33 @@ pub fn validate_text(text: &str) -> Result<(), &'static str> {
 
 /// Tokens a rewrite must not invent or lose: links, emails, mentions, numbers, placeholders, ids.
 fn protected(input: &str) -> std::collections::BTreeSet<String> {
-    input
+    let mut found = std::collections::BTreeSet::new();
+    for word in input
         .split_whitespace()
         .map(|t| t.trim_matches(|c: char| ".,!?;:()[]\"'’“”".contains(c)))
-        .filter(|w| {
-            w.contains("://")
-                || w.contains('@')
-                || w.contains('{')
-                || w.contains('_')
-                || w.chars().any(char::is_numeric)
-        })
-        .map(str::to_string)
-        .collect()
+    {
+        if word.contains("://") || word.contains('@') || word.contains('{') || word.contains('_') {
+            found.insert(word.to_string());
+            continue;
+        }
+        // Only the numbers in other words matter: "5pm" and "5 PM" both keep 5.
+        let chars: Vec<char> = word.chars().collect();
+        let mut run = String::new();
+        for (i, c) in chars.iter().enumerate() {
+            let joins = ".,:/-".contains(*c)
+                && !run.is_empty()
+                && chars.get(i + 1).is_some_and(|n| n.is_numeric());
+            if c.is_numeric() || joins {
+                run.push(*c)
+            } else if !run.is_empty() {
+                found.insert(std::mem::take(&mut run));
+            }
+        }
+        if !run.is_empty() {
+            found.insert(run);
+        }
+    }
+    found
 }
 /// Rejects commentary, invented details and, unless `condense`, lost details.
 pub fn validate_output(source: &str, result: &str, condense: bool) -> Result<(), &'static str> {
