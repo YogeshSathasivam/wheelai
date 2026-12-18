@@ -223,15 +223,26 @@ pub fn capture(excluded: &[String]) -> Check<Snapshot> {
         content,
     })
 }
+/// Text as apps store it back: some turn line breaks into `\r` or spaces into no-break spaces.
+fn plain(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .replace(['\r', '\u{2028}', '\u{2029}'], "\n")
+        .replace('\u{a0}', " ")
+}
+/// Whether the field shows `value` at `span`, or anywhere when it cannot read by range.
+fn shows(field: &CFType, span: CFRange, value: &str) -> bool {
+    let value = plain(value);
+    match read_at(field, span) {
+        Ok(v) => plain(&v) == value,
+        Err(_) => attr(field, "AXValue")
+            .and_then(string)
+            .is_ok_and(|v| plain(&v).contains(&value)),
+    }
+}
 /// Reads `span` back until it shows `value`; some apps apply edits a moment later.
 fn settled(field: &CFType, span: CFRange, value: &str) -> bool {
-    for _ in 0..8 {
-        let shown = read_at(field, span).map(|v| v == value).or_else(|_| {
-            attr(field, "AXValue")
-                .and_then(string)
-                .map(|v| v.contains(value))
-        });
-        if shown == Ok(true) {
+    for _ in 0..24 {
+        if shows(field, span, value) {
             return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(25))
@@ -247,7 +258,7 @@ impl Selection for Snapshot {
     }
     fn current(&self) -> bool {
         focus(&[]).is_ok_and(|f| f == self.source)
-            && read(&self.source.field, self.span).as_ref() == Ok(&self.content)
+            && read(&self.source.field, self.span).is_ok_and(|v| plain(&v) == plain(&self.content))
     }
     fn replace(&self, value: &str) -> Check<Self> {
         validate_text(value)?;
@@ -267,7 +278,12 @@ impl Selection for Snapshot {
         set(field, "AXSelectedText", &CFString::new(value).as_CFType())?;
         let span = CFRange::init(self.span.location, value.encode_utf16().count() as isize);
         if !settled(field, span, value) {
-            return Err("Edit uncertain. Check your text.");
+            // Some apps accept the write and ignore it. Then the original is still there.
+            return Err(if shows(field, self.span, &self.content) {
+                "This app didn't take the edit"
+            } else {
+                "Edit uncertain. Check your text."
+            });
         }
         Ok(Self {
             source: Focus {

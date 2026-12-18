@@ -13,8 +13,11 @@ pub enum Mode {
     Input(String),
     Busy(String),
     Done,
-    Copy,
-    Failed(String),
+    /// The field is read-only: the result, to copy.
+    Copy(String),
+    /// The app did not take the edit: why, and the result to copy.
+    Failed(String, String),
+    Copied,
     Message(String),
 }
 pub struct Panel {
@@ -59,7 +62,11 @@ impl Panel {
             "input" => Mode::Input("translate".into()),
             "busy" => Mode::Busy("Rephrase".into()),
             "done" => Mode::Done,
-            "copy" => Mode::Copy,
+            "copy" => Mode::Copy("Sample result".into()),
+            "failed" => Mode::Failed(
+                "This app didn't take the edit".into(),
+                "Sample result".into(),
+            ),
             "message" => Mode::Message("Select some text first".into()),
             _ => Mode::Floating,
         };
@@ -287,6 +294,17 @@ fn mark(i: &'static Icon, c: Color) -> El {
 fn small<M>(p: Paint, name: &str, f: impl rune::IntoPressHandler<M>) -> El {
     button(p, name, f).h(30.).radius(15.)
 }
+/// Copies the result from the overlay itself, which is on screen whenever this button is, and
+/// says whether the clipboard took it.
+fn copy(p: Paint, result: &str) -> El {
+    let result = result.to_string();
+    small(p, "Copy result", move |_: &mut Panel, tx: &mut Tx| {
+        tx.copy_then(result.clone(), |p: &mut Panel, done, _| {
+            let ok = done.is_ok();
+            p.app.update(move |s, _| s.copied(ok))
+        })
+    })
+}
 fn prompt(panel: &Panel, p: Paint, action: &str) -> El {
     let translate = action == "translate";
     let field = text_input(&panel.input, BODY)
@@ -416,23 +434,22 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
                 p.app.update(|s, _| s.restore())
             })),
         ),
-        Mode::Copy => pill(
+        Mode::Copy(result) => pill(
             p,
             "copy",
             mark(&INFO, p.t.text_secondary),
             "This field can't be edited",
-            Some(small(p, "Copy result", |p: &mut Panel| {
-                p.app.update(|s, tx| s.copy_result(tx))
-            })),
+            Some(copy(p, result)),
         ),
-        Mode::Failed(m) => pill(
+        Mode::Failed(m, result) => {
+            pill(p, "failed", mark(&ALERT, p.warn), m, Some(copy(p, result)))
+        }
+        Mode::Copied => pill(
             p,
-            "failed",
-            mark(&ALERT, p.warn),
-            m,
-            Some(small(p, "Copy result", |p: &mut Panel| {
-                p.app.update(|s, tx| s.copy_result(tx))
-            })),
+            "copied",
+            mark(&CHECK, p.good),
+            "Copied. Paste it with ⌘V.",
+            None,
         ),
         Mode::Message(m) => pill(p, "message", mark(&ALERT, p.warn), m, None),
     };

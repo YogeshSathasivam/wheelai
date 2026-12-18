@@ -30,6 +30,8 @@ pub enum Stage {
     Picking,
     Busy,
     Done,
+    /// A result waiting to be copied.
+    Result,
     Note,
 }
 /// Actions allowed to drop details, as a summary does. They still cannot invent any.
@@ -47,6 +49,7 @@ impl State {
             Mode::Wheel | Mode::Input(_) => Stage::Picking,
             Mode::Busy(_) => Stage::Busy,
             Mode::Done => Stage::Done,
+            Mode::Copy(_) | Mode::Failed(..) => Stage::Result,
             _ => Stage::Note,
         };
         let keys = stage == Stage::Picking;
@@ -122,7 +125,6 @@ impl State {
         self.marker = None;
         self.undo = None;
         self.local_undo = None;
-        self.result = None;
         self.hide();
     }
     pub fn toggle_pause(&mut self) {
@@ -247,30 +249,28 @@ impl State {
             return self.hide();
         };
         if !tx.writable() {
-            self.result = Some(answer);
-            return self.display(Mode::Copy);
+            return self.display(Mode::Copy(answer));
         }
         match tx.apply(&answer, seconds) {
             Ok(u) => {
                 self.undo = Some(u);
                 self.display(Mode::Done)
             }
-            Err(e) => {
-                self.result = Some(answer);
-                self.display(Mode::Failed(e.into()))
-            }
+            Err(e) => self.display(Mode::Failed(e.into(), answer)),
         }
     }
     #[cfg(test)]
     pub fn finish_for_test(&mut self, answer: &str) {
         self.finish(answer.into())
     }
-    /// Copies a result the app would not take; only ever on a press.
-    pub fn copy_result(&mut self, tx: &mut rune::Tx) {
-        if let Some(r) = self.result.take() {
-            tx.copy(r)
+    /// After Copy result: the result now lives only on the clipboard.
+    pub fn copied(&mut self, ok: bool) {
+        self.cancel();
+        if ok {
+            self.display(Mode::Copied)
+        } else {
+            self.message("Couldn't copy. Try again.")
         }
-        self.cancel()
     }
     pub fn restore(&mut self) {
         if let Some(u) = self.local_undo.take() {
@@ -299,6 +299,7 @@ impl State {
         let expired = match self.stage {
             Stage::Done => shown >= Duration::from_secs(self.settings.undo_seconds),
             Stage::Note => shown >= Duration::from_millis(3200),
+            Stage::Result => shown >= Duration::from_secs(15),
             Stage::Picking => shown >= Duration::from_secs(45),
             _ => false,
         };
