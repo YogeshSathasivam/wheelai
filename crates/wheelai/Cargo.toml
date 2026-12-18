@@ -10,3 +10,5 @@ wheelai-platform = {path="../wheelai-platform"}
 wheelai-codex = {path="../wheelai-codex"}
 rune = {git="https://github.com/anomalyco/rune",rev="a2945c93b5ba65b8858d05b6083b03eea579aaac"}
 directories = "6"
+serde_json.workspace = true
+tempfile.workspace = true

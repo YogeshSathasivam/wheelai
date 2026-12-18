@@ -1225,6 +1225,8 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "rune",
+ "serde_json",
+ "tempfile",
  "wheelai-codex",
  "wheelai-core",
  "wheelai-platform",

@@ -50,6 +50,9 @@ pub struct Preferences {
     /// The last few languages translated into, most recent first.
     #[serde(default)]
     pub recent_languages: Vec<String>,
+    /// Install new releases from GitHub automatically.
+    #[serde(default = "yes")]
+    pub auto_update: bool,
 }
 fn yes() -> bool {
     true
@@ -97,6 +100,7 @@ impl Default for Preferences {
             copilot_model: String::new(),
             fallback: true,
             recent_languages: vec![],
+            auto_update: true,
         }
     }
 }

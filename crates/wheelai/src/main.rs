@@ -7,6 +7,7 @@ mod panel;
 mod providers;
 mod shortcuts;
 mod ui;
+mod update;
 mod views;
 mod workflow;
 use panel::Panel;
@@ -48,6 +49,8 @@ struct State {
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
+    update: update::Update,
+    tray: Option<std::sync::Arc<Tray>>,
     paused: bool,
     registered: Vec<ShortcutId>,
     editor: Editor,
@@ -91,6 +94,12 @@ impl State {
             links: [providers::Link::Checking, providers::Link::Checking],
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
+            update: if update::RELEASED {
+                update::Update::Idle
+            } else {
+                update::Update::Unsupported
+            },
+            tray: None,
             paused: false,
             registered: vec![],
             editor: Editor::default(),
@@ -178,13 +187,7 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
         }
     }
     let icon = TrayIcon::rgba(44, 44, pixels).template(true);
-    let menu = vec![
-        TrayItem::action("open", "Open WheelAI"),
-        TrayItem::action("keys", "Keyboard Shortcuts…"),
-        TrayItem::Separator,
-        TrayItem::action("pause", "Pause or Resume"),
-        TrayItem::action("quit", "Quit WheelAI"),
-    ];
+    let menu = menu(None);
     Tray::new(
         TraySpec::new("app.wheelai.desktop", "WheelAI", icon)
             .tooltip("WheelAI")
@@ -198,6 +201,7 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
                 }),
                 "pause" => h.update(|s, _| s.toggle_pause()),
                 "keys" => h.update(|s, _| s.open_keys()),
+                "restart" => h.update(|s, _| s.restart()),
                 _ => h.open(),
             },
             TrayEvent::Activate { .. } => h.open(),
@@ -205,6 +209,32 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
         },
     )
     .ok()
+}
+/// The menu-bar menu; `ready` is a newer version waiting for a restart.
+fn menu(ready: Option<&str>) -> Vec<TrayItem> {
+    let mut items = vec![];
+    if let Some(v) = ready {
+        items.push(TrayItem::action(
+            "restart",
+            format!("Restart to Update to {v}"),
+        ));
+        items.push(TrayItem::Separator);
+    }
+    items.extend([
+        TrayItem::action("open", "Open WheelAI"),
+        TrayItem::action("keys", "Keyboard Shortcuts…"),
+        TrayItem::Separator,
+        TrayItem::action("pause", "Pause or Resume"),
+        TrayItem::action("quit", "Quit WheelAI"),
+    ]);
+    items
+}
+impl State {
+    fn update_menu(&self) {
+        if let (Some(tray), update::Update::Ready(v)) = (&self.tray, &self.update) {
+            tray.set_menu(menu(Some(v)))
+        }
+    }
 }
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
@@ -263,15 +293,17 @@ fn main() {
     let tray = if std::env::args().any(|a| a == "--snap") {
         None
     } else {
-        tray(h.clone())
+        tray(h.clone()).map(std::sync::Arc::new)
     };
     if quiet && tray.is_some() {
         app = app.windowless()
     }
     let init = h.clone();
+    let shared = tray.clone();
     let app = app.init(move || State {
         app: Some(init),
         overlay: Some(overlay),
+        tray: shared,
         ..state
     });
     h.update(|s, _| {
@@ -283,6 +315,19 @@ fn main() {
         }
     });
     let trust = h.clone();
+    let updates = h.clone();
+    // Look for a new release shortly after launch, then every few hours.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(20));
+        loop {
+            updates.update(|s, _| {
+                if s.settings.auto_update {
+                    s.check_update(false)
+                }
+            });
+            std::thread::sleep(update::EVERY);
+        }
+    });
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_millis(125));

@@ -219,8 +219,21 @@ fn home(s: &State, p: Paint) -> El {
         .border(1., p.t.card_border)
         .focus_border(p.accent)
         .on_edit(|s: &mut State| &mut s.scratch);
-    let mut view = col()
-        .gap(24.)
+    let mut view = col().gap(24.);
+    if let update::Update::Ready(v) = &s.update {
+        view = view.child(group(
+            p,
+            "update",
+            "",
+            [item(
+                p,
+                format!("WheelAI {v} is ready"),
+                "Restart WheelAI to start using it.",
+                primary(p, "Restart", State::restart),
+            )],
+        ))
+    }
+    let mut view = view
         .child(note(
             p,
             "Select text in any app, then use a shortcut. WheelAI rewrites it in place, and you can undo.",
@@ -411,6 +424,7 @@ fn settings(s: &State, p: Paint) -> El {
             ],
         ))
         .child(group(p, "excluded", "Never use in", excluded))
+        .child(updates(s, p))
         .child(group(
             p,
             "reset",
@@ -430,6 +444,34 @@ fn settings(s: &State, p: Paint) -> El {
             )],
         ))
 }
+fn updates(s: &State, p: Paint) -> El {
+    let action = match &s.update {
+        update::Update::Unsupported => el(),
+        update::Update::Ready(_) => primary(p, "Restart", State::restart),
+        update::Update::Checking => button(p, "Checking…", |_: &mut State| {}),
+        _ => button(p, "Check now", |s: &mut State| s.check_update(true)),
+    };
+    let mut rows = vec![item(
+        p,
+        format!("WheelAI {}", update::VERSION),
+        &s.update_note(),
+        action,
+    )];
+    if s.update != update::Update::Unsupported {
+        rows.push(item(
+            p,
+            "Install updates automatically",
+            "Downloads new releases from GitHub. They start the next time WheelAI opens.",
+            switch(
+                p,
+                "Install updates automatically",
+                s.settings.auto_update,
+                |s: &mut State| s.change(|p| p.auto_update = !p.auto_update),
+            ),
+        ))
+    }
+    group(p, "updates", "Updates", rows)
+}
 fn about(p: Paint) -> El {
     col()
         .gap(24.)
@@ -446,7 +488,18 @@ fn about(p: Paint) -> El {
                     col()
                         .gap(2.)
                         .child(text("WheelAI").font(MEDIUM).color(p.t.text))
-                        .child(note(p, "Version 0.1.0 · Private build")),
+                        .child(note(
+                            p,
+                            format!(
+                                "Version {} · {}",
+                                update::VERSION,
+                                if update::RELEASED {
+                                    "Open source, MIT License"
+                                } else {
+                                    "Development build"
+                                }
+                            ),
+                        )),
                 ),
         )
         .child(group(
@@ -473,6 +526,12 @@ fn about(p: Paint) -> El {
                     el(),
                 ),
                 item(p, "Password fields", "Never read.", el()),
+                item(
+                    p,
+                    "Update checks",
+                    "Ask GitHub for the latest release. Nothing about you or your text is sent.",
+                    el(),
+                ),
             ],
         ))
         .child(group(
