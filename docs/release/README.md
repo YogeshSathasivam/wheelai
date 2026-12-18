@@ -14,7 +14,23 @@ Releases are automatic. Every push to `main` that changes the app runs
 4. **Publish:** the zip and its `.sha256` go to a GitHub release tagged `vX.Y.Z`, with notes from
    [`scripts/release-notes.sh`](../../scripts/release-notes.sh), marked as latest.
 
-Pushes that only touch Markdown, `docs/`, issue templates or Dependabot settings don't release.
+Pushes that only touch Markdown, `docs/`, issue templates, Dependabot settings or the installer
+don't release.
+
+## Installing
+
+[`scripts/install.sh`](../../scripts/install.sh) is the one-line installer the README points to.
+It follows `releases/latest` to the newest tag, downloads the zip and its `.sha256` over HTTPS,
+checks both and `codesign`, quits a running copy and swaps the app into place. Files downloaded
+with `curl` aren't quarantined, so Gatekeeper doesn't stop unnotarized releases. Keep its asset
+names in step with the release job. To test it against a local folder:
+
+```bash
+WHEELAI_DOWNLOAD_BASE=http://127.0.0.1:8000 WHEELAI_VERSION=0.1.0 \
+  WHEELAI_DIR=/tmp/apps WHEELAI_NO_OPEN=1 scripts/install.sh
+```
+
+where the folder serves `download/v0.1.0/WheelAI-0.1.0-macos.zip` and its `.sha256`.
 To release by hand (for example after adding the signing secrets), run the workflow from the
 **Actions** tab; it does nothing if there are no new commits since the last release.
 
@@ -45,9 +61,10 @@ updater refuses the next release (it fails closed) and everyone reinstalls by ha
 Without the secrets, releases are signed ad hoc and the workflow warns. They still update, but
 macOS asks for Accessibility again after each update.
 
-Releases aren't notarized: that needs a paid Apple Developer ID. When the project has one, set the
-secrets to that certificate and add `notarytool` to the build job; Gatekeeper's first-launch
-prompt then goes away.
+Releases aren't notarized, which would need a paid Apple Developer ID. The installer avoids the
+Gatekeeper prompt instead, and the README's manual steps clear it with `xattr -cr`. If the project
+gets a Developer ID later, set the secrets to that certificate and add `notarytool` to the build
+job.
 
 ## Checking a release
 

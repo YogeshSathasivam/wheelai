@@ -40,18 +40,40 @@ server or subscription.
 
 ## Install
 
-1. Download **WheelAI-*version*-macos.zip** from the
-   [latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest), unzip it and
-   move **WheelAI** to **Applications**. It runs on macOS 13 or later, on Apple silicon and Intel.
-2. Open WheelAI. Releases aren't notarized by Apple yet, so the first time macOS says it can't
-   check the app. Click **Done**, open **System Settings ▸ Privacy & Security**, scroll to
-   **Security** and click **Open Anyway** next to WheelAI. You only do this once; updates install
-   without it.
-3. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
+Paste this into Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/YogeshSathasivam/wheelai/main/scripts/install.sh | bash
+```
+
+It downloads the [latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest),
+checks its checksum and signature, installs **WheelAI** into Applications and opens it. Run it
+again any time to reinstall. WheelAI runs on macOS 13 or later, on Apple silicon and Intel.
+
+Then:
+
+1. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
    needs it to read and replace the text you select.
-4. Link an AI on the **AI** page. You need one of these, signed in:
+2. Link an AI on the **AI** page. You need one of these, signed in:
    - [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a ChatGPT plan), or
    - [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`, with a Copilot plan).
+
+<details>
+<summary>Install by hand instead</summary>
+
+Download **WheelAI-*version*-macos.zip** from the
+[latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest), unzip it and move
+**WheelAI** to **Applications**. WheelAI isn't notarized by Apple, so before opening it the first
+time, clear the download flag macOS puts on it:
+
+```bash
+xattr -cr /Applications/WheelAI.app
+```
+
+Or open it, click **Done**, and choose **Open Anyway** in **System Settings ▸ Privacy &
+Security**. Either way you do it once; updates install without it.
+
+</details>
 
 WheelAI lives in the menu bar. Close the window whenever you like; the shortcuts keep working.
 

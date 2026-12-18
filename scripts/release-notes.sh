@@ -28,10 +28,14 @@ section "Other changes" $'\t(perf|refactor|docs|build|ci|chore|test|style)(\\([^
 cat <<NOTES
 ### Install
 
-Download **WheelAI-$version-macos.zip** below, unzip it and move **WheelAI** to Applications.
-macOS 13 or later, Apple silicon or Intel. Already using WheelAI? It installs this update by
-itself; restart it from the menu bar when it asks. See the
-[README](https://github.com/$repo#install) for first-launch steps.
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/$repo/main/scripts/install.sh | bash
+\`\`\`
+
+Or download **WheelAI-$version-macos.zip** below and follow the
+[manual steps](https://github.com/$repo#install). macOS 13 or later, Apple silicon or Intel.
+Already using WheelAI? It installs this update by itself; restart it from the menu bar when it
+asks.
 NOTES
 if [[ -n "$last" ]]; then
   echo
