@@ -61,9 +61,9 @@ Then:
 <details>
 <summary>Install by hand instead</summary>
 
-Download **WheelAI-*version*-macos.zip** from the
-[latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest), unzip it and move
-**WheelAI** to **Applications**. WheelAI isn't notarized by Apple, so before opening it the first
+Download **WheelAI-*version*-macos.dmg** from the
+[latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest), open it and drag
+**WheelAI** onto **Applications**. (A `.zip` of the same app is there too.) WheelAI isn't notarized by Apple, so before opening it the first
 time, clear the download flag macOS puts on it:
 
 ```bash

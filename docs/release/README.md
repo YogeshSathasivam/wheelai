@@ -11,7 +11,9 @@ Releases are automatic. Every push to `main` that changes the app runs
 3. **Build:** [`scripts/bundle-macos.sh --universal`](../../scripts/bundle-macos.sh) builds one app
    for Apple silicon and Intel, with the version in `Info.plist` and in the binary
    (`WHEELAI_VERSION`), and signs it.
-4. **Publish:** the zip and its `.sha256` go to a GitHub release tagged `vX.Y.Z`, with notes from
+4. **Publish:** the app as a `.zip` (which the updater and installer use) and as a `.dmg`
+   ([`scripts/make-dmg.sh`](../../scripts/make-dmg.sh)), each with a `.sha256`, go to a GitHub
+   release tagged `vX.Y.Z`, with notes from
    [`scripts/release-notes.sh`](../../scripts/release-notes.sh), marked as latest.
 
 Pushes that only touch Markdown, `docs/`, issue templates, Dependabot settings or the installer

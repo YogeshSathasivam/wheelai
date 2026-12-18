@@ -93,8 +93,10 @@ jobs:
         run: |
           mkdir dist
           zip="WheelAI-$VERSION-macos.zip"
+          dmg="WheelAI-$VERSION-macos.dmg"
           ditto -c -k --keepParent target/bundle/WheelAI.app "dist/$zip"
-          (cd dist && shasum -a 256 "$zip" > "$zip.sha256")
+          scripts/make-dmg.sh target/bundle/WheelAI.app "dist/$dmg"
+          (cd dist && shasum -a 256 "$zip" > "$zip.sha256" && shasum -a 256 "$dmg" > "$dmg.sha256")
           lipo -info target/bundle/WheelAI.app/Contents/MacOS/wheelai
           codesign -dv target/bundle/WheelAI.app 2>&1 | grep -E "Identifier|Authority|Signature"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

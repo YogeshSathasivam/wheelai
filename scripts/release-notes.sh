@@ -32,8 +32,8 @@ cat <<NOTES
 curl -fsSL https://raw.githubusercontent.com/$repo/main/scripts/install.sh | bash
 \`\`\`
 
-Or download **WheelAI-$version-macos.zip** below and follow the
-[manual steps](https://github.com/$repo#install). macOS 13 or later, Apple silicon or Intel.
+Or download **WheelAI-$version-macos.dmg** below, open it and drag **WheelAI** to
+**Applications**, then follow the [first-launch step](https://github.com/$repo#install). macOS 13 or later, Apple silicon or Intel.
 Already using WheelAI? It installs this update by itself; restart it from the menu bar when it
 asks.
 NOTES
