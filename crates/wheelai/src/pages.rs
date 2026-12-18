@@ -101,7 +101,7 @@ fn detail(s: &State, id: &str) -> String {
             .unwrap_or_default(),
     }
 }
-pub fn actions(s: &State, p: Paint) -> El {
+pub fn actions(s: &State, p: Paint) -> Page {
     let mut library = vec![];
     for (id, name) in s.settings.actions().into_iter().skip(2) {
         let about = detail(s, &id);
@@ -118,8 +118,7 @@ pub fn actions(s: &State, p: Paint) -> El {
         };
         library.push(item(p, name, &about, control))
     }
-    col()
-        .gap(24.)
+    Page::new()
         .child(group(p, "wheel", "", [preview(s, p)]))
         .child(options(s, p))
         .child(custom(s, p))

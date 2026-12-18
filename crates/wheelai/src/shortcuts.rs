@@ -249,7 +249,7 @@ pub fn record_key(s: &mut State, e: &KeyEvent, _: &mut Tx) -> bool {
     }
     true
 }
-/// A shortcut as keycaps: `ctrl+shift+space` is ⌃ ⇧ Space on a Mac.
+/// A shortcut as keycaps: `ctrl+space` is ⌃ Space on a Mac.
 pub fn caps(key: &str) -> Vec<String> {
     let mac = cfg!(target_os = "macos");
     let word = |w: &str| {
@@ -443,7 +443,7 @@ pub fn session(s: &State, p: Paint) -> Option<El> {
     }
 }
 /// The Shortcuts page: every action's shortcut, grouped, with search and timing.
-pub fn page(s: &State, p: Paint) -> El {
+pub fn page(s: &State, p: Paint) -> Page {
     let query = s.editor.search.text.trim().to_lowercase();
     let mut groups: [Vec<El>; 3] = Default::default();
     for (i, (id, name)) in s.settings.actions().into_iter().enumerate() {
@@ -470,13 +470,13 @@ pub fn page(s: &State, p: Paint) -> El {
             ))
         }
     }
-    let mut list = col().gap(22.).pb(8.);
+    let mut lists = vec![];
     for (rows, title) in groups
         .into_iter()
         .zip(["General", "Quick actions", "Saved actions"])
     {
         if !rows.is_empty() {
-            list = list.child(group(p, title, title, rows))
+            lists.push(group(p, title, title, rows))
         }
     }
     let footer = group(
@@ -509,48 +509,42 @@ pub fn page(s: &State, p: Paint) -> El {
                 })),
         ],
     );
-    let search = row()
-        .gap(6.)
-        .center_y()
-        .child(glyph(p, &SEARCH, 14.))
-        .child(
-            field(
-                p,
-                "Search actions",
-                &s.editor.search,
-                "Search actions",
-                |s| &mut s.editor.search,
+    let search = search(p, "search", &s.editor.search, "Search actions", |s| {
+        &mut s.editor.search
+    });
+    let mut page = Page::new().child(
+        col()
+            .key("shortcuts")
+            .gap(12.)
+            .child(
+                row()
+                    .gap(16.)
+                    .center_y()
+                    .child(
+                        note(p, "Click a shortcut to record a new one.")
+                            .grow(1.)
+                            .shrink(),
+                    )
+                    .child(primary(p, "Test shortcuts", |s: &mut State| {
+                        s.cancel();
+                        s.editor.test = true;
+                        s.editor.deadline = Some(Instant::now() + Duration::from_secs(30));
+                        s.status = "Waiting for a shortcut…".into()
+                    })),
             )
-            .grow(1.),
-        );
-    col()
-        .key("shortcuts")
-        .gap(18.)
-        .child(
-            row()
-                .gap(16.)
-                .center_y()
-                .child(
-                    note(p, "Click a shortcut to record a new one.")
-                        .grow(1.)
-                        .shrink(),
-                )
-                .child(primary(p, "Test shortcuts", |s: &mut State| {
-                    s.cancel();
-                    s.editor.test = true;
-                    s.editor.deadline = Some(Instant::now() + Duration::from_secs(30));
-                    s.status = "Waiting for a shortcut…".into()
-                })),
-        )
-        .child(search)
-        .child(list)
-        .child(footer)
+            .child(search),
+    );
+    for list in lists {
+        page = page.child(list)
+    }
+    page.child(footer)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn keys() {
+        assert!(chord("ctrl+space").is_ok());
         assert!(chord("ctrl+shift+space").is_ok());
         for key in ["a", "shift+a", "ctrl+ctrl+a", "cmd+shift+z", ""] {
             assert!(chord(key).is_err())
@@ -559,6 +553,7 @@ mod tests {
             assert_eq!(m.parse::<ShortcutModifier>().unwrap().to_string(), m)
         }
         assert_eq!(caps("double:right_shift").len(), 1);
+        assert_eq!(caps("ctrl+space").len(), 2);
         assert_eq!(caps("ctrl+shift+space").len(), 3);
     }
 }

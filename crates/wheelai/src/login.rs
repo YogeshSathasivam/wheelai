@@ -37,7 +37,10 @@ impl State {
         let h = self.handle();
         std::thread::spawn(move || {
             let now = from(login_item::status());
-            h.update(move |s, _| s.login_set(now));
+            h.update(move |s, tx| {
+                tx.animated();
+                s.login_set(now)
+            });
         });
     }
     fn toggle_login(&mut self) {
@@ -52,7 +55,8 @@ impl State {
             if now == Login::Approve {
                 let _ = login_item::open_settings();
             }
-            h.update(move |s, _| {
+            h.update(move |s, tx| {
+                tx.animated();
                 if failed {
                     s.status = "macOS didn't change Open at login. Try again.".into()
                 }

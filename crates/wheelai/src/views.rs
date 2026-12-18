@@ -2,17 +2,22 @@
 use super::*;
 use crate::mascot::{Mood, orbit};
 use crate::ui::{self, *};
-use rune::{Cx, El, Icon, ScrollSpec, col, el, icon, row, text, text_input, tok::motion};
+use rune::{
+    Cx, El, Icon, ScrollSpec, SpringPair, Transition, col, el, icon, row, text, text_input,
+    tok::motion,
+};
 
 pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
     ui::paint(&s.settings.appearance, cx.system_dark())
 }
-const TABS: [(Tab, &str, &Icon); 5] = [
-    (Tab::Home, "Home", &HOME),
-    (Tab::Actions, "Actions", &GRID),
-    (Tab::Ai, "AI", &SPARK),
-    (Tab::Shortcuts, "Shortcuts", &KEYBOARD),
-    (Tab::Settings, "Settings", &GEAR),
+/// Each page, with its icon and the filled one it shows while chosen.
+type Icons = (&'static Icon, &'static Icon);
+const TABS: [(Tab, &str, Icons); 5] = [
+    (Tab::Home, "Home", (&HOME, &HOME_ON)),
+    (Tab::Actions, "Actions", (&GRID, &GRID_ON)),
+    (Tab::Ai, "AI", (&SPARK, &SPARK_ON)),
+    (Tab::Shortcuts, "Shortcuts", (&KEYBOARD, &KEYBOARD_ON)),
+    (Tab::Settings, "Settings", (&GEAR, &GEAR_ON)),
 ];
 const NAV_H: f32 = 36.;
 const NAV_GAP: f32 = 3.;
@@ -23,7 +28,7 @@ const SIDE_PAD: f32 = 12.;
 fn nav_item<M>(
     p: Paint,
     name: &'static str,
-    i: &'static Icon,
+    i: Icons,
     on: bool,
     f: impl rune::IntoPressHandler<M>,
 ) -> El {
@@ -39,8 +44,19 @@ fn nav_item<M>(
         .radius(8.)
         .center_y()
         .hover(p.faint)
+        .press_scale(0.98)
         .on_press(f)
-        .child(icon(i, 18.).color(if on { p.accent } else { p.t.text_secondary }))
+        .child(
+            // Remounts when chosen, so the icon springs up as the highlight slides to it.
+            icon(if on { i.1 } else { i.0 }, 18.)
+                .key(if on { "on" } else { "off" })
+                .transition(
+                    Transition::scale(0.55)
+                        .combined(Transition::opacity())
+                        .springs(SpringPair::new(rune::Spring::new(0.4, 0.42), LEAVE)),
+                )
+                .color(if on { p.accent } else { p.t.text_secondary }),
+        )
         .child(
             text(name)
                 .font(if on { NAV_ON } else { NAV })
@@ -67,12 +83,14 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
         }))
     }
     let about = s.tab == Tab::About;
-    let about =
-        nav_item(p, "About", &INFO, about, |s: &mut State| s.go(Tab::About)).fill(if about {
-            p.accent.alpha(if p.dark { 0.14 } else { 0.12 })
-        } else {
-            rune::Color::TRANSPARENT
-        });
+    let about = nav_item(p, "About", (&INFO, &INFO_ON), about, |s: &mut State| {
+        s.go(Tab::About)
+    })
+    .fill(if about {
+        p.accent.alpha(if p.dark { 0.14 } else { 0.12 })
+    } else {
+        rune::Color::TRANSPARENT
+    });
     let brand = line()
         .gap(12.)
         .px(4.)
@@ -83,18 +101,19 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
                 .a11y_hidden(),
         )
         .child(text("WheelAI").font(HEADLINE).color(p.t.text));
+    // Whether WheelAI is listening, and one icon to pause or resume it, named by its tooltip.
+    let (glyph, tip) = if s.paused {
+        (&PLAY, "Resume WheelAI")
+    } else {
+        (&PAUSE, "Pause WheelAI: shortcuts stop until you resume")
+    };
     let pause = row()
         .key("pause")
-        .role("button")
-        .label(if s.paused { "Resume" } else { "Pause" })
-        .focusable(true)
         .h(NAV_H)
-        .px(11.)
+        .pl(11.)
+        .pr(5.)
         .gap(11.)
-        .radius(8.)
         .center_y()
-        .hover(p.faint)
-        .on_press(State::toggle_pause)
         .child(
             el().size(8., 8.)
                 .radius(4.)
@@ -108,9 +127,10 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
                 .grow(1.),
         )
         .child(
-            text(if s.paused { "Resume" } else { "Pause" })
-                .font(BODY)
-                .color(p.t.text_secondary),
+            tool(p, glyph, tip, State::toggle_pause)
+                .key(if s.paused { "resume" } else { "pause" })
+                .label(if s.paused { "Resume" } else { "Pause" })
+                .transition(pop()),
         );
     col()
         .w(SIDE_W)
@@ -154,15 +174,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Tab::Settings => ("Settings", settings(s, p)),
         Tab::About => ("About", about(s, p)),
     };
-    let page = col()
-        .key(format!("page-{}", s.tab as u8))
-        .gap(24.)
-        .px(32.)
-        .pt(top - 4.)
-        .pb(8.)
-        .transition(rise())
-        .child(text(title).font(TITLE).color(p.t.text))
-        .child(body);
+    // Every section is keyed by the page and the window's visit, so switching page or bringing
+    // the window forward plays the cascade: the title, then each section a beat after it.
+    let visit = format!("{}-{}", s.tab as u8, s.visits);
+    let enter = arrive(s.forward);
+    let mut page = col().gap(24.).px(32.).pt(top - 4.).pb(8.).child(
+        text(title)
+            .font(TITLE)
+            .color(p.t.text)
+            .key(format!("title-{visit}"))
+            .transition(enter),
+    );
+    for (i, section) in body.0.into_iter().enumerate() {
+        page = page.child(
+            col()
+                .key(format!("section-{visit}-{i}"))
+                .transition(enter)
+                .enter_delay(cascade(i))
+                .child(section),
+        )
+    }
     // Recording or testing a shortcut takes the whole page and shows its own status.
     let session = (s.tab == Tab::Shortcuts)
         .then(|| shortcuts::session(s, p))
@@ -188,7 +219,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(el().w(1.).h_full().fill(p.t.separator))
         .child(content)
 }
-fn binding(s: &State, action: &str) -> Vec<String> {
+pub fn binding(s: &State, action: &str) -> Vec<String> {
     s.settings
         .bindings
         .iter()
@@ -207,7 +238,7 @@ fn orbit_mood(s: &State) -> Mood {
         _ => Mood::Idle,
     }
 }
-fn home(s: &State, p: Paint) -> El {
+fn home(s: &State, p: Paint) -> Page {
     let trusted = s.trusted;
     let access = if trusted {
         status(p, "Allowed", p.good)
@@ -234,7 +265,7 @@ fn home(s: &State, p: Paint) -> El {
         .border(1., p.t.card_border)
         .focus_border(p.accent)
         .on_edit(|s: &mut State| &mut s.scratch);
-    let mut view = col().gap(24.);
+    let mut view = Page::new();
     if let update::Update::Ready(v) = &s.update {
         view = view.child(group(
             p,
@@ -248,74 +279,65 @@ fn home(s: &State, p: Paint) -> El {
             )],
         ))
     }
-    let mut view = view
+    let try_it = col()
+        .gap(8.)
+        .child(heading(p, "Try it here"))
+        .child(scratch)
         .child(
-            line()
-                .gap(16.)
-                .child(orbit(56., orbit_mood(s)).square().el().a11y_hidden())
-                .child(
-                    note(
-                        p,
-                        "Select text in any app, then use a shortcut. WheelAI rewrites it in place, and you can undo.",
-                    )
-                    .grow(1.)
-                    .shrink(),
-                ),
-        )
-        .child(
-            col()
-                .gap(8.)
-                .child(heading(p, "Try it here"))
-                .child(scratch)
-                .child(
-                    row()
-                        .justify_between()
-                        .center_y()
-                        .child(
-                            line()
-                                .gap(6.)
-                                .child(note(p, "Select some of it, then press"))
-                                .child(keycaps(p, &binding(s, "wheel")))
-                                .child(note(p, "or"))
-                                .child(keycaps(p, &binding(s, "rephrase"))),
-                        )
-                        .child(button(p, "Reset", |s: &mut State| {
-                            s.cancel();
-                            s.scratch = TextEdit::new(SAMPLE)
-                        })),
-                ),
-        )
-        .child(group(
-            p,
-            "status",
-            "Status",
-            [
-                item(p, "AI", "Rewrites the text you select.", ai),
-                item(
-                    p,
-                    "Accessibility",
-                    "Needed to read and replace selected text.",
-                    access,
-                ),
-            ],
-        ));
-    if !s.settings.onboarding_done {
-        view = view.child(
             row()
                 .justify_between()
                 .center_y()
-                .child(note(p, "WheelAI keeps running in the menu bar."))
-                .child(primary(p, "Done", |s: &mut State| {
-                    s.change(|p| p.onboarding_done = true);
-                    if s.settings.onboarding_done {
-                        s.handle().hide()
-                    }
+                .child(
+                    line()
+                        .gap(6.)
+                        .child(note(p, "Select some of it, then press"))
+                        .child(keycaps(p, &binding(s, "wheel")))
+                        .child(note(p, "or"))
+                        .child(keycaps(p, &binding(s, "rephrase"))),
+                )
+                .child(button(p, "Reset", |s: &mut State| {
+                    s.cancel();
+                    s.scratch = TextEdit::new(SAMPLE)
                 })),
-        )
+        );
+    // The first run walks through setup; after it, Home shows how WheelAI is doing.
+    if !s.settings.onboarding_done {
+        return view
+            .child(welcome::hero(s, p))
+            .child(welcome::steps(s, p))
+            .child(try_it)
+            .child(welcome::footer(s, p));
     }
-    view
+    view.child(
+        line()
+            .gap(16.)
+            .child(orbit(56., orbit_mood(s)).square().el().a11y_hidden())
+            .child(
+                note(
+                    p,
+                    "Select text in any app, then use a shortcut. WheelAI rewrites it in place, and you can undo.",
+                )
+                .grow(1.)
+                .shrink(),
+            ),
+    )
+    .child(try_it)
+    .child(group(
+        p,
+        "status",
+        "Status",
+        [
+            item(p, "AI", "Rewrites the text you select.", ai),
+            item(
+                p,
+                "Accessibility",
+                "Needed to read and replace selected text.",
+                access,
+            ),
+        ],
+    ))
 }
-fn settings(s: &State, p: Paint) -> El {
+fn settings(s: &State, p: Paint) -> Page {
     let ps = &s.settings;
     let theme = ["System", "Light", "Dark"];
     let at = theme.iter().position(|v| *v == ps.appearance).unwrap_or(0);
@@ -364,8 +386,7 @@ fn settings(s: &State, p: Paint) -> El {
             .key(e.as_str()),
         )
     }
-    col()
-        .gap(24.)
+    Page::new()
         .child(group(
             p,
             "general",
@@ -453,10 +474,27 @@ fn updates(s: &State, p: Paint) -> El {
     }
     group(p, "updates", "Updates", rows)
 }
-fn about(s: &State, p: Paint) -> El {
+/// Who made WheelAI, with a link to the website.
+const AUTHOR: (&str, &str) = ("Yogesh", "https://yogeshdesign.com/");
+fn credit(p: Paint) -> El {
+    let link = |words: &str, label: String| {
+        text(words.to_string())
+            .font(SMALL)
+            .color(p.accent)
+            .href(AUTHOR.1)
+            .label(label)
+            .help(AUTHOR.1)
+    };
+    line()
+        .key("credit")
+        .gap(4.)
+        .mt(2.)
+        .child(note(p, "Written with ❤️ by"))
+        .child(link(AUTHOR.0, format!("{}, {}", AUTHOR.0, AUTHOR.1)))
+}
+fn about(s: &State, p: Paint) -> Page {
     let mood = if s.boops > 0 { Mood::Happy } else { Mood::Idle };
-    col()
-        .gap(24.)
+    Page::new()
         .child(
             line()
                 .gap(18.)
@@ -488,7 +526,8 @@ fn about(s: &State, p: Paint) -> El {
                                     "Development build"
                                 }
                             ),
-                        )),
+                        ))
+                        .child(credit(p)),
                 ),
         )
         .child(group(

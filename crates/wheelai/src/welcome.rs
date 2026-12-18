@@ -1,0 +1,247 @@
+//! The first run on Home: three steps with Orbit, each cheered as it's done.
+//!
+//! Allow Accessibility, connect an AI, then try a first rewrite on the sample text. Each step
+//! reads live state, so a step done anywhere (System Settings, the AI page, the overlay) ticks
+//! here too.
+use super::*;
+use crate::mascot::{Mood, orbit};
+use crate::providers::Link;
+use crate::ui::*;
+use ai::Kind;
+use rune::{Color, El, Spring, SpringPair, Transition, col, el, icon, row, text};
+
+/// How long Orbit cheers a step once it's done.
+const CHEER: Duration = Duration::from_millis(3500);
+
+/// Which of the three steps are done.
+fn done(s: &State) -> [bool; 3] {
+    [s.trusted, s.route().is_ok(), s.tried]
+}
+fn count(s: &State) -> usize {
+    done(s).iter().filter(|d| **d).count()
+}
+
+impl State {
+    /// Notices a step done since the last tick, and when Orbit's cheer for it is over.
+    pub fn track_first_run(&mut self) -> bool {
+        if self.settings.onboarding_done {
+            return false;
+        }
+        let n = count(self);
+        match self.cheer {
+            // What was already done at launch isn't news.
+            (None, _) => {
+                self.cheer = (Some(n), None);
+                false
+            }
+            (Some(seen), _) if n > seen => {
+                self.cheer = (Some(n), Some(Instant::now()));
+                true
+            }
+            (Some(seen), at) if n < seen => {
+                self.cheer = (Some(n), at);
+                true
+            }
+            (Some(seen), Some(at)) if at.elapsed() >= CHEER => {
+                self.cheer = (Some(seen), None);
+                true
+            }
+            _ => false,
+        }
+    }
+    /// Ends the first run; Home then shows status instead, and the window steps aside.
+    fn finish_first_run(&mut self) {
+        self.change(|p| p.onboarding_done = true);
+        if self.settings.onboarding_done {
+            self.handle().hide()
+        }
+    }
+}
+
+/// Orbit and a greeting that follows the steps, with a bar that fills as they're done.
+pub fn hero(s: &State, p: Paint) -> El {
+    let n = count(s);
+    let cheering = s.cheer.1.is_some();
+    let mood = if n == 3 || cheering {
+        Mood::Happy
+    } else if s.stage == workflow::Stage::Busy {
+        Mood::Thinking
+    } else if !s.trusted {
+        Mood::Oops
+    } else {
+        Mood::Idle
+    };
+    let (title, detail) = match n {
+        3 => (
+            "You're all set".to_string(),
+            "Select text in any app and use your shortcut. Orbit takes it from there.".to_string(),
+        ),
+        0 => (
+            "Welcome to WheelAI".to_string(),
+            "Three quick steps and Orbit is ready to rewrite with you.".to_string(),
+        ),
+        n => ("Welcome to WheelAI".to_string(), format!("{n} of 3 done.")),
+    };
+    let bar = row()
+        .key("progress")
+        .h(4.)
+        .w_full()
+        .radius(2.)
+        .fill(p.t.separator)
+        .clip_rounded(2.)
+        .motion(GLIDE)
+        .child(el().grow(n as f32).h_full().radius(2.).fill(p.good))
+        .child(el().grow((3 - n) as f32));
+    row()
+        .gap(18.)
+        .center_y()
+        .child(
+            orbit(72., mood)
+                .square()
+                .boop(s.cheer.0.unwrap_or_default() as u32)
+                .el()
+                .a11y_hidden(),
+        )
+        .child(
+            col()
+                .gap(6.)
+                .grow(1.)
+                .shrink()
+                .child(
+                    text(title.clone())
+                        .key(format!("hello-{title}"))
+                        .transition(pop())
+                        .font(HEADLINE)
+                        .color(p.t.text),
+                )
+                .child(note(p, detail).key(format!("hello-{n}")).transition(pop()))
+                .child(bar.mt(4.)),
+        )
+}
+
+/// The three steps, the next one leading with the primary button.
+pub fn steps(s: &State, p: Paint) -> El {
+    let done = done(s);
+    let next = done.iter().position(|d| !d);
+    let ask = |n: usize, name: &str, f: fn(&mut State)| {
+        if next == Some(n) {
+            primary(p, name, f)
+        } else {
+            button(p, name, f)
+        }
+    };
+    let kind = Kind::from_id(&s.settings.provider);
+    let ai_detail = if done[1] {
+        match s.model(kind) {
+            Some(m) => format!("Using {} with {}.", kind.name(), m.name),
+            None => format!("Using {}.", kind.name()),
+        }
+    } else if matches!(s.link(kind), Link::Checking | Link::SigningIn) {
+        "Looking for Codex and GitHub Copilot…".to_string()
+    } else {
+        "Codex or GitHub Copilot, signed in with your own account.".to_string()
+    };
+    let ai_action = if !done[1] && matches!(s.link(kind), Link::Checking) {
+        spinner(p, 14.)
+    } else {
+        ask(1, "Set up AI", |s| s.go(Tab::Ai))
+    };
+    let rows = [
+        (
+            "Allow Accessibility",
+            if done[0] {
+                "WheelAI can read and replace the text you select.".to_string()
+            } else {
+                "So WheelAI can read and replace the text you select.".to_string()
+            },
+            ask(0, "Allow…", State::ask_trust),
+        ),
+        ("Connect an AI", ai_detail, ai_action),
+        (
+            "Try your first rewrite",
+            if done[2] {
+                "Nice. Undo is in the capsule if you change your mind.".to_string()
+            } else {
+                "Select some of the sample below, then press".to_string()
+            },
+            keycaps(p, &crate::views::binding(s, "wheel")),
+        ),
+    ];
+    let rows = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, (title, detail, action))| {
+            let action = if done[i] && i < 2 {
+                status(p, "Done", p.good)
+            } else {
+                action
+            };
+            step(p, i, done[i], next == Some(i), title, &detail, action)
+        });
+    group(p, "first-run", "Get started", rows)
+}
+
+/// One step: a number that turns into a tick when done, what it is, and how to do it.
+fn step(p: Paint, i: usize, done: bool, next: bool, title: &str, detail: &str, action: El) -> El {
+    let mark = el().size(26., 26.).radius(13.).center();
+    let mark = if done {
+        mark.key(format!("done-{i}"))
+            .fill(p.good)
+            .transition(
+                Transition::scale(0.3)
+                    .combined(Transition::opacity())
+                    .springs(SpringPair::new(Spring::new(0.45, 0.45), LEAVE)),
+            )
+            .child(icon(&CHECK, 15.).color(Color::WHITE))
+    } else {
+        mark.key(format!("todo-{i}"))
+            .border(1.5, if next { p.accent } else { p.t.separator })
+            .transition(pop())
+            .child(text(format!("{}", i + 1)).font(LABEL).color(if next {
+                p.t.text
+            } else {
+                p.t.text_secondary
+            }))
+    };
+    row()
+        .key(format!("step-{i}"))
+        .min_h(60.)
+        .px(14.)
+        .py(10.)
+        .gap(14.)
+        .center_y()
+        .opacity(if done || next { 1. } else { 0.6 })
+        .child(mark.a11y_hidden())
+        .child(
+            col()
+                .gap(2.)
+                .grow(1.)
+                .shrink()
+                .label(format!(
+                    "Step {} of 3: {title}{}",
+                    i + 1,
+                    if done { ", done" } else { "" }
+                ))
+                .child(label(p, title).a11y_hidden())
+                .child(
+                    note(p, detail)
+                        .key(format!("detail-{i}-{done}"))
+                        .transition(pop()),
+                ),
+        )
+        .child(action)
+}
+
+/// What happens to WheelAI when the window closes, and the way out of the first run.
+pub fn footer(s: &State, p: Paint) -> El {
+    let all = count(s) == 3;
+    row()
+        .justify_between()
+        .center_y()
+        .child(note(p, "WheelAI keeps running in the menu bar."))
+        .child(if all {
+            primary(p, "Done", State::finish_first_run)
+        } else {
+            button(p, "Skip for now", State::finish_first_run)
+        })
+}

@@ -67,6 +67,9 @@ impl State {
         let appearance = self.settings.appearance.clone();
         let recent = self.settings.recent_languages.clone();
         let undo = self.settings.undo_seconds;
+        if matches!(mode, Mode::Done) {
+            self.tried = true
+        }
         let undo_left = matches!(mode, Mode::Done)
             .then(|| rune::LiveText::new(crate::status::undo_words(undo)));
         self.undo_left = undo_left.clone();
@@ -326,6 +329,10 @@ impl State {
     }
     pub fn tick(&mut self) -> bool {
         if self.recording_timeout() {
+            return true;
+        }
+        self.watch_ai();
+        if self.track_first_run() {
             return true;
         }
         let shown = self.since.elapsed();

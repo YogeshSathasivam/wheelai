@@ -72,17 +72,14 @@ impl Default for Preferences {
         Self {
             version: 1,
             onboarding_done: false,
-            bindings: [
-                ("wheel", "ctrl+shift+space"),
-                ("rephrase", "double:right_shift"),
-            ]
-            .into_iter()
-            .map(|(a, k)| Binding {
-                action: a.into(),
-                key: k.into(),
-                enabled: true,
-            })
-            .collect(),
+            bindings: [("wheel", "ctrl+space"), ("rephrase", "double:right_shift")]
+                .into_iter()
+                .map(|(a, k)| Binding {
+                    action: a.into(),
+                    key: k.into(),
+                    enabled: true,
+                })
+                .collect(),
             tap_ms: 350,
             floating: false,
             delay_ms: 350,

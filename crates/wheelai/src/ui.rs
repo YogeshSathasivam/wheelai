@@ -20,6 +20,8 @@ pub const KEY: TextStyle = TextStyle::new(11., 500.);
 
 /// A gentle spring with a trace of overshoot, for things that arrive.
 pub const ARRIVE: Spring = Spring::new(0.34, 0.08);
+/// A smooth glide with no overshoot, for whole sections that move into place.
+pub const GLIDE: Spring = Spring::new(0.46, 0.);
 /// A quick settle without overshoot, for things that leave.
 pub const LEAVE: Spring = Spring::new(0.16, 0.);
 
@@ -103,53 +105,7 @@ pub fn paint(appearance: &str, system_dark: bool) -> Paint {
     }
 }
 
-macro_rules! icons {
-    ($($id:ident $name:literal $body:literal;)*) => {$(
-        pub static $id: Icon = Icon {
-            name: $name,
-            view: 24.,
-            body: concat!(
-                r#"<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">"#,
-                $body,
-                "</g>"
-            ),
-        };
-    )*};
-}
-icons! {
-    WHEEL "wheel" r#"<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3.5v6M12 14.5v6M3.5 12h6M14.5 12h6"/>"#;
-    HOME "home" r#"<path d="M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>"#;
-    GRID "grid" r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17"/>"#;
-    GEAR "gear" r#"<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>"#;
-    INFO "info" r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/>"#;
-    KEYBOARD "keyboard" r#"<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10.5h.01M10.5 10.5h.01M14 10.5h.01M17 10.5h.01M8.5 14h7"/>"#;
-    PAUSE "pause" r#"<path d="M9 7v10M15 7v10"/>"#;
-    CHECK "check" r#"<path d="M5.5 12.5l4 4 9-9"/>"#;
-    CLOSE "close" r#"<path d="M7 7l10 10M17 7L7 17"/>"#;
-    PLUS "plus" r#"<path d="M12 6v12M6 12h12"/>"#;
-    MINUS "minus" r#"<path d="M6 12h12"/>"#;
-    UNDO "undo" r#"<path d="M9 14l-4.5-4.5L9 5"/><path d="M4.5 9.5H14a5 5 0 0 1 0 10h-3"/>"#;
-    ARC "arc" r#"<path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"/>"#;
-    SEARCH "search" r#"<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/>"#;
-    UP "up" r#"<path d="M12 18V6M7 11l5-5 5 5"/>"#;
-    TRASH "trash" r#"<path d="M5 7h14M10 7V5h4v2M7 7l.8 12h8.4L17 7"/>"#;
-    PEN "pen" r#"<path d="M5 19h3.5L18.5 9 15 5.5l-10 10z"/>"#;
-    REPHRASE "rephrase" r#"<path d="M19.5 11A7.5 7.5 0 0 0 6 6.6L4.5 8M4.5 4.5V8H8M4.5 13A7.5 7.5 0 0 0 18 17.4l1.5-1.4M19.5 19.5V16H16"/>"#;
-    SHORTEN "shorten" r#"<path d="M5 7.5h14M5 12h9M5 16.5h5"/>"#;
-    BRIEFCASE "briefcase" r#"<rect x="4" y="7.5" width="16" height="11.5" rx="2"/><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5"/>"#;
-    SMILE "smile" r#"<circle cx="12" cy="12" r="8.5"/><path d="M8.8 14.2a4 4 0 0 0 6.4 0M9.2 9.8v.01M14.8 9.8v.01"/>"#;
-    EXPAND "expand" r#"<path d="M5 6.5h14M5 10.5h14M5 14.5h14M5 18.5h9"/>"#;
-    GLOBE "globe" r#"<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5z"/>"#;
-    LINES "lines" r#"<path d="M5 7h14M5 11h14M5 15h8"/>"#;
-    BULLETS "bullets" r#"<path d="M10 7h9M10 12h9M10 17h9M5.5 7h.01M5.5 12h.01M5.5 17h.01"/>"#;
-    BULB "bulb" r#"<path d="M9.5 18h5M10.5 21h3M12 3.5a5.5 5.5 0 0 0-3.2 10V16h6.4v-2.5A5.5 5.5 0 0 0 12 3.5z"/>"#;
-    PROMPT "prompt" r#"<path d="M6 8l4 4-4 4M12.5 16H18"/>"#;
-    ARROW "arrow" r#"<path d="M7.5 16.5l9-9M9 7.5h7.5V15"/>"#;
-    CLOCK "clock" r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>"#;
-    CHEVRON "chevron" r#"<path d="M7 10l5 5 5-5"/>"#;
-    BOT "bot" r#"<rect x="4.5" y="7" width="15" height="11" rx="4"/><path d="M9.5 12v1.5M14.5 12v1.5M12 7V4.5"/>"#;
-    SPARK "spark" r#"<path d="M12 4.5l1.7 4.8 4.8 1.7-4.8 1.7L12 17.5l-1.7-4.8L5.5 11l4.8-1.7z"/>"#;
-}
+pub use crate::icons::*;
 
 /// The glyph for an action id; saved actions share the spark.
 pub fn action_icon(id: &str) -> &'static Icon {
@@ -178,6 +134,32 @@ pub fn rise() -> Transition {
     Transition::offset(0., 6.)
         .combined(Transition::opacity())
         .springs(motion::pair::GLIDE)
+}
+/// How a page's sections arrive: from below when moving down the sidebar, from above when
+/// moving up, and leaving with a quick fade so the old page never crowds the new one.
+pub fn arrive(forward: bool) -> Transition {
+    let dy = if forward { 14. } else { -14. };
+    Transition::asymmetric(
+        Transition::offset(0., dy).combined(Transition::opacity()),
+        Transition::opacity(),
+    )
+    .springs(SpringPair::new(GLIDE, LEAVE))
+}
+/// When a page's `i`th section arrives, after its title: close enough to read as one motion.
+pub fn cascade(i: usize) -> f32 {
+    0.045 * (i as f32 + 1.).min(6.)
+}
+/// A page's sections, in order; the window shows them one after another.
+#[derive(Default)]
+pub struct Page(pub Vec<El>);
+impl Page {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn child(mut self, section: El) -> Self {
+        self.0.push(section);
+        self
+    }
 }
 /// Grows in from the centre and leaves quickly.
 pub fn pop() -> Transition {
@@ -365,16 +347,15 @@ pub fn stepper<M1, M2>(
 }
 /// A coloured dot and a short state.
 pub fn status(p: Paint, s: impl Into<String>, c: Color) -> El {
+    let s = s.into();
+    // Keyed by its words, so a change crossfades instead of the text swapping in place.
     row()
+        .key(format!("status-{s}"))
+        .transition(pop())
         .gap(7.)
         .center_y()
         .child(el().size(6., 6.).radius(3.).fill(c))
-        .child(
-            text(s.into())
-                .font(SMALL)
-                .color(p.t.text_secondary)
-                .truncate(),
-        )
+        .child(text(s).font(SMALL).color(p.t.text_secondary).truncate())
 }
 /// One key of a shortcut, as printed on the keyboard.
 pub fn keycap(p: Paint, s: &str) -> El {
@@ -421,6 +402,52 @@ pub fn field(
         .border(1., Color::TRANSPARENT)
         .focus_border(p.accent)
         .on_edit(edit)
+}
+/// A search box: the magnifier inside one rounded field that rings when focused, and a clear
+/// button once something is typed.
+pub fn search(
+    p: Paint,
+    key: &'static str,
+    value: &TextEdit,
+    placeholder: &str,
+    edit: fn(&mut crate::State) -> &mut TextEdit,
+) -> El {
+    let mut b = row()
+        .key(format!("{key}-box"))
+        .h(36.)
+        .pl(12.)
+        .pr(5.)
+        .gap(8.)
+        .radius(10.)
+        .center_y()
+        .fill(p.t.control_track)
+        .focus_within_ring(1.5, 0., p.accent)
+        .child(icon(&SEARCH, 16.).color(p.t.text_secondary).a11y_hidden())
+        .child(
+            text_input(value, BODY)
+                .key(key)
+                .label(placeholder.to_string())
+                .placeholder(placeholder.to_string(), p.t.text_secondary)
+                .color(p.t.text)
+                .grow(1.)
+                .py(8.)
+                .on_edit(edit),
+        );
+    if !value.text.is_empty() {
+        b = b.child(
+            base("Clear search", move |s: &mut crate::State| {
+                *edit(s) = TextEdit::new("")
+            })
+            .key(format!("{key}-clear"))
+            .size(26., 26.)
+            .px(0.)
+            .radius(13.)
+            .help("Clear search")
+            .transition(pop())
+            .child(icon(&CLEAR, 16.).color(p.t.text_secondary)),
+        )
+    }
+    b
 }
 /// Rows on one plain surface, separated by hairlines, with an optional heading above.
 pub fn group(p: Paint, key: &str, title: &str, rows: impl IntoIterator<Item = El>) -> El {

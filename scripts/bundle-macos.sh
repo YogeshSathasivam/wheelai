@@ -49,7 +49,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>MIT License. WheelAI contributors.</string>
+  <key>NSHumanReadableCopyright</key><string>MIT License. Written by Yogesh and WheelAI contributors.</string>
 </dict>
 </plist>
 PLIST

@@ -29,8 +29,8 @@ fn cost_word(cost: u8) -> &'static str {
 }
 fn glyph_for(kind: Kind) -> &'static rune::Icon {
     match kind {
-        Kind::Codex => &PROMPT,
-        Kind::Copilot => &BOT,
+        Kind::Codex => &CODEX,
+        Kind::Copilot => &COPILOT,
     }
 }
 
@@ -55,7 +55,10 @@ impl State {
                 Ok(a) => Link::Ready(a),
                 Err(e) => Link::Failed(e),
             };
-            h.update(move |s, _| s.links[slot(kind)] = link);
+            h.update(move |s, tx| {
+                tx.animated();
+                s.links[slot(kind)] = link
+            });
         });
     }
     fn sign_in(&mut self, kind: Kind) {
@@ -63,7 +66,8 @@ impl State {
         let h = self.handle();
         std::thread::spawn(move || {
             let result = ai::sign_in(kind, &AtomicBool::new(false));
-            h.update(move |s, _| {
+            h.update(move |s, tx| {
+                tx.animated();
                 if let Err(e) = result {
                     s.status = e.into()
                 }
@@ -213,7 +217,179 @@ fn model_button(s: &State, p: Paint, kind: Kind) -> El {
         .child(text(m.name).font(MEDIUM).color(p.t.text).a11y_hidden())
         .child(icon(&CHEVRON, 12.).color(p.t.text_secondary))
 }
+/// How to install a provider WheelAI can't find, from its makers' own instructions. Both
+/// installers put the command in `~/.local/bin`, and Homebrew in its own bin folder: places
+/// `wheelai-codex` looks. npm installs aren't the signed native builds, so they aren't offered.
+struct Setup {
+    lead: &'static str,
+    ways: [(&'static str, &'static str); 2],
+    docs: &'static str,
+}
+fn setup(kind: Kind, e: &str) -> Option<Setup> {
+    let unsigned = e.ends_with("signature verification failed");
+    if !unsigned && !e.starts_with("Install the") {
+        return None;
+    }
+    Some(match kind {
+        Kind::Codex => Setup {
+            lead: if unsigned {
+                "This copy of Codex isn't OpenAI's signed build, as an npm install isn't. Install it one of these ways instead."
+            } else {
+                "Run one of these in Terminal. WheelAI notices Codex by itself, then you can sign in here."
+            },
+            ways: [
+                (
+                    "OpenAI's installer",
+                    "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+                ),
+                ("Homebrew", "brew install --cask codex"),
+            ],
+            docs: "https://github.com/openai/codex#quickstart",
+        },
+        Kind::Copilot => Setup {
+            lead: if unsigned {
+                "This copy of Copilot isn't GitHub's signed build, as an npm install isn't. Install it one of these ways instead."
+            } else {
+                "Run one of these in Terminal. WheelAI notices Copilot by itself, then you can sign in here."
+            },
+            ways: [
+                (
+                    "GitHub's installer",
+                    "curl -fsSL https://gh.io/copilot-install | bash",
+                ),
+                ("Homebrew", "brew install --cask copilot-cli"),
+            ],
+            docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
+        },
+    })
+}
+/// Whether this failure clears up once the user installs something, so it's worth looking again.
+fn installable(link: &Link) -> bool {
+    matches!(link, Link::Failed(e) if e.starts_with("Install the") || e.ends_with("signature verification failed"))
+}
+impl State {
+    /// While a provider is missing, looks for it every few seconds, quietly: the row only
+    /// changes once the result does, so it doesn't flicker through "Connecting…".
+    pub fn watch_ai(&mut self) {
+        if self.rechecked.elapsed() < Duration::from_secs(4) {
+            return;
+        }
+        self.rechecked = Instant::now();
+        for kind in Kind::ALL {
+            if !installable(self.link(kind)) {
+                continue;
+            }
+            let h = self.handle();
+            std::thread::spawn(move || {
+                let link = match ai::account(kind, &AtomicBool::new(false)) {
+                    Ok(a) => Link::Ready(a),
+                    Err(e) => Link::Failed(e),
+                };
+                h.update_if(move |s, tx| {
+                    let same = matches!((&link, s.link(kind)), (Link::Failed(a), Link::Failed(b)) if a == b);
+                    if !same {
+                        tx.animated();
+                        s.links[slot(kind)] = link
+                    }
+                    !same
+                });
+            });
+        }
+    }
+}
+/// One way to install, with a button that copies its command.
+fn command(p: Paint, way: &str, line: &'static str) -> El {
+    row()
+        .key(line)
+        .gap(10.)
+        .center_y()
+        .child(
+            col()
+                .gap(3.)
+                .grow(1.)
+                .shrink()
+                .child(text(way.to_string()).font(LABEL).color(p.t.text_secondary))
+                .child(
+                    text(line)
+                        .font(SMALL)
+                        .color(p.t.text)
+                        .selectable(true)
+                        .px(10.)
+                        .py(7.)
+                        .radius(7.)
+                        .fill(p.t.control_track)
+                        .wrap(),
+                ),
+        )
+        .child(
+            button(p, "Copy", move |s: &mut State, tx: &mut Tx| {
+                tx.copy(line);
+                s.status = "Copied. Paste it into Terminal.".into()
+            })
+            .mt(18.),
+        )
+}
+/// Under a provider WheelAI can't find: how to install it, and that WheelAI is watching for it.
+fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
+    let docs = setup.docs;
+    let mut c = col()
+        .key(format!("setup-{}", kind.id()))
+        .transition(rise())
+        .gap(10.)
+        .pl(44.)
+        .pr(14.)
+        .pb(14.)
+        .child(note(p, setup.lead));
+    for (way, line) in setup.ways {
+        c = c.child(command(p, way, line))
+    }
+    c.child(
+        row()
+            .gap(8.)
+            .center_y()
+            .child(spinner(p, 12.))
+            .child(
+                note(p, format!("Watching for {}…", kind.name()))
+                    .grow(1.)
+                    .shrink(),
+            )
+            .child(
+                text("Other ways to install")
+                    .font(LABEL)
+                    .color(p.accent)
+                    .role("link")
+                    .label(format!("Other ways to install {}", kind.name()))
+                    .focusable(true)
+                    .press_scale(0.97)
+                    .on_press(move |_: &mut State, tx: &mut Tx| {
+                        let _ = tx.open_url(docs);
+                    }),
+            ),
+    )
+}
+/// The tested Codex is older than the one its installers give today; say so plainly.
+fn version_note(kind: Kind, e: &str) -> Option<String> {
+    e.ends_with("version outside the tested range").then(|| {
+        format!(
+            "This {} version hasn't been tested with WheelAI yet. An update to WheelAI will support it.",
+            kind.name()
+        )
+    })
+}
 fn provider(s: &State, p: Paint, kind: Kind) -> El {
+    let row = provider_row(s, p, kind);
+    let Link::Failed(e) = s.link(kind) else {
+        return row;
+    };
+    let mut c = col().key(format!("provider-{}", kind.id())).child(row);
+    if let Some(setup) = setup(kind, e) {
+        c = c.child(instructions(p, kind, setup))
+    } else if let Some(n) = version_note(kind, e) {
+        c = c.child(note(p, n).pl(44.).pr(14.).pb(14.))
+    }
+    c
+}
+fn provider_row(s: &State, p: Paint, kind: Kind) -> El {
     let (detail, trailing) = match s.link(kind) {
         Link::Checking => ("Connecting…".to_string(), spinner(p, 14.)),
         Link::SigningIn => (
@@ -270,12 +446,11 @@ pub fn summary(s: &State, p: Paint) -> El {
     };
     status(p, words, c)
 }
-pub fn page(s: &State, p: Paint) -> El {
+pub fn page(s: &State, p: Paint) -> Page {
     let ps = &s.settings;
     let names = ["Codex", "Copilot"];
     let at = usize::from(ps.provider == "copilot");
-    col()
-        .gap(24.)
+    Page::new()
         .child(note(
             p,
             "WheelAI uses the AI apps you're already signed in to. Your text goes only to the one running the action.",
@@ -316,4 +491,35 @@ pub fn page(s: &State, p: Paint) -> El {
                 )
                 .child(group(p, "list", "", Kind::ALL.map(|k| provider(s, p, k)))),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn install_help_only_for_what_installing_fixes() {
+        for (kind, e) in [
+            (Kind::Codex, "Install the Codex CLI"),
+            (Kind::Codex, "Codex signature verification failed"),
+            (Kind::Copilot, "Install the GitHub Copilot CLI"),
+            (Kind::Copilot, "Copilot signature verification failed"),
+        ] {
+            assert!(setup(kind, e).is_some(), "{e}");
+            assert!(installable(&Link::Failed(e)));
+        }
+        for e in [
+            "Sign in to Codex",
+            "Codex version outside the tested range",
+            "Cannot reach the AI",
+        ] {
+            assert!(setup(Kind::Codex, e).is_none(), "{e}");
+            assert!(!installable(&Link::Failed(e)));
+        }
+        assert!(version_note(Kind::Codex, "Codex version outside the tested range").is_some());
+        // Only the makers' installers and Homebrew: never npm, which isn't the signed build.
+        for kind in Kind::ALL {
+            let s = setup(kind, "Install the CLI").unwrap();
+            assert!(s.ways.iter().all(|(_, line)| !line.contains("npm")));
+        }
+    }
 }

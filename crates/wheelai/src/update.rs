@@ -47,7 +47,8 @@ impl State {
         let h = self.handle();
         std::thread::spawn(move || {
             let result = run();
-            h.update(move |s, _| {
+            h.update(move |s, tx| {
+                tx.animated();
                 s.update = match result {
                     Ok(Some(v)) => {
                         s.status = format!("WheelAI {v} is ready. Restart to use it.");

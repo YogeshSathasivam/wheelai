@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod icons;
 mod login;
 mod mascot;
 #[cfg(test)]
@@ -11,6 +12,7 @@ mod status;
 mod ui;
 mod update;
 mod views;
+mod welcome;
 mod workflow;
 use panel::Panel;
 use rune::{
@@ -78,6 +80,16 @@ struct State {
     boops: u32,
     /// The Undo button's countdown while it shows.
     undo_left: Option<rune::LiveText>,
+    /// Whether the last page change went down the sidebar, so the new page rises from below.
+    forward: bool,
+    /// How many times the window has been brought forward; each time its page arrives afresh.
+    visits: u32,
+    /// Whether a rewrite has gone through since launch: the first run's last step.
+    tried: bool,
+    /// The first run's steps done, and when the latest one was, so Orbit can cheer it.
+    cheer: (Option<usize>, Option<Instant>),
+    /// When a missing AI app was last looked for.
+    rechecked: Instant,
 }
 impl State {
     fn new() -> Self {
@@ -122,6 +134,11 @@ impl State {
             exclusion: TextEdit::new(""),
             slot: 0,
             slot_turn: 0.,
+            forward: true,
+            visits: 0,
+            tried: false,
+            cheer: (None, None),
+            rechecked: Instant::now(),
             scratch: TextEdit::new(SAMPLE),
             local: None,
             local_undo: None,
@@ -149,6 +166,12 @@ impl State {
     fn open_tab(&mut self, tab: Tab) {
         self.cancel();
         self.go(tab);
+        self.show()
+    }
+    /// Brings the window forward, its page arriving section by section.
+    fn show(&mut self) {
+        self.visits += 1;
+        self.forward = true;
         self.handle().open()
     }
     /// Registers this exact build for Accessibility and shows macOS's own prompt, or the
@@ -166,7 +189,8 @@ impl State {
     /// Moves to a page, ending any shortcut recording or test left on the Shortcuts page.
     fn go(&mut self, tab: Tab) {
         if tab != self.tab {
-            self.end_recording()
+            self.end_recording();
+            self.forward = tab as u8 > self.tab as u8
         }
         self.tab = tab;
         self.status.clear()
@@ -224,11 +248,20 @@ fn tray(h: AppHandle<State>) -> Option<Tray> {
                     tx.quit()
                 }),
                 "pause" => h.update(|s, _| s.toggle_pause()),
-                "keys" => h.update(|s, _| s.open_keys()),
+                "keys" => h.update(|s, tx| {
+                    tx.animated();
+                    s.open_keys()
+                }),
                 "restart" => h.update(|s, _| s.restart()),
-                _ => h.open(),
+                _ => h.update(|s, tx| {
+                    tx.animated();
+                    s.show()
+                }),
             },
-            TrayEvent::Activate { .. } => h.open(),
+            TrayEvent::Activate { .. } => h.update(|s, tx| {
+                tx.animated();
+                s.show()
+            }),
             _ => {}
         },
     )
@@ -362,7 +395,14 @@ fn main() {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_millis(125));
-            h.update_if(|s, _| s.tick());
+            // What the tick changes in the window (a step done, a cheer over) animates too.
+            h.update_if(|s, tx| {
+                let changed = s.tick();
+                if changed {
+                    tx.animated()
+                }
+                changed
+            });
         }
     });
     // Accessibility can be granted or revoked at any time in System Settings.
@@ -370,7 +410,13 @@ fn main() {
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let now = wheelai_platform::trusted();
-            trust.update_if(move |s, _| std::mem::replace(&mut s.trusted, now) != now);
+            trust.update_if(move |s, tx| {
+                let changed = std::mem::replace(&mut s.trusted, now) != now;
+                if changed {
+                    tx.animated()
+                }
+                changed
+            });
         }
     });
     app.run();

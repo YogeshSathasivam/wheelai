@@ -54,6 +54,8 @@ credentials:
 | `views.rs`, `pages.rs`, `providers.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
 | `panel.rs` | The overlay: wheel, list and prompts, and its keys |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
+| `welcome.rs` | The first run on Home: allow Accessibility, connect an AI, try a first rewrite |
+| `icons.rs` | Every icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
 | `ui.rs` | Orbit's palette, type scale, icons and shared controls |
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods and their motion, and the menu-bar glyph |
 | `login.rs` | Open at login through macOS Login Items |
@@ -92,6 +94,28 @@ own, at any size. Its moods:
 | Sleepy | Closed eyes, "z z" | The z's fade in and out | Paused |
 
 Under Reduce Motion the moods hold still, except the thinking hop, which shows work is going on.
+
+## First run
+
+Until it's finished, Home walks through three steps (`welcome.rs`): allow Accessibility,
+connect an AI (`State::route` succeeds), and a first rewrite (`State::tried`, set when the overlay
+shows Done). Each step reads live state, so a step done in System Settings or on the AI page
+ticks here too; `track_first_run` notices it on the next tick and Orbit cheers for a few
+seconds. **Skip for now** or **Done** ends it, and Home shows status instead.
+
+When Codex or Copilot isn't installed, or isn't the signed build, the AI page shows the makers'
+own install commands to copy: their installer scripts first, which put the command in
+`~/.local/bin`, then Homebrew. `watch_ai` looks again every four seconds and only changes the
+row when the result does.
+
+## Window motion
+
+A page is a list of sections (`ui::Page`). Each is keyed by the tab and the window's visit, so
+switching page or bringing the window forward plays a cascade: the title, then each section
+45 ms after the last, rising from below when moving down the sidebar and from above when moving
+up (`ui::arrive`). Changes that arrive in the background (an AI connecting, Accessibility
+granted, an update, a tick) commit with `Tx::animated`, so they move rather than snap. Status
+words crossfade, and the chosen sidebar icon springs up as the highlight slides to it.
 Small Orbits sit on an ink plate so they read on light surfaces. `assets/wheelai.svg` is the app
 icon; after changing it, run `scripts/make-icon.sh` and commit both it and `assets/WheelAI.icns`.
 

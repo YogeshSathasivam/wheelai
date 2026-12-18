@@ -6,7 +6,8 @@
 
 <p align="center">
   <strong>Your AI, one action away.</strong><br>
-  Select text in any app, pick an action, and WheelAI rewrites it in place. Undo if you change your mind.
+  Select text in any app, pick an action, and WheelAI rewrites it in place. Undo if you change your mind.<br>
+  <sub>Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></sub>
 </p>
 
 <p align="center">
@@ -81,14 +82,16 @@ WheelAI lives in the menu bar. Close the window whenever you like; the shortcuts
 
 | Do this | To |
 | --- | --- |
-| Select text, press <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> | Open the action wheel at the pointer |
+| Select text, press <kbd>⌃</kbd> <kbd>Space</kbd> | Open the action wheel at the pointer |
 | Select text, double-tap <kbd>Right ⇧</kbd> | Rephrase right away |
 | On the wheel: arrows, <kbd>1</kbd>–<kbd>8</kbd>, <kbd>Return</kbd> | Move towards a side, pick by number, run the picked action |
 | Click **Undo** in the toast | Put the original text back while the button counts down |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
 | **Actions** page | Arrange the wheel, show it as a list, pick a translation language and save your own actions |
 
-Try it first in the **Try it here** box on the Home page.
+The first time it opens, Home walks you through three steps: allow Accessibility, connect an
+AI, and try a first rewrite in the **Try it here** box. If Codex or Copilot isn't installed,
+the AI page shows the install command to copy and picks the app up as soon as it's there.
 
 ## Updates
 
@@ -144,5 +147,7 @@ Please report security issues privately, as [SECURITY.md](SECURITY.md) describes
 
 ## License
 
-[MIT](LICENSE). WheelAI is built with [Rune](https://github.com/anomalyco/rune). It isn't affiliated
-with OpenAI or GitHub.
+[MIT](LICENSE). WheelAI is built with [Rune](https://github.com/anomalyco/rune), and its icons
+are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI or GitHub.
+
+<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></p>
