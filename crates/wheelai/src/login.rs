@@ -65,7 +65,12 @@ impl State {
         self.login = now;
         let on = matches!(now, Login::On | Login::Approve);
         if matches!(now, Login::On | Login::Off | Login::Approve) && self.settings.login != on {
-            self.change(|p| p.login = on)
+            // Mirrors what macOS reports, so it saves quietly rather than announcing "Saved".
+            let mut p = self.settings.clone();
+            p.login = on;
+            if let Err(e) = self.commit(p) {
+                self.status = e.into()
+            }
         }
     }
 }

@@ -48,7 +48,7 @@ fn nav_item<M>(
                 .a11y_hidden(),
         )
 }
-fn nav(s: &State, p: Paint) -> El {
+fn nav(s: &State, p: Paint, top: f32) -> El {
     let mut items = col().key("nav").role("tablist").gap(NAV_GAP);
     if let Some(at) = TABS.iter().position(|t| t.0 == s.tab) {
         items = items.child(
@@ -111,7 +111,7 @@ fn nav(s: &State, p: Paint) -> El {
         .w(SIDE_W)
         .h_full()
         .px(10.)
-        .pt(18.)
+        .pt(top)
         .pb(12.)
         .gap(18.)
         .fill(p.side)
@@ -139,6 +139,8 @@ fn toast(s: &State, p: Paint) -> El {
 }
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let p = paint(s, cx);
+    // macOS draws the window buttons over the top of the sidebar; start below them.
+    let top = if cx.titlebar_inset() > 0. { 46. } else { 18. };
     let (title, body) = match s.tab {
         Tab::Home => ("Home", home(s, p)),
         Tab::Actions => ("Actions", pages::actions(s, p)),
@@ -151,7 +153,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .key(format!("page-{}", s.tab as u8))
         .gap(24.)
         .px(32.)
-        .pt(28.)
+        .pt(top - 4.)
         .pb(8.)
         .transition(rise())
         .child(text(title).font(TITLE).color(p.t.text))
@@ -177,7 +179,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(p.t.bg)
-        .child(nav(s, p))
+        .child(nav(s, p, top))
         .child(el().w(1.).h_full().fill(p.t.separator))
         .child(content)
 }
@@ -223,25 +225,6 @@ fn home(s: &State, p: Paint) -> El {
             p,
             "Select text in any app, then use a shortcut. WheelAI rewrites it in place, and you can undo.",
         ))
-        .child(group(
-            p,
-            "keys",
-            "Shortcuts",
-            [
-                item(
-                    p,
-                    "Action wheel",
-                    "",
-                    keycaps(p, &binding(s, "wheel")),
-                ),
-                item(
-                    p,
-                    "Quick rephrase",
-                    "",
-                    keycaps(p, &binding(s, "rephrase")),
-                ),
-            ],
-        ))
         .child(
             col()
                 .gap(8.)
@@ -251,7 +234,14 @@ fn home(s: &State, p: Paint) -> El {
                     row()
                         .justify_between()
                         .center_y()
-                        .child(note(p, "Select part of this text and press a shortcut."))
+                        .child(
+                            line()
+                                .gap(6.)
+                                .child(note(p, "Select some of it, then press"))
+                                .child(keycaps(p, &binding(s, "wheel")))
+                                .child(note(p, "or"))
+                                .child(keycaps(p, &binding(s, "rephrase"))),
+                        )
                         .child(button(p, "Reset", |s: &mut State| {
                             s.cancel();
                             s.scratch = TextEdit::new(SAMPLE)
@@ -263,14 +253,7 @@ fn home(s: &State, p: Paint) -> El {
             "status",
             "Status",
             [
-                item(
-                    p,
-                    "AI",
-                    "Choose the AI and model on the AI page.",
-                    line()
-                        .child(providers::summary(s, p))
-                        .child(button(p, "Open", |s: &mut State| s.tab = Tab::Ai)),
-                ),
+                item(p, "AI", "Rewrites the text you select.", providers::summary(s, p)),
                 item(
                     p,
                     "Accessibility",
@@ -407,7 +390,11 @@ fn settings(s: &State, p: Paint) -> El {
                 item(
                     p,
                     "Translate into",
-                    "Ask each time starts with your last language.",
+                    if s.settings.language.is_empty() {
+                        "Translate asks, starting with your last language."
+                    } else {
+                        "Translate always uses this language."
+                    },
                     language,
                 ),
                 item(
@@ -420,12 +407,6 @@ fn settings(s: &State, p: Paint) -> El {
                         |s: &mut State| s.change(|p| p.undo_seconds = (p.undo_seconds - 1).max(3)),
                         |s: &mut State| s.change(|p| p.undo_seconds = (p.undo_seconds + 1).min(30)),
                     ),
-                ),
-                item(
-                    p,
-                    "Keyboard shortcuts",
-                    "",
-                    button(p, "Customize…", State::open_keys),
                 ),
             ],
         ))
@@ -476,7 +457,7 @@ fn about(p: Paint) -> El {
                 item(
                     p,
                     "Only what you select",
-                    "Text is read when you use a shortcut and sent to Codex for that one rewrite.",
+                    "Text is read when you use a shortcut and sent to your chosen AI for that one rewrite.",
                     el(),
                 ),
                 item(
@@ -487,8 +468,8 @@ fn about(p: Paint) -> El {
                 ),
                 item(
                     p,
-                    "Locked-down Codex",
-                    "Requests run without tools, web search, files or your Codex config.",
+                    "Locked-down AI",
+                    "Codex and Copilot run without tools, web search or access to your files.",
                     el(),
                 ),
                 item(p, "Password fields", "Never read.", el()),
