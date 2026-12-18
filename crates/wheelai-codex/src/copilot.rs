@@ -255,7 +255,9 @@ fn events(raw: &[u8], ok: bool) -> Check<String> {
                 {
                     return Err("Unexpected provider event. Request rejected.");
                 }
-                if data["phase"] == "final_answer" {
+                // GPT models label their answer `final_answer` and may send `commentary` first;
+                // Claude and other families send one unlabeled answer.
+                if data["phase"].is_null() || data["phase"] == "final_answer" {
                     if answer.is_some() {
                         return Err("Unexpected provider event. Request rejected.");
                     }
@@ -358,6 +360,19 @@ mod tests {
             events(limit.as_bytes(), true),
             Err("Copilot limit reached. Try again later.")
         );
+        // Claude models send no phase.
+        let claude = good.replace(r#","phase":"final_answer""#, "");
+        assert_eq!(events(claude.as_bytes(), true).unwrap(), "He and I went.");
+        let commentary = good.replace("final_answer", "commentary");
+        assert!(events(commentary.as_bytes(), true).is_err());
+        let twice = good.replace(
+            "\n{\"type\":\"result\"",
+            &format!(
+                "\n{}\n{{\"type\":\"result\"",
+                claude.lines().nth(1).unwrap()
+            ),
+        );
+        assert!(events(twice.as_bytes(), true).is_err());
         assert!(events(b"not json", true).is_err());
         assert!(events(br#"{"type":"result","exitCode":0}"#, true).is_err());
     }
