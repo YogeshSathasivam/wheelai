@@ -165,11 +165,18 @@ fn parse(raw: &[u8]) -> Check<String> {
 
 /// Only the fixed sample can reach this entry point.
 pub fn probe(cancel: &AtomicBool) -> Check<String> {
+    practice("rephrase", cancel)
+}
+pub fn practice(action: &str, cancel: &AtomicBool) -> Check<String> {
+    let instruction = match action {
+        "translate" | "custom" => return Err(BLOCKED),
+        _ => wheelai_core::Preferences::default().instruction(action, "")?,
+    };
     health()?;
     if cancel.load(Ordering::Acquire) {
         return Err("Cancelled");
     }
-    let prompt = json!({"instruction":"Rephrase this draft in two concise sentences. Preserve names and facts. Return only the requested JSON. No tools.","text":SAMPLE});
+    let prompt = json!({"instruction":format!("{instruction} Preserve Paul and all facts. Return only the requested JSON. No tools."),"text":SAMPLE});
     let args = [
         "exec",
         "--skip-git-repo-check",

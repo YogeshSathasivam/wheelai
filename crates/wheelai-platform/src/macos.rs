@@ -228,6 +228,9 @@ impl Selection for Snapshot {
     }
 }
 
+pub fn dragging() -> bool {
+    objc2_app_kit::NSEvent::pressedMouseButtons() != 0
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,7 +250,4 @@ mod tests {
         undo.restore().unwrap();
         assert_eq!(read_at(field, r).unwrap(), original);
     }
-}
-pub fn dragging() -> bool {
-    objc2_app_kit::NSEvent::pressedMouseButtons() != 0
 }

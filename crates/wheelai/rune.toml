@@ -1,0 +1,4 @@
+[bundle]
+id = "app.wheelai.desktop"
+name = "WheelAI"
+icon = "../../assets/wheelai.svg"

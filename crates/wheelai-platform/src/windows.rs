@@ -92,7 +92,12 @@ fn inspect_fixture() -> Check<()> {
             return Err(UNVERIFIED);
         }
         let range = ranges.GetElement(0).map_err(|_| UNVERIFIED)?;
-        if range.GetText(64).map_err(|_| UNVERIFIED)?.to_string() != "WheelAI synthetic draft 80761"
+        if range
+            .GetText(64)
+            .map_err(|_| UNVERIFIED)?
+            .display()
+            .to_string()
+            != "WheelAI synthetic draft 80761"
         {
             return Err("Select the exact fixture");
         }
