@@ -449,12 +449,14 @@ Open source licensing is a separate unresolved choice; free does not automatical
 
 **Not selected / outside current scope:** a fixed one-provider milestone, a specific multiple-provider milestone, personal writing-preference profiles, preview/editing panels. This does not eliminate the need for a working eligible provider.
 
+**Windows decisions (19 December 2026):** the Windows app matches the macOS app in function, design, animation and use cases. Decisions D1–D12 (guarded Ctrl+V paste, Ctrl+Space, Windows 11 22H2+ on x64 and arm64, SignPath Foundation signing, setup.exe/zip/`install.ps1`, Codex only inside its MXC sandbox, and the rest) are recorded in `docs/windows/README.md` §16.
+
 **Remaining decisions:**
 1. Which provider(s) are permitted, safe, performant and usable at launch? Start technical validation with a documented CLI/runtime; do not assume all installed AI apps can be used.
 2. Final shortcut defaults, floating-button delay, wheel actions/order, translation language defaults, and exact additional action list.
 3. How long should Undo remain visible, and which controls reliably support native undo or source-aware reversal? Proposed notification 8 s; validate duration and recovery behavior.
-4. Supported OS versions/architecture, verified app compatibility and distribution.
-5. Should the project be open source? It is free regardless; licensing is not confirmed.
+4. Verified app compatibility on each OS. Windows versions, architectures and distribution are settled (see above).
+5. Should the project be open source? It is free regardless; the repository is MIT-licensed, which the Windows signing decision relies on.
 6. Initial launch audience; brand availability, trademark, domain and repository-name checks remain pending before public distribution. The product name WheelAI has been selected.
 
 ## 19. Research references

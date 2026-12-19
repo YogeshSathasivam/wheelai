@@ -16,7 +16,8 @@ It draws on:
 - Microsoft, Chromium, OpenAI and GitHub documentation, with the links in [Sources](#sources).
 
 A claim marked **(verify)** wasn't confirmed and must be tested in phase W0 before anything
-depends on it. Section 16 lists the decisions the owner needs to make.
+depends on it. Section 16 records the decisions, taken on 19 December 2026 for full parity with
+macOS.
 
 ---
 
@@ -37,7 +38,7 @@ depends on it. Section 16 lists the decisions the owner needs to make.
 13. [Never use in: the app picker](app.md#13-never-use-in-the-app-picker)
 14. [Packaging, signing, updates and releases](app.md#14-packaging-signing-updates-and-releases)
 15. [Scenarios](app.md#15-scenarios)
-16. [Decisions for the owner](#16-decisions-for-the-owner)
+16. [Decisions](#16-decisions)
 17. [Phases and exit criteria](#17-phases-and-exit-criteria)
 18. [Testing](#18-testing)
 19. [Risks](#19-risks)
@@ -88,12 +89,13 @@ match:
 | The open window shows a Dock icon and the app menu (`set_dock_icon(true)` in `State::show`); closing it or finishing the first run goes back to the menu bar only. `standard_menus()` adds ⌘W and the Edit keys | `cecb493` | All three Rune calls (`accessory`, `set_dock_icon`, `standard_menus`) are macOS only and do nothing on Windows. The window's own taskbar button is the Windows equivalent; Alt+F4 and the close button go through the same `on_close` | [§9.2](native.md#92-the-main-window) |
 | Every quit (⌘Q, the Dock, the tray, Settings, Restart to Update) runs `State::wind_down`: cancel the action, then `ai::shutdown`, through `on_quit` | `cecb493` | Rune's `on_quit` also fires on a Windows sign-out or shutdown (`WM_QUERYENDSESSION`/`WM_ENDSESSION`), and Windows may end the process as soon as it returns, so `wind_down` must stay synchronous and quick. The Job Object (§12.3) is the backstop if it doesn't finish | [§9.2](native.md#92-the-main-window), [§12.3](app.md#123-running-them-spawnrs), [§14.4](app.md#144-the-updater-on-windows-updatewindowsrs) |
 | After an update macOS stops trusting the new build: WheelAI opens its window at launch and Home shows **Allow Accessibility again** (`welcome::regrant`, the `access` scene). First-run step 1 tells people to remove the old entry once they've clicked Allow… (`asked_access`) | `cecb493`, `16d6789` | No Accessibility switch on Windows. `needs_access()` is already `cfg!(target_os = "macos") && !trusted`, so Windows always starts quietly in the tray after setup and never shows the card. The step 1 hint goes with the macOS step 1 when W1 swaps in "Check your shortcut" | [§11.1](app.md#111-first-run-welcomers) |
-| Codex: any signed version runs. The `--version` pin is gone; WheelAI switches off every feature the installed Codex lists as enabled, accepts dotted feature names, and its `exec --json` reader skips notices, reasoning, streamed updates and commentary, takes one final answer and refuses any tool | `16d6789` | One rule on both systems, so there's no Codex pin to keep in step. But switching off every enabled feature also switches off `prefer_mxc`, Codex's Windows sandbox selection, which is a feature flag. That needs a W0 gate. Both parsers already accept CRLF output | [§12.1–12.3](app.md#12-providers-codex-and-copilot-on-windows) |
+| Codex: any signed version runs. The `--version` pin is gone; WheelAI switches off every feature the installed Codex lists as enabled, accepts dotted feature names, and its `exec --json` reader skips notices, reasoning, streamed updates and commentary, takes one final answer and refuses any tool | `16d6789` | One rule on both systems, so there's no Codex pin to keep in step. But switching off every enabled feature would also switch off `prefer_mxc`, Codex's Windows sandbox preference, which is a feature flag. D6 settles it: on Windows WheelAI requests MXC itself with a config override, which no feature flag decides. Both parsers already accept CRLF output | [§12.1–12.3](app.md#12-providers-codex-and-copilot-on-windows) |
 | Copilot keeps its tested-version check; `version_note` now applies to Copilot only | `16d6789` | Unchanged for Windows | [§12.2](app.md#122-finding-and-trusting-the-binary) |
 
 ## 2. Principles
 
-1. **Same product.** The same Orbit, palette, motion, wording (except where the OS differs), pages
+1. **Same product.** Everything the Mac app does, the Windows app does the same way: the same
+   functionality, use cases, Orbit, palette, motion, wording (except where the OS differs), pages
    and flows. If something can't be the same, it should get as close as the platform allows, and
    this plan says why.
 2. **One canonical implementation.** Workflow, panel, views, mascot, transaction and providers stay
@@ -130,14 +132,14 @@ match:
 | Per-action shortcuts | Same | Same | — |
 | Floating button | AX polling every 125 ms | UIA events plus a slower poll (§5.6) | New marker source |
 | Capture selection | AX | UIA TextPattern on a worker thread (§5) | New |
-| Replace in place | AX set, then the app's Paste menu item | `EM_REPLACESEL` for classic edit controls, then ValuePattern for single-line fields, then guarded Ctrl+V paste **(decision D1)** (§6) | New |
+| Replace in place | AX set, then the app's Paste menu item | `EM_REPLACESEL` for classic edit controls, then ValuePattern for single-line fields, then guarded Ctrl+V paste (D1, §6) | New |
 | Undo | AX re-check and write | Same contract, with the inserted range found by UIA (§6.5) | New |
 | Read-only fields offer Copy | Yes | Yes | — |
 | Password fields never read | AXSecureTextField | `UIA_IsPasswordPropertyId`, and `ES_PASSWORD` on Win32 edits | New |
 | Apps running as administrator | n/a | Refused with a reason (UIPI) | New |
 | Terminals | Not special-cased | Always refused, because a newline would run a command (§5.4) | New, shared rule |
 | Menu-bar glyph states | Template image, 22 pt | Tray icon, monochrome template, 16/20/24/32 px (§9.1) | More sizes |
-| Window, sidebar, pages, Try it box | Rune | Same. Standard Windows caption, Mica backdrop (§9.2) | Chrome check |
+| Window, sidebar, pages, Try it box | Rune | Same, with the same solid palette (D12). Standard Windows caption (§9.2) | Chrome check |
 | Appearance: System/Light/Dark | `set_color_scheme` | Same (Rune) | — |
 | Reduce Motion, Reduce Transparency, Increase Contrast | macOS settings | Animation effects, Transparency effects, Contrast themes (Rune) | Contrast palette (§10.3) |
 | First run | Accessibility, AI, first rewrite | Shortcut check, AI, first rewrite (§11.1) | Step 1 content |
@@ -150,7 +152,7 @@ match:
 | Open at login | Login Items | HKCU Run, StartupApproved (Rune) | Install check, wording |
 | Automatic updates | zip, codesign, swap | zip, Authenticode, rename-and-swap (§14.4) | New |
 | Installer | `install.sh`, dmg | `install.ps1`, setup.exe (§14) | New |
-| Hidden from screen capture | Yes | Yes, on Windows 10 2004 and later | — |
+| Hidden from screen capture | Yes | Yes | — |
 | Narrator / VoiceOver | Rune | Rune (UIA provider) | Audit |
 | Credit, links, tooltips, popup menus | Rune | Rune | — |
 
@@ -215,22 +217,28 @@ and wait for at most a fixed budget: 400 ms for capture (plus the Chromium wake-
 WheelAI's own windows are refused *before* any UIA call (from the foreground window's process),
 so the worker never waits on the UI thread and can't deadlock with it.
 
-## 16. Decisions for the owner
+## 16. Decisions
 
-| ID | Decision | Recommendation | Why |
+Taken on 19 December 2026. The rule behind every one: the Windows app does everything the Mac
+app does, the same way, in function, design, animation and use cases. Where Windows can't, it
+gets as close as it allows and fails closed rather than doing less safely. W0 still has to
+confirm the **(verify)** claims these rest on. If one turns out false, revisit only the decision
+it affects.
+
+| ID | Question | Decided | Why |
 | --- | --- | --- | --- |
-| **D1** | Allow a guarded synthetic **Ctrl+V** (R3)? Today's `windows.rs` says "No clipboard or synthetic keyboard fallback", and macOS never synthesizes keys | **Yes**, exactly as §6.3 (four key events, never Enter, focus and identity checks, a clipboard that doesn't record or sync, read-back) | Without it, Teams, Slack, Outlook, Chrome editors and Word are Copy-only on Windows. AGENTS.md forbids Enter and sending, which R3 never does. The PRD already allows "controlled keyboard/clipboard fallback" |
-| **D2** | Windows default shortcut | Keep **Ctrl+Space**, and use Ctrl+Shift+Space where a CJK IME is installed | Parity with macOS, without breaking CJK users |
-| **D3** | Minimum Windows | **Windows 11 22H2+** supported, Windows 10 22H2 best effort | Acrylic, Mica and the Codex sandbox; Windows 10 is out of mainstream support |
-| **D4** | Code signing | **SignPath Foundation** if an OSS licence is chosen; otherwise **OV with a cloud key** | Smart App Control and SmartScreen; Azure Artifact Signing is limited to US and Canadian individuals |
-| **D5** | Distribution | Per-user **setup.exe plus zip plus `install.ps1`**; winget later; MSIX/Store later | Keeps the self-updater; no admin rights |
-| **D6** | Providers whose Windows binaries can't be verified, whose sandbox needs admin, or whose sandbox is weaker once WheelAI switches their features off (`prefer_mxc`, §12.3) | **Block, and explain**; revisit with pinned hashes or attestations | Fail closed, as on macOS |
-| **D7** | Tray icon colour | **Monochrome template** | Windows 11 convention, readable on both taskbars |
-| **D8** | Arm64 | **Yes**, x64 and arm64 from the first release | Copilot+ PCs; Codex and Copilot ship arm64 |
-| **D9** | Rune gaps | **Propose upstream and work around in WheelAI** until a new pin lands | AGENTS.md: pin Rune deliberately |
-| **D10** | Refuse terminals | **Yes, on both systems** | A newline would run a command |
-| **D11** | First-run step 1 on Windows | **"Check your shortcut"** (§11.1) | Keeps three steps, and teaches the one thing Windows users must learn |
-| **D12** | Mica in the main window | **Later**, after the first release | Parity first; the contrast test covers today's palette |
+| **D1** | Allow a guarded synthetic **Ctrl+V** (R3)? Today's `windows.rs` says "No clipboard or synthetic keyboard fallback" | **Yes**, exactly as §6.3: four key events, never Enter, focus and identity checks, a clipboard that doesn't record or sync, read-back | It's the Windows counterpart of macOS pressing the app's own Paste menu item, which is also a clipboard paste. Without it Teams, Slack, Outlook, Chrome editors and Word would be Copy-only, unlike macOS. R3 never presses Enter or sends anything (AGENTS.md). The PRD allows a "controlled keyboard/clipboard fallback" |
+| **D2** | Windows default shortcut | **Ctrl+Space**, as on macOS. Where a Chinese, Japanese or Korean IME is installed, propose Ctrl+Shift+Space at first run (§8.1) | Same shortcut, without silently breaking IME switching |
+| **D3** | Minimum Windows | **Windows 11 22H2 or later**, x64 and arm64. Windows 10 isn't supported; the installer says so and stops | Only Windows 11 draws the same glass overlay (Acrylic). Windows 10 is out of support, and leaving it out takes a test target out of every phase |
+| **D4** | Code signing | **SignPath Foundation**. WheelAI is MIT-licensed, which qualifies. If SignPath declines, an **OV certificate with a cloud-held key** | Signing lets installs pass SmartScreen and Smart App Control; self-signing, as on macOS, doesn't help on Windows. Azure Artifact Signing is limited to US and Canadian individuals |
+| **D5** | Distribution | Per-user **setup.exe, zip and `install.ps1`**, matching the macOS dmg, zip and `install.sh`. winget later; no MSIX or Store | Keeps the same self-updater and needs no admin rights |
+| **D6** | Providers that can't be verified or isolated as on macOS | **Block, and explain**, as on macOS:<br>• **Codex** runs only in its **MXC** sandbox, requested explicitly with `-c windows.sandbox="mxc"`. Upstream says that fails when MXC is unavailable or blocked by policy instead of falling back. WheelAI never triggers admin setup and never accepts `elevated` or `unelevated`. Elsewhere Codex shows "Codex needs Windows 11 24H2 or later", and Copilot still works<br>• Binaries without the expected Authenticode signer are refused. Revisit with GitHub release attestations if a maker stops signing<br>• Copilot is blocked if its Windows token turns out not to be in Credential Manager (§12.3) | Fail closed. MXC is the sandbox upstream recommends, needs no admin, and is selected by a config key, so switching off feature flags (`prefer_mxc` included) can't weaken it. Re-check the upstream docs when implementing (AGENTS.md) |
+| **D7** | Tray icon colour | **Monochrome template**, like the menu-bar glyph | Same look; the Windows 11 convention; readable on both taskbars |
+| **D8** | Arm64 | **Yes**: x64 and arm64 from the first release | macOS ships one universal app for both chips; Codex and Copilot ship arm64 |
+| **D9** | Rune gaps | **Propose the fix upstream, and work around it in WheelAI** until a new pin lands (§20) | AGENTS.md: pin Rune deliberately |
+| **D10** | Refuse terminals | **Yes, on both systems**, so the rule is identical | A newline in a terminal would run a command |
+| **D11** | First-run step 1 on Windows | **"Check your shortcut"** (§11.1) | Windows has no permission to grant. This keeps three steps and the same Orbit cheer, and teaches the one thing Windows users must learn |
+| **D12** | Mica in the main window | **No.** Use the same solid palette as macOS. Revisit only if macOS gets a translucent window too | Same design; the contrast test already covers this palette |
 
 ## 17. Phases and exit criteria
 
@@ -241,8 +249,8 @@ messages until their phase ships.
 
 ### W0: Feasibility spikes (go/no-go), about 1–2 weeks
 
-Spikes, mostly as `#[ignore]` tests and throwaway binaries, on Windows 11 24H2 x64 and arm64, and
-Windows 10 22H2:
+Spikes, mostly as `#[ignore]` tests and throwaway binaries, on Windows 11 24H2 or later, x64 and
+arm64 (D3):
 1. UIA capture (steps 1–13) in the PRD's matrix: Notepad, WordPad or another RichEdit app, Word,
    Outlook classic and new, Teams, Slack, Chrome, Edge, VS Code, a WinUI 3 and a WPF TextBox.
    Record the control type, patterns, units, read-only attributes, and whether events fire.
@@ -254,16 +262,16 @@ Windows 10 22H2:
 5. Codex and Copilot on Windows:
    - install locations;
    - Authenticode status and signer subjects;
-   - `codex exec --sandbox read-only` with no admin;
-   - which features `codex features list` shows as enabled on Windows, and which sandbox
-     `exec` uses once WheelAI has switched them all off, `prefer_mxc` included (§12.3);
+   - `codex exec --sandbox read-only -c windows.sandbox="mxc"` with `--ignore-user-config` and
+     every enabled feature switched off: does it run in MXC with no admin, and fail rather than
+     fall back where MXC is missing (D6, §12.3)?
    - where Copilot keeps its token;
    - `login` with no console.
 6. Rune: the `windows-system-material` look, the fallback signal, tray sizes, single instance, the
    overlay on virtual desktops, colour emoji.
 
 **Exit:** a filled-in compatibility table committed to `docs/windows/compatibility.md`; answers to
-every **(verify)** in this plan; D1–D6 decided.
+every **(verify)** in this plan; any decision in §16 that a false claim affects is revisited.
 
 ### W1: Platform foundation, about 2 weeks
 
@@ -288,7 +296,7 @@ signing out mid-request.
 
 ### W3: Reaching every app, about 2–3 weeks
 
-- R2 (with the allow-list) and R3 (if D1 is approved) with clipboard staging.
+- R2 (with the allow-list) and R3 (D1) with clipboard staging.
 - The Chromium wake-up; VS Code paging rule; terminal refusal on macOS (D10).
 - The floating button through events.
 
@@ -356,9 +364,9 @@ release notes updated.
 ### 18.3 The manual matrix
 
 Every §15 scenario in every app family of W0's table, on:
-- Windows 11 24H2 x64 at 100 % and 150 %;
+- Windows 11 24H2 or later, x64, at 100 % and 150 %;
 - Windows 11 arm64;
-- Windows 10 22H2;
+- Windows 11 22H2, the oldest supported (D3), where Codex should show as needing 24H2 (D6);
 - two monitors at different scales.
 
 Also in English, Tamil and Chinese input, with light and dark appearance, a contrast theme,
@@ -384,10 +392,10 @@ Animation effects off and Transparency off. Record the results in `docs/windows/
 | Chromium/Electron don't expose text to a plain UIA client | High | W0 spike; wake-up retry; per-app guidance |
 | Unicode unit mismatches in Undo or read-back | High | Text comparison only; matrix with emoji and Indic scripts |
 | Antivirus flags a keyboard-hooking, clipboard-using, UIA-reading app | High | Signing, hook only while needed, Defender submission, no network but GitHub and the providers |
-| SmartScreen or Smart App Control blocks installs | High | D4 signing; documented guidance |
-| Codex's Windows sandbox needs admin or is weaker | High | D6 gate; Copilot still available |
-| Switching off every enabled Codex feature also turns off `prefer_mxc` on Windows | High | W0 gate (§12.3); WheelAI gives Codex no tools and refuses any tool event either way |
-| Provider binaries aren't Authenticode-signed | Medium/high | D6; pinned hashes or attestations as a follow-up |
+| SmartScreen or Smart App Control blocks installs | High | D4: SignPath Foundation signing from the first public release; documented guidance |
+| Codex's MXC sandbox is missing (before 24H2) or blocked by policy | High | D6: Codex shows why and stays off; Copilot still available |
+| Switching off every enabled Codex feature also turns off `prefer_mxc` on Windows | High | D6: WheelAI selects MXC with `windows.sandbox`, not the feature flag; WheelAI gives Codex no tools and refuses any tool event either way |
+| Provider binaries aren't Authenticode-signed | Medium/high | D6: blocked; GitHub release attestations as a follow-up |
 | Ctrl+Space conflicts | Medium | D2 detection and alternative |
 | Rune pre-release changes | Medium | Pin; upstream fixes; CI on both systems |
 | Clipboard formats lost on restore | Medium | Refuse R3 when the clipboard can't be round-tripped |
@@ -425,7 +433,8 @@ Update these as each phase ships (AGENTS.md: keep docs current):
 - **docs/release/README.md:** Windows job, assets, signing secrets, `install.ps1`, checking a
   Windows release (`Get-AuthenticodeSignature`, `Get-FileHash`).
 - **docs/windows/compatibility.md** (new in W0): the per-app table.
-- **docs/product/WheelAI_PRD_v0.4.md:** record D1–D12 in §18 once decided.
+- **docs/product/WheelAI_PRD_v0.4.md:** D1–D12 are recorded in §18; keep them in step if one is
+  revisited.
 - **SECURITY.md:** Windows reach (no elevated apps, terminals refused, clipboard handling).
 - **.github/ISSUE_TEMPLATE/bug_report.yml:** "macOS version" → "OS and version"; "Press
   Control-Space" → "Press your WheelAI shortcut".

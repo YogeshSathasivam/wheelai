@@ -17,7 +17,7 @@ Differences to check by snapshot:
 
 | Topic | Plan |
 | --- | --- |
-| Font | Rune uses the system font: Segoe UI Variable on Windows 11, Segoe UI on Windows 10. Keep the same type scale, and check every page for truncation and wrapping at 100/125/150/200 %. Only if needed, add a per-OS size tweak in `ui.rs`, in one place |
+| Font | Rune uses the system font, Segoe UI Variable on Windows 11. Keep the same type scale, and check every page for truncation and wrapping at 100/125/150/200 %. Only if needed, add a per-OS size tweak in `ui.rs`, in one place |
 | Glyph smoothing | Windows uses Rune's `WindfoilChromium` raster, so pixels differ from macOS. Golden snapshots are per OS |
 | Emoji (❤️ in the credit, hearts) | DirectWrite colour fonts (Segoe UI Emoji) **(verify colour rendering in Rune)** |
 | Focus rings | Rune draws its own on Windows; check visibility in both themes |
@@ -168,9 +168,8 @@ lose:
 - Then the leaf signer's subject must match the pinned publisher: for Codex, OpenAI's publisher
   name; for Copilot, GitHub's or Microsoft's **(verify the exact subjects on the release binaries)**.
 - If the release binaries turn out *not* to be Authenticode-signed, the provider stays blocked on
-  Windows and the owner decides (D6).
-  - Options: pin release SHA-256s per version, or verify the GitHub release attestation (Sigstore)
-    if the project publishes one.
+  Windows (D6).
+  - Follow-up: verify the GitHub release attestation (Sigstore), if the project publishes one.
   - Never "trust whatever is on PATH".
 
 **Version check:**
@@ -194,21 +193,24 @@ lose:
 
 **Codex on Windows**
 - The same `exec` arguments (`--sandbox read-only`, every feature disabled, web search off,
-  `--ephemeral`, `--ignore-user-config`, `--output-schema`, `--json`, stdin prompt).
-- **Gate (W0):** confirm what `read-only` uses on Windows with no admin setup, on Windows 11
-  23H2/24H2/25H2 and Windows 10 22H2.
-  - If Codex needs a one-time admin setup, or prompts for UAC, or quietly runs with less isolation
-    than macOS, WheelAI must not trigger it. Codex then shows as "Needs setup in Codex", with the
-    maker's instructions, or is blocked on that OS (D6).
-  - Never pass a weaker sandbox to make it work.
-- **Gate (W0): `prefer_mxc` is a feature flag.** Codex picks its MXC sandbox through
-  `[features] prefer_mxc` (checked 19 Dec 2026), and WheelAI switches off every enabled feature it
-  doesn't keep. On Windows that may leave Codex on the legacy selection: `elevated`, which needs
-  admin setup, or `unelevated`, which is weaker. Record what `features list` reports and which
-  sandbox `exec` actually uses. WheelAI gives Codex no tools and refuses any tool event, so the
-  sandbox is a second line, but keeping `prefer_mxc` on Windows is a change to provider isolation:
-  check the current upstream docs, then decide it with D6. Never turn on a feature that isn't
-  already enabled.
+  `--ephemeral`, `--ignore-user-config`, `--output-schema`, `--json`, stdin prompt), plus
+  `-c windows.sandbox="mxc"` (D6).
+- **Sandbox (D6): MXC only.**
+  - Codex's Windows sandboxes (checked 19 Dec 2026):
+    - `mxc` needs no admin and is the one upstream recommends;
+    - `elevated` needs admin-approved setup;
+    - `unelevated` has weaker network isolation.
+  - `prefer_mxc` is a feature flag, which WheelAI would switch off with every other enabled
+    feature. So WheelAI doesn't rely on it: it selects MXC with the `windows.sandbox` config key.
+    Upstream says an explicit `mxc` fails when the device lacks it or policy blocks it, instead of
+    falling back.
+  - Where MXC is missing (before Windows 11 24H2 build 26100.9278 or 25H2 build 26200.9278) or
+    blocked by policy (`windows.allow_mxc = false`), Codex shows "Codex needs Windows 11 24H2 or
+    later" with a link to the maker's page, and Copilot still works.
+  - WheelAI never triggers admin setup or UAC and never accepts `elevated` or `unelevated`.
+  - Never turn on a feature that isn't already enabled.
+- **Gate (W0):** confirm that the override applies with `--ignore-user-config` and that `exec`
+  really runs in MXC with no admin. Check the upstream docs again when implementing (AGENTS.md).
 - **Sign-in:** `codex login` with `CREATE_NO_WINDOW`; the CLI opens the browser **(verify it does
   without a console)**. Same 300 s limit.
 
@@ -217,7 +219,8 @@ lose:
 - `identity()` reads `%USERPROFILE%\.copilot\config.json` and copies only the safe login fields.
 - **Gate (W0):** confirm that the Windows CLI keeps its token in Windows Credential Manager, not
   in `config.json`. If the token were in the file, the throwaway home would have no credential and
-  sign-in would look broken. The fix would then need its own decision; never copy tokens.
+  sign-in would look broken. Then Copilot stays blocked on Windows with an explanation (D6);
+  never copy tokens.
 - The warm `--acp` process, reaper and limits are the same, and it runs inside the Job Object.
 
 ### 12.4 Install help on Windows (`providers.rs`)
@@ -288,17 +291,17 @@ Stored exclusions are just strings, as today, so preferences don't change. A nam
   - capture exclusion and MSIX auto-update: 2004;
   - per-monitor DPI v2: 1703;
   - Acrylic: Windows 11 22000;
-  - Mica: 22621;
-  - Codex `mxc` sandbox: 24H2.
-- **Recommendation:**
-  - **Supported:** Windows 11 22H2 or later, x64 and arm64.
-  - **Best effort:** Windows 10 22H2, with an opaque overlay and no Mica. Codex works there only if
-    its sandbox gate passes.
-  - The installer refuses anything older.
+  - Codex `mxc` sandbox: 24H2 build 26100.9278 or 25H2 build 26200.9278.
+- **Decision (D3):**
+  - **Supported:** Windows 11 22H2 or later, x64 and arm64. Only Windows 11 draws the overlay's
+    glass as on macOS.
+  - **Not supported:** Windows 10. `install.ps1` and the setup.exe say "WheelAI needs Windows 11"
+    and stop, as they do for anything older.
+  - Codex needs 24H2 or later for its sandbox (D6); everything else works from 22H2.
 
 ### 14.2 Format and install location (D5)
 
-**Recommendation:** an unpackaged, per-user install, which needs no admin rights and fits the
+**Decision (D5):** an unpackaged, per-user install, which needs no admin rights and fits the
 existing self-updater:
 - **Install folder:** `%LOCALAPPDATA%\Programs\WheelAI\WheelAI.exe`.
 - **Start menu shortcut** named WheelAI, carrying the AUMID.
@@ -336,13 +339,13 @@ existing self-updater:
   | Option | Cost | Fit |
   | --- | --- | --- |
   | Azure Artifact Signing (formerly Trusted Signing) | ~US$9.99 a month | Public trust for individuals only in the US and Canada; organizations in the US, Canada, EU and UK. Works from GitHub Actions |
-  | SignPath Foundation | Free for open-source projects | Needs an OSI licence. The PRD's licence question is still open |
+  | SignPath Foundation | Free for open-source projects | Needs an OSI licence; WheelAI is MIT-licensed |
   | OV certificate (key held in an HSM or cloud KMS, as required since June 2023) | ~US$150–300 a year | Available to individuals in most countries |
 
 - EV no longer skips SmartScreen. Reputation builds over weeks and hundreds of installs; signing
   every release with the same identity carries it forward.
-- **Recommendation:** SignPath Foundation if the project takes an open-source licence; otherwise
-  an OV certificate with a cloud-held key.
+- **Decision (D4):** SignPath Foundation. The owner applies with the repository; if SignPath
+  declines, use an OV certificate with a cloud-held key.
 - Testers can run unsigned beta builds after a SmartScreen warning. **Don't ship to the public
   unsigned.**
 - Add `WINDOWS_SIGNING_*` secrets, and fail the release with a warning if they're missing, as
@@ -447,7 +450,7 @@ macOS.
 | # | Scenario | Expected on Windows |
 | --- | --- | --- |
 | H1 | Select in Notepad and press Ctrl+Space; the wheel opens at the pointer; press 2 | R1 edit, the Done capsule says what changed, Undo counts down, and Ctrl+Z in Notepad also works |
-| H2 | Same in Teams, Slack, new Outlook, Chrome or Edge `textarea`/`contenteditable` | R3 paste (if D1 is approved), focus returned, read-back confirmed; otherwise Copy result |
+| H2 | Same in Teams, Slack, new Outlook, Chrome or Edge `textarea`/`contenteditable` | R3 paste (D1), focus returned, read-back confirmed |
 | H3 | Word paragraph | R3 paste; Word's own undo works |
 | H4 | Double Right Shift | Quick Rephrase with no wheel; same as macOS |
 | H5 | A per-action shortcut (e.g. Ctrl+Alt+S for Shorten) | Runs directly |
@@ -530,13 +533,13 @@ macOS.
 | P2 | npm copy only | "Install the signed …" help; never runs it |
 | P3 | Signed Copilot outside the tested line; a Codex release WheelAI hasn't seen | Copilot: same message as macOS. Codex: runs, with every enabled feature off |
 | P4 | Signed out | "Sign in to Codex"; sign-in opens the browser with no console flash |
-| P5 | Codex sandbox needs admin setup | Codex shows needs-setup or blocked (D6); Copilot still works |
+| P5 | Windows 11 22H2/23H2, or MXC blocked by policy | Codex shows "Codex needs Windows 11 24H2 or later" and never triggers admin setup (D6); Copilot still works |
 | P6 | Cancel mid-request | The process tree is killed (Job Object); no orphans in Task Manager |
 | P7 | WheelAI crashes mid-request | Children die with the job |
 | P8 | Usage limit or offline | Same handover rules and messages |
 | P9 | Tamil-named Windows user, OneDrive-redirected Documents | Spawning and paths work |
 | P10 | Corporate proxy | AI CLIs use their own proxy settings; updater through curl **(verify)** |
-| P11 | Codex with `prefer_mxc` enabled, on a 24H2 device with MXC | The sandbox `exec` uses is the one D6 accepts; otherwise Codex shows as blocked (§12.3) |
+| P11 | Codex on 24H2 or later, with `prefer_mxc` and other features enabled in Codex | Every enabled feature is off, and `exec` still runs in MXC because WheelAI selects it (D6) |
 
 ### 15.6 Updates and install
 

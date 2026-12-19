@@ -132,14 +132,13 @@ control supports, and checks the result every time.
 | --- | --- | --- | --- | --- |
 | **R1 Edit message** | The focused window's class is `Edit`, `RichEdit20W`, `RICHEDIT50W` or `RichEditD2DPT` (Notepad, WordPad, many Win32 dialogs, older apps) | `SendMessageTimeout(EM_SETSEL)` back to the recorded selection if needed, then `EM_REPLACESEL` with `fCanUndo = TRUE` | Yes | Not keyboard input. Messages below `WM_USER` are marshalled across processes for system classes **(verify: EM_REPLACESEL on RichEditD2DPT in Windows 11 Notepad)**. UIPI blocks elevated targets, which step 2 has already refused |
 | **R2 Whole value** | An Edit control type with a writable `ValuePattern`, `DocumentRange` text equal to the `ValuePattern` value (so the prefix and suffix are known exactly), at most 20,000 units, *and* the window class or family is on a tested allow-list (WinUI/WPF single-line TextBox, Chromium `<input>`) | `SetValue(prefix + result + suffix)`, then re-select the inserted range with `TextPattern.Select` | Usually lost | Replaces the whole field, so it's limited to small single-line fields. Does Chromium raise its `input` events on SetValue, so the web app sees the change? **(verify)** |
-| **R3 Paste** | Everything else that is writable: Chromium/Electron `contenteditable` and `textarea`, Word, Outlook, WinUI/WPF multi-line | Clipboard plus a synthesized **Ctrl+V**, guarded (§6.3). **Needs decision D1** | Yes (it's an ordinary paste) | The only way to reach Teams, Slack, Outlook and Word |
-| **Copy** | Not writable, no rung applies, or D1 is declined | `Mode::Copy(result)`: "Copied. Paste it with Ctrl+V." | — | Never pastes blind |
+| **R3 Paste** | Everything else that is writable: Chromium/Electron `contenteditable` and `textarea`, Word, Outlook, WinUI/WPF multi-line | Clipboard plus a synthesized **Ctrl+V**, guarded (§6.3, D1) | Yes (it's an ordinary paste) | The only way to reach Teams, Slack, Outlook and Word |
+| **Copy** | Not writable, or no rung applies | `Mode::Copy(result)`: "Copied. Paste it with Ctrl+V." | — | Never pastes blind |
 
-If D1 is declined, Teams, Slack, new Outlook, Chrome rich editors and Word become Copy-only on
-Windows. The product still works, but it isn't the same experience. This is the biggest decision
-in the plan.
+With R3 (D1), Teams, Slack, new Outlook, Chrome rich editors and Word are edited in place, as on
+macOS, where the same last resort is a clipboard paste through the app's own Paste menu item.
 
-### 6.3 Guarded paste (R3), if approved
+### 6.3 Guarded paste (R3)
 
 It runs only after `current()` is true at the write boundary, and only while all of these hold:
 1. **Foreground and focus:** the source window is foreground and its focused element's runtime ID
@@ -197,8 +196,8 @@ checks first.
 
 ### 6.6 The `writable` decision and the Copy path
 
-`writable()` is false when the field is read-only or unknown, when no rung applies, or when R3 is
-the only rung and D1 is declined. Then `finish` shows `Mode::Copy(answer)`. If `apply` fails, it
+`writable()` is false when the field is read-only or unknown, or when no rung applies. Then
+`finish` shows `Mode::Copy(answer)`. If `apply` fails, it
 shows `Mode::Failed(e, answer)` with **Copy result**, as today. Nothing is ever pasted without a
 check passing first.
 
@@ -264,10 +263,9 @@ Keep the macOS behaviour: `DisplayTarget::UnderPointer` with `OverlayPlacement::
     the material isn't available (**(verify)** whether Rune exposes that; if not, use
     `cx.renderer_kind()` and the OS build).
   - The contrast test covers the fallback colours.
-- Corners, border and shadow are drawn by Rune in a transparent window, so they look the same on
-  Windows 10 and 11.
-- Hidden from capture: `exclude_from_capture` works on Windows 10 2004 and later. On older
-  builds it would show a black box, but those are below the minimum anyway (D3).
+- Corners, border and shadow are drawn by Rune in a transparent window, so they look the same as
+  on macOS.
+- Hidden from capture: `exclude_from_capture` works on every supported Windows (D3).
 
 ## 8. Shortcuts
 
@@ -277,7 +275,7 @@ The PRD and the owner chose Control+Space on macOS. On Windows, Ctrl+Space toggl
 IME, and apps use it too (VS Code's suggestions, Excel's select column, Visual Studio).
 `RegisterHotKey` would take it from all of them without any error.
 
-**Recommendation (D2):** keep **Ctrl+Space** for parity, and protect people it would hurt:
+**Decision (D2):** keep **Ctrl+Space**, as on macOS, and protect people it would hurt:
 - At first run and on launch, list the installed input methods (`GetKeyboardLayoutList`). If a
   Chinese, Japanese or Korean IME is installed, propose **Ctrl+Shift+Space** instead, on the first
   run's shortcut step (§11.1), and don't register Ctrl+Space silently.
@@ -345,10 +343,9 @@ and nothing needs doing.
 - **Caption:** the standard Windows caption (minimize, maximize, close), with a dark title bar
   under Dark appearance. `titlebar_inset()` is 0, so the sidebar starts at 18 (the code already
   handles this).
-- **Backdrop:** Mica on Windows 11 22H2+ through `WindowBackdrop`, when the sidebar or window
-  colours are designed to show it. Otherwise solid colours. **Decision:** keep today's solid
-  palette for the first release (exact parity, and the contrast test holds), and try Mica after the
-  release.
+- **Backdrop (D12):** the same solid palette as macOS, so the window looks the same on both
+  systems and the contrast test holds. No Mica; revisit only if macOS gets a translucent window
+  too.
 - **Size:** the same 880×690 logical px (Rune is DPI-aware).
 - **Taskbar:** `.accessory()`, `set_dock_icon` and `.standard_menus()` are macOS only and do
   nothing on Windows (checked in Rune `a2945c9`), so `State::show`, `on_close` and
