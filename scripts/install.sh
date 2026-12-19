@@ -20,7 +20,8 @@ main() {
   local proto='=https'
   [[ -n "${WHEELAI_DOWNLOAD_BASE:-}" ]] && proto='=https,http'
 
-  [[ "$(uname -s)" == Darwin ]] || fail "WheelAI runs on macOS. Windows support is coming."
+  [[ "$(uname -s)" == Darwin ]] || fail "This installer is for macOS. On Windows 11, run this in PowerShell:
+  irm https://raw.githubusercontent.com/$repo/main/scripts/install.ps1 | iex"
   local major
   major=$(sw_vers -productVersion | cut -d. -f1)
   ((major >= 13)) || fail "WheelAI needs macOS 13 or later."
