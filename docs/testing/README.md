@@ -20,6 +20,17 @@ text and run:
 cargo test -p wheelai -- --ignored --test-threads=1
 ```
 
+On Windows, `fixture_round_trip` captures, replaces and restores the selection in whatever app
+is in front. Open a WPF or WinUI text box (or Notepad) holding only `WheelAI synthetic draft
+80761`, select it, and from a desktop session run:
+
+```powershell
+cargo test -p wheelai-platform --locked -- --ignored fixture_round_trip --test-threads=1
+```
+
+A WinForms text box refuses with "Select text in an editable field": it offers UI Automation
+no text pattern, so WheelAI fails closed there by design.
+
 ## Headless snapshots
 
 Each page can be rendered without a window:
@@ -29,8 +40,9 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 ```
 
 Scenes: `home`, `actions`, `ai`, `shortcuts`, `settings`, `about`, `ready` (Home after setup)
-and `access` (Home when macOS wants Accessibility again). Debug builds can also render
-the overlay and play scripted input:
+and `access` (Home when macOS wants Accessibility again; on Windows it matches `ready`). On
+Windows, run the built `target\debug\wheelai.exe --snap home.png --scene home` the same way.
+Debug builds can also render the overlay and play scripted input:
 
 ```bash
 WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
@@ -48,3 +60,19 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
   `WHEELAI_CAPTURE=1` to record it.
 - **Don't test in messaging apps you use.** WheelAI never presses Enter, but test edits belong in
   TextEdit or the Home page's Try it box.
+
+### On Windows
+
+- **No permission, but no administrator apps.** Windows keeps an app running as administrator
+  out of reach unless WheelAI runs elevated, which it never should. Test in ordinary apps.
+- **Press shortcuts for real.** Ctrl+Space (`RegisterHotKey`) and, until Rune filters injected
+  keys, the double-press both fire from injected input; use the keyboard anyway.
+- **Open at login needs the installed path.** Copy `wheelai.exe` to
+  `%LOCALAPPDATA%\Programs\WheelAI\` and run it from there.
+- **Codex needs Windows 11 24H2** and a Codex recent enough for its MXC sandbox; Copilot works on
+  any Windows 11. Install either from WinGet or the makers' installers, not npm.
+- **One copy runs.** A second launch opens the running WheelAI's window; quit it from the tray
+  before running a new build.
+- The scenarios to walk through, per app, are in
+  [docs/windows/app.md §15](../windows/app.md#15-scenarios); record results in
+  [compatibility.md](../windows/compatibility.md).

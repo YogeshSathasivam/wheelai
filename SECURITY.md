@@ -22,7 +22,13 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
 - **Text:** read only when you run an action, sent only to the AI you chose, never logged or
   stored. Password fields are never read.
 - **Edits:** WheelAI replaces text only after checking that the field still holds what you
-  selected, and fails closed on anything unexpected. It never sends messages or presses Enter.
+  selected, and fails closed on anything unexpected. It never sends messages or presses Enter,
+  and never edits terminals, where a line break would run a command.
+- **Windows:** WheelAI can't reach apps running as administrator and never runs elevated. When
+  an app needs a paste, your clipboard is saved first and put back afterwards; if it holds
+  something that can't be put back exactly, WheelAI pastes nothing and offers the result to copy.
+  Codex and Copilot run only with their makers' Authenticode signatures, inside a Job Object that
+  ends them with WheelAI.
 - **AI providers:** Codex and Copilot run with tools, web search and file access turned off, in a
   temporary folder. You sign in with the providers' own tools; WheelAI never handles your
   passwords or tokens.

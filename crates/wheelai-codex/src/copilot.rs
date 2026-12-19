@@ -41,7 +41,25 @@ fn binary() -> Check<PathBuf> {
         }
         Err("Copilot signature verification failed")
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
+        // WinGet's per-user and per-machine installs, then its link.
+        let mut places = vec![local.join(r"GitHubCopilotCLI\copilot.exe")];
+        if let Some(programs) = std::env::var_os("ProgramFiles") {
+            places.push(PathBuf::from(programs).join(r"GitHubCopilotCLI\copilot.exe"))
+        }
+        places.push(local.join(r"Microsoft\WinGet\Links\copilot.exe"));
+        let path = places
+            .into_iter()
+            .find_map(|p| p.canonicalize().ok())
+            .ok_or("Install the GitHub Copilot CLI")?;
+        if crate::win::signed(&path, "GitHub, Inc.")? {
+            return Ok(path);
+        }
+        Err("Copilot signature verification failed")
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     Err("Provider blocked pending native signature verification")
 }
 /// Verified once per launch; a failure is retried on the next request.
@@ -117,8 +135,9 @@ fn identity(raw: &str) -> Check<(String, String)> {
 }
 /// A throwaway Copilot home for one run, and the signed-in login.
 pub(crate) fn home() -> Check<(TempDir, String)> {
-    let path = PathBuf::from(std::env::var_os("HOME").ok_or("Home unavailable")?)
-        .join(".copilot/config.json");
+    let path = PathBuf::from(user_home().ok_or("Home unavailable")?)
+        .join(".copilot")
+        .join("config.json");
     let mut raw = String::new();
     std::fs::File::open(path)
         .map_err(|_| "Sign in to Copilot")?

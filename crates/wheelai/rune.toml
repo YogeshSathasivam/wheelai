@@ -2,3 +2,5 @@
 id = "app.wheelai.desktop"
 name = "WheelAI"
 icon = "../../assets/wheelai.svg"
+# The name Windows setup shows in Apps and as the shortcut's publisher.
+publisher = "CN=WheelAI"

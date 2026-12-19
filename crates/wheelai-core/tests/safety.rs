@@ -114,6 +114,29 @@ fn persistence() {
     std::fs::write(&file, "{}").unwrap();
     assert!(Preferences::load(&file).is_err());
 }
+/// A junction is a link on Windows too, and creating one needs no admin rights.
+#[cfg(windows)]
+#[test]
+fn junction_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let real = d.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    std::fs::write(real.join("prefs"), "{}").unwrap();
+    let link = d.path().join("prefs");
+    let made = std::process::Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(&link)
+        .arg(&real)
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    assert_eq!(
+        Preferences::load(&link).unwrap_err(),
+        "Unsafe preferences file"
+    );
+}
 #[test]
 fn catalog() {
     let mut p = Preferences::default();

@@ -18,7 +18,7 @@ const IDLE: Duration = Duration::from_secs(600);
 const USES: u32 = 25;
 
 pub(crate) struct Warm {
-    child: Child,
+    child: Proc,
     stdin: ChildStdin,
     lines: mpsc::Receiver<String>,
     home: TempDir,

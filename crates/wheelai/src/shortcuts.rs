@@ -63,14 +63,14 @@ fn show(key: &str) -> String {
             .replace("super", "⌘")
             .replace('+', " ")
     } else {
-        key.to_uppercase()
+        caps(key).join(" + ")
     }
 }
 fn chord(key: &str) -> Check<Shortcut> {
     let k: Shortcut = key.parse().map_err(|_| "Invalid key combination")?;
     k.require_modifier().map_err(|_| "Include a modifier")?;
     if k.to_string() != key || k.mods & 11 == 0 {
-        return Err("Use Control, Alt or Command with a key");
+        return Err(crate::os::CHORD);
     }
     Ok(k)
 }
@@ -132,6 +132,7 @@ impl State {
             self.editor.conflict = false;
             return;
         }
+        self.heard_shortcut = true;
         if self.editor.test {
             self.status = format!("Recognized  {}", show(key));
             return;
@@ -171,6 +172,13 @@ impl State {
             self.status = e.into()
         }
     }
+    /// Listens for any shortcut for 30 seconds, saying which it heard without running it.
+    pub fn start_test(&mut self) {
+        self.cancel();
+        self.editor.test = true;
+        self.editor.deadline = Some(Instant::now() + Duration::from_secs(30));
+        self.status = "Waiting for a shortcut…".into()
+    }
     pub fn recording_timeout(&mut self) -> bool {
         if self.editor.deadline.is_some_and(|t| Instant::now() >= t) {
             self.end_recording();
@@ -208,6 +216,60 @@ impl State {
             })
         });
     }
+    /// Installs the shortcuts again, unless one is being recorded or tested: all of them, or
+    /// only when a double-press needs its keyboard hook back. Whether it ran.
+    #[cfg(windows)]
+    fn rearm(&mut self, all: bool) -> bool {
+        if self.editor.busy() {
+            return false;
+        }
+        let double = |b: &Binding| b.enabled && b.key.starts_with("double:");
+        if (all || self.settings.bindings.iter().any(double))
+            && let Err(e) = self.install(&self.settings.clone())
+        {
+            self.status = e.into()
+        }
+        true
+    }
+}
+/// Rune turns keys into Windows' virtual keys when it registers them, and doesn't again when
+/// the keyboard layout changes; Windows silently drops a keyboard hook that stalls. So the
+/// shortcuts are installed again when the layout changes or the PC wakes, and every minute
+/// while a double-press is set.
+#[cfg(windows)]
+pub fn keep_armed(h: rune::AppHandle<State>) {
+    use std::time::SystemTime;
+    std::thread::spawn(move || {
+        let mut layout = wheelai_platform::keyboard_layout();
+        let mut beat = SystemTime::now();
+        let mut armed = Instant::now();
+        let mut due = false;
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let now = wheelai_platform::keyboard_layout();
+            if now != 0 && now != layout {
+                layout = now;
+                due = true
+            }
+            // A long gap between beats is the PC waking from sleep.
+            if !matches!(beat.elapsed(), Ok(d) if d <= Duration::from_secs(5)) {
+                due = true
+            }
+            beat = SystemTime::now();
+            if !due && armed.elapsed() < Duration::from_secs(60) {
+                continue;
+            }
+            armed = Instant::now();
+            let (done, ran) = std::sync::mpsc::channel();
+            let all = due;
+            h.update(move |s, _| {
+                let _ = done.send(s.rearm(all));
+            });
+            if ran.recv_timeout(Duration::from_secs(5)).unwrap_or(false) {
+                due = false
+            }
+        }
+    });
 }
 pub fn record_key(s: &mut State, e: &KeyEvent, _: &mut Tx) -> bool {
     if s.editor.active.is_none() && !s.editor.test {
@@ -243,11 +305,25 @@ pub fn record_key(s: &mut State, e: &KeyEvent, _: &mut Tx) -> bool {
         Ok(k) => {
             s.editor.candidate = k.to_string();
             s.editor.conflict = false;
-            s.status.clear()
+            s.status = altgr(&key, e).unwrap_or_default()
         }
         Err(err) => s.status = err.into(),
     }
     true
+}
+/// On many European keyboards Ctrl+Alt is AltGr, so a Ctrl+Alt shortcut may also be how a
+/// character is typed there. Allowed, with a warning.
+#[cfg(windows)]
+fn altgr(key: &str, e: &KeyEvent) -> Option<String> {
+    if !(e.mods.ctrl && e.mods.alt) {
+        return None;
+    }
+    let c = wheelai_platform::types_with(key, true, true, e.mods.shift)?;
+    Some(format!("This also types “{c}” on your keyboard."))
+}
+#[cfg(not(windows))]
+fn altgr(_: &str, _: &KeyEvent) -> Option<String> {
+    None
 }
 /// A shortcut as keycaps: `ctrl+space` is ⌃ Space on a Mac.
 pub fn caps(key: &str) -> Vec<String> {
@@ -521,16 +597,18 @@ pub fn page(s: &State, p: Paint) -> Page {
                     .gap(16.)
                     .center_y()
                     .child(
-                        note(p, "Click a shortcut to record a new one.")
-                            .grow(1.)
-                            .shrink(),
+                        note(
+                            p,
+                            if cfg!(windows) {
+                                "Click a shortcut to record a new one. Ctrl+Space also triggers suggestions in some apps."
+                            } else {
+                                "Click a shortcut to record a new one."
+                            },
+                        )
+                        .grow(1.)
+                        .shrink(),
                     )
-                    .child(primary(p, "Test shortcuts", |s: &mut State| {
-                        s.cancel();
-                        s.editor.test = true;
-                        s.editor.deadline = Some(Instant::now() + Duration::from_secs(30));
-                        s.status = "Waiting for a shortcut…".into()
-                    })),
+                    .child(primary(p, "Test shortcuts", State::start_test)),
             )
             .child(search),
     );

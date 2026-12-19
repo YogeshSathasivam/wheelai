@@ -1,13 +1,16 @@
 //! Automatic updates from GitHub Releases. A release build checks the latest release, downloads
 //! the macOS zip, verifies its SHA-256, bundle ID, version and code signature, swaps it in place
-//! of the installed app and asks for a restart. Development builds and other systems only show
-//! their version. Every step fails closed: anything unexpected leaves the installed app alone.
+//! of the installed app and asks for a restart. Windows stages and verifies its zip the same way
+//! and installs it on restart or quit (`update/win.rs`). Development builds only show their
+//! version. Every step fails closed: anything unexpected leaves the installed app alone.
 use super::*;
+#[cfg(windows)]
+mod win;
 #[cfg(target_os = "macos")]
 use std::{path::Path, process::Command};
 
 /// The GitHub repository releases come from.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub const REPO: &str = "YogeshSathasivam/wheelai";
 /// The version this build was released as, or the workspace version for local builds.
 pub const VERSION: &str = match option_env!("WHEELAI_VERSION") {
@@ -73,6 +76,12 @@ impl State {
     }
     /// Quits and opens the installed app again once this process has gone.
     pub fn restart(&mut self) {
+        // The new version installs itself once this copy closes, then opens.
+        #[cfg(windows)]
+        if !win::apply(true) {
+            self.status = "Couldn't restart. Quit and open WheelAI again.".into();
+            return;
+        }
         #[cfg(target_os = "macos")]
         if let Some(app) = bundle() {
             let spawned = Command::new("/bin/sh")
@@ -90,6 +99,14 @@ impl State {
         }
         self.wind_down();
         self.handle().quit()
+    }
+    /// On Windows a verified update installs as WheelAI quits, so the next launch runs it, as
+    /// on macOS where it's already in place. Runs at most once, after a restart's own install.
+    pub fn finish_update(&self) {
+        #[cfg(windows)]
+        if matches!(self.update, Update::Ready(_)) {
+            win::apply(false);
+        }
     }
     /// What the Settings page says about updates.
     pub fn update_note(&self) -> String {
@@ -110,16 +127,26 @@ impl State {
     }
 }
 
-/// A release build running from an installed app bundle on macOS.
+/// A release build running from an installed app bundle on macOS, or from the folder setup
+/// installs it in on Windows.
 fn supported() -> bool {
     #[cfg(target_os = "macos")]
     return RELEASED && bundle().is_some();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return RELEASED && login::installed();
+    #[cfg(not(any(target_os = "macos", windows)))]
     false
+}
+/// Clears an update staged by an earlier run of WheelAI.
+pub fn tidy() {
+    #[cfg(windows)]
+    if supported() {
+        win::tidy()
+    }
 }
 
 /// `1.2.3` from `v1.2.3` or `1.2.3-beta`, for comparing versions.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub fn parse(v: &str) -> Option<(u64, u64, u64)> {
     let v = v.trim().trim_start_matches('v');
     let v = v.split(['-', '+']).next()?;
@@ -127,12 +154,16 @@ pub fn parse(v: &str) -> Option<(u64, u64, u64)> {
     let version = (parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some(version)
 }
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub fn newer(latest: &str, current: &str) -> bool {
     matches!((parse(latest), parse(current)), (Some(l), Some(c)) if l > c)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn run() -> Result<Option<String>, &'static str> {
+    win::run()
+}
+#[cfg(not(any(target_os = "macos", windows)))]
 fn run() -> Result<Option<String>, &'static str> {
     Err("Automatic updates aren't available on this system yet.")
 }

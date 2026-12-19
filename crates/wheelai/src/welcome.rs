@@ -1,8 +1,8 @@
 //! The first run on Home: three steps with Orbit, each cheered as it's done.
 //!
-//! Allow Accessibility, connect an AI, then try a first rewrite on the sample text. Each step
-//! reads live state, so a step done anywhere (System Settings, the AI page, the overlay) ticks
-//! here too.
+//! Allow Accessibility (on Windows, check the shortcut), connect an AI, then try a first rewrite
+//! on the sample text. Each step reads live state, so a step done anywhere (System Settings, the
+//! AI page, the overlay) ticks here too.
 use super::*;
 use crate::mascot::{Mood, orbit};
 use crate::providers::Link;
@@ -13,9 +13,15 @@ use rune::{Color, El, Spring, SpringPair, Transition, col, el, icon, row, text};
 /// How long Orbit cheers a step once it's done.
 const CHEER: Duration = Duration::from_millis(3500);
 
-/// Which of the three steps are done.
+/// Which of the three steps are done. Windows asks no permission, so its first step is hearing
+/// the shortcut once; a rewrite already proves it.
 fn done(s: &State) -> [bool; 3] {
-    [s.trusted, s.route().is_ok(), s.tried]
+    let first = if cfg!(windows) {
+        s.heard_shortcut || s.tried
+    } else {
+        s.trusted
+    };
+    [first, s.route().is_ok(), s.tried]
 }
 fn count(s: &State) -> usize {
     done(s).iter().filter(|d| **d).count()
@@ -153,7 +159,9 @@ pub fn steps(s: &State, p: Paint) -> El {
     } else {
         ask(1, "Set up AI", |s| s.go(Tab::Ai))
     };
-    let rows = [
+    let first = if cfg!(windows) {
+        shortcut_step(s, p, done[0], next == Some(0))
+    } else {
         (
             "Allow Accessibility",
             if done[0] {
@@ -166,7 +174,10 @@ pub fn steps(s: &State, p: Paint) -> El {
                 "So WheelAI can read and replace the text you select.".to_string()
             },
             ask(0, "Allow…", State::ask_trust),
-        ),
+        )
+    };
+    let rows = [
+        first,
         ("Connect an AI", ai_detail, ai_action),
         (
             "Try your first rewrite",
@@ -190,6 +201,73 @@ pub fn steps(s: &State, p: Paint) -> El {
             step(p, i, done[i], next == Some(i), title, &detail, action)
         });
     group(p, "first-run", "Get started", rows)
+}
+
+/// Whether a Chinese, Japanese or Korean input method is installed, read once per launch.
+#[cfg(windows)]
+fn cjk() -> bool {
+    static CJK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CJK.get_or_init(wheelai_platform::cjk_input)
+}
+#[cfg(not(windows))]
+fn cjk() -> bool {
+    false
+}
+impl State {
+    /// Opens the shortcut tester, which says what it heard without running it. Hearing the
+    /// shortcut there ticks the step.
+    fn listen_for_shortcut(&mut self) {
+        self.go(Tab::Shortcuts);
+        self.start_test()
+    }
+    /// Moves the wheel off Ctrl+Space, which also switches Chinese, Japanese and Korean input.
+    fn avoid_input_switch(&mut self) {
+        self.change(|p| {
+            for b in p
+                .bindings
+                .iter_mut()
+                .filter(|b| b.action == "wheel" && b.key == "ctrl+space")
+            {
+                b.key = "ctrl+shift+space".into()
+            }
+        })
+    }
+}
+/// Windows' first step, in place of Accessibility: pressing the wheel's shortcut once.
+fn shortcut_step(s: &State, p: Paint, done: bool, next: bool) -> (&'static str, String, El) {
+    let clash = !done
+        && cjk()
+        && s.settings
+            .bindings
+            .iter()
+            .any(|b| b.action == "wheel" && b.enabled && b.key == "ctrl+space");
+    let detail = if done {
+        "WheelAI hears it in any app."
+    } else if clash {
+        "Ctrl+Space also switches your input method."
+    } else {
+        "Press it once to check that WheelAI hears it."
+    };
+    let ask = |name: &str, f: fn(&mut State)| {
+        if next {
+            primary(p, name, f)
+        } else {
+            button(p, name, f)
+        }
+    };
+    let action = if clash {
+        ask("Use Ctrl+Shift+Space", State::avoid_input_switch)
+    } else {
+        ask("Press it now", State::listen_for_shortcut)
+    };
+    (
+        "Check your shortcut",
+        detail.to_string(),
+        line()
+            .gap(10.)
+            .child(keycaps(p, &crate::views::binding(s, "wheel")))
+            .child(action),
+    )
 }
 
 /// One step: a number that turns into a tick when done, what it is, and how to do it.
@@ -288,13 +366,43 @@ pub fn regrant(s: &State, p: Paint) -> El {
 /// What happens to WheelAI when the window closes, and the way out of the first run.
 pub fn footer(s: &State, p: Paint) -> El {
     let all = count(s) == 3;
-    row()
+    let footer = row()
         .justify_between()
         .center_y()
-        .child(note(p, "WheelAI keeps running in the menu bar."))
+        .child(note(p, crate::os::STAYS))
         .child(if all {
             primary(p, "Done", State::finish_first_run)
         } else {
             button(p, "Skip for now", State::finish_first_run)
-        })
+        });
+    tray_tip(p, footer)
+}
+#[cfg(not(windows))]
+fn tray_tip(_: Paint, footer: El) -> El {
+    footer
+}
+/// Windows tucks new tray icons into the overflow, so the first run shows how to keep Orbit in
+/// view.
+#[cfg(windows)]
+fn tray_tip(p: Paint, footer: El) -> El {
+    col().gap(6.).child(footer).child(
+        line()
+            .gap(6.)
+            .child(note(
+                p,
+                "Keep Orbit in view: Settings ▸ Personalization ▸ Taskbar ▸ Other system tray icons.",
+            ))
+            .child(
+                text("Show me")
+                    .font(LABEL)
+                    .color(p.accent_text)
+                    .role("link")
+                    .label("Show taskbar settings")
+                    .focusable(true)
+                    .press_scale(0.97)
+                    .on_press(|_: &mut State, _: &mut rune::Tx| {
+                        wheelai_platform::open_settings("ms-settings:taskbar")
+                    }),
+            ),
+    )
 }

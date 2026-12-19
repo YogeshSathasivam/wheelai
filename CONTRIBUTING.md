@@ -16,6 +16,15 @@ ship.
 3. Grant Accessibility to the build you run (Home ▸ **Allow…**). To test as an installed app,
    which Open at login needs, run `scripts/install-macos.sh`.
 
+On Windows, install the Visual Studio Build Tools with the C++ workload (it brings the Windows
+SDK) and rustup with the default MSVC toolchain, then `cargo run -p wheelai`. No permission is
+needed. Open at login works only for a copy at `%LOCALAPPDATA%\Programs\WheelAI\wheelai.exe`.
+The Codex live probe in PowerShell is
+`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-codex live_probe -- --ignored --nocapture`.
+To try the installer, install `rune-cli` at the Rune revision in `Cargo.toml`, then run
+`rune bundle --bin-path ..\..\target\release\wheelai.exe --format win-setup --out-dir <folder>`
+from `crates\wheelai` and open the setup.exe. `wheelai.exe --uninstall` removes it again.
+
 [docs/testing](docs/testing/README.md) explains headless snapshots, the tests that need a real
 TextEdit window and the traps of testing a menu-bar app by hand.
 
@@ -30,7 +39,10 @@ cargo test --workspace --locked
 cargo build --workspace --locked
 ```
 
-CI runs them on macOS and Windows. If you can, check the change in a real app as well: select
+CI runs them on macOS and Windows, and on Windows also lints the Arm build
+(`--target aarch64-pc-windows-msvc`) and renders every scene once. On Windows, the macOS code can
+be linted too: `rustup target add aarch64-apple-darwin`, then clippy with
+`--target aarch64-apple-darwin`. If you can, check the change in a real app as well: select
 some text, run an action and undo it.
 
 ## Rules the code follows
@@ -51,8 +63,8 @@ some text, run an action and undo it.
 
 ## Commit messages and releases
 
-Every push to `main` that changes the app is released automatically, and the commit messages
-decide the version (see [docs/release](docs/release/README.md)). Use
+Every push to `main` that changes the app is released automatically, for macOS and Windows
+together with one version, and the commit messages decide the version (see [docs/release](docs/release/README.md)). Use
 [Conventional Commits](https://www.conventionalcommits.org):
 
 | Subject | Release |
@@ -63,12 +75,14 @@ decide the version (see [docs/release](docs/release/README.md)). Use
 | `docs:`, `ci:`, `build:`, `refactor:`, `test:` | patch, if the app changed |
 
 Write the subject in plain words for users; it becomes a line in the release notes. Keep each
-commit to one change, and squash fix-ups before merging.
+commit to one change, and squash fix-ups before merging. The full rules are in
+[.github/commit-message-instructions.md](.github/commit-message-instructions.md), which
+`.vscode/settings.json` hands to Copilot's commit message button in VS Code.
 
 ## Reporting bugs and ideas
 
 Use the [issue forms](https://github.com/YogeshSathasivam/wheelai/issues/new/choose). For bugs,
-include your macOS version, the WheelAI version (About) and the app you were writing
+include your OS and version, the WheelAI version (About) and the app you were writing
 in. Don't paste private text: describe it instead.
 
 Security problems go through [SECURITY.md](SECURITY.md), not public issues.

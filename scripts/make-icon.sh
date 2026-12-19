@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates assets/WheelAI.icns from assets/wheelai.svg. Run it after changing the logo and
-# commit both files; builds use the committed .icns so they don't need Quick Look.
+# commit both files; builds use the committed .icns so they don't need Quick Look. Then run
+# scripts/make-icon.ps1 on Windows to refresh assets/WheelAI.ico from the new .icns.
 #
 # Quick Look renders onto white, so the result is clipped to the icon's plate: the rounded square
 # at x/y 70, 884 wide, corner radius 214, that assets/wheelai.svg draws on Apple's 1024 grid. Keep

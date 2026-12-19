@@ -18,17 +18,26 @@ pub enum Glyph {
 }
 /// Pixels across, for a 22-point menu bar at 2×.
 const PX: usize = 44;
+/// The bitmaps drawn for the menu bar or tray. Windows picks the one for its small-icon size,
+/// 16 px at 100 % to 32 px at 200 %, and doesn't scale it.
+const SIZES: &[usize] = if cfg!(windows) {
+    &[16, 20, 24, 32]
+} else {
+    &[PX]
+};
 /// How long each wedge stays lit while working: once round the ring a second.
 const HOP: u128 = 125;
 /// How long the check shows after a rewrite lands.
 const CHECK: Duration = Duration::from_millis(2500);
 
 /// The glyph's pixels, `px` square: drawn on a 24-point grid and smoothed by sampling each pixel
-/// 16 times. In Orbit's teal, which shows on light and dark Windows taskbars; macOS draws it as a
-/// template, from its alpha alone, so dimmed parts are drawn fainter rather than in a colour.
+/// 16 times. In Orbit's teal; macOS and Windows draw it as a template, from its alpha alone, so
+/// dimmed parts are drawn fainter rather than in a colour. Tray sizes dim less, so the hop still
+/// reads at 16 px.
 pub fn pixels(px: usize, g: Glyph) -> Vec<u8> {
     const SS: usize = 4;
     let unit = 24. / px as f32;
+    let dim = if px <= 32 { 0.4 } else { 0.32 };
     let mut out = Vec::with_capacity(px * px * 4);
     for y in 0..px {
         for x in 0..px {
@@ -37,7 +46,7 @@ pub fn pixels(px: usize, g: Glyph) -> Vec<u8> {
                 for sx in 0..SS {
                     let gx = (x as f32 + (sx as f32 + 0.5) / SS as f32) * unit;
                     let gy = (y as f32 + (sy as f32 + 0.5) / SS as f32) * unit;
-                    ink += inked(gx, gy, g);
+                    ink += inked(gx, gy, g, dim);
                 }
             }
             out.extend([26, 156, 130, (ink * 255. / (SS * SS) as f32) as u8]);
@@ -45,9 +54,10 @@ pub fn pixels(px: usize, g: Glyph) -> Vec<u8> {
     }
     out
 }
-/// How strongly a point of the 24-point grid is inked, from 0 to 1. A wedge is an arc of radius
-/// 8 spanning 10°, 3.4 thick with round ends, which leaves a clear gap between wedges.
-fn inked(x: f32, y: f32, g: Glyph) -> f32 {
+/// How strongly a point of the 24-point grid is inked, from 0 to 1, with unlit wedges at `dim`.
+/// A wedge is an arc of radius 8 spanning 10°, 3.4 thick with round ends, which leaves a clear
+/// gap between wedges.
+fn inked(x: f32, y: f32, g: Glyph, dim: f32) -> f32 {
     let face = match g {
         Glyph::Done => near_path(x, y, &[(9.3, 12.1), (11.3, 14.1), (15., 10.2)]) <= 0.95,
         Glyph::Paused => [10., 14.]
@@ -74,7 +84,7 @@ fn inked(x: f32, y: f32, g: Glyph) -> f32 {
     }
     let wedge = (k as i32).rem_euclid(8) as u8;
     match g {
-        Glyph::Busy(lit) if lit != wedge => 0.32,
+        Glyph::Busy(lit) if lit != wedge => dim,
         Glyph::Paused => 0.5,
         _ => 1.,
     }
@@ -90,17 +100,15 @@ fn near_path(x: f32, y: f32, pts: &[(f32, f32)]) -> f32 {
         })
         .fold(f32::MAX, f32::min)
 }
-/// The tray icon for a glyph, drawn once and kept.
+/// The tray icon for a glyph, drawn once at each size and kept.
 pub fn icon(g: Glyph) -> TrayIcon {
-    static ALL: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    static ALL: OnceLock<Vec<Vec<Vec<u8>>>> = OnceLock::new();
     let all = ALL.get_or_init(|| {
-        let mut v = vec![
-            pixels(PX, Glyph::Idle),
-            pixels(PX, Glyph::Done),
-            pixels(PX, Glyph::Paused),
-        ];
-        v.extend((0..8).map(|n| pixels(PX, Glyph::Busy(n))));
-        v
+        let mut v = vec![Glyph::Idle, Glyph::Done, Glyph::Paused];
+        v.extend((0..8).map(Glyph::Busy));
+        v.into_iter()
+            .map(|g| SIZES.iter().map(|&px| pixels(px, g)).collect())
+            .collect()
     });
     let i = match g {
         Glyph::Idle => 0,
@@ -108,7 +116,16 @@ pub fn icon(g: Glyph) -> TrayIcon {
         Glyph::Paused => 2,
         Glyph::Busy(n) => 3 + n as usize % 8,
     };
-    TrayIcon::rgba(PX as u32, PX as u32, all[i].clone()).template(true)
+    let px = SIZES[0] as u32;
+    let first = TrayIcon::rgba(px, px, all[i][0].clone());
+    SIZES
+        .iter()
+        .zip(&all[i])
+        .skip(1)
+        .fold(first, |icon, (&px, p)| {
+            icon.with_rgba(px as u32, px as u32, p.clone())
+        })
+        .template(true)
 }
 impl State {
     /// Keeps the menu-bar glyph in step with what WheelAI is doing; called on every tick.
@@ -160,6 +177,16 @@ mod tests {
         // The right-hand wedge, the other way round.
         assert!(alpha(&right, 36, 22) > 200);
         assert!(alpha(&top, 36, 22) < 110);
+    }
+    #[test]
+    fn tray_sizes_keep_the_lit_wedge_apart() {
+        for px in [16, 20, 24, 32] {
+            // The middle of the top wedge, at grid point (12, 4).
+            let at = (4 * px / 24) * px + px / 2;
+            let lit = pixels(px, Glyph::Busy(0))[at * 4 + 3];
+            let dim = pixels(px, Glyph::Busy(2))[at * 4 + 3];
+            assert!(lit > 150 && dim < lit / 2 && dim > 0, "{px}: {lit} {dim}");
+        }
     }
     #[test]
     fn done_shows_a_check_and_paused_closes_the_eyes() {

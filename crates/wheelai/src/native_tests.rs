@@ -75,3 +75,11 @@ fn newer_edits_survive_undo() {
     s.restore();
     assert_eq!(s.scratch.text, "rewritten by hand");
 }
+#[test]
+fn window_never_shrinks_below_its_first_size_unless_the_screen_is_smaller() {
+    assert_eq!(min_window(None), WINDOW);
+    assert_eq!(min_window(Some((2560., 1400.))), WINDOW);
+    // 1080p at 150 %, taskbar left out: the height gives way so the window still fits.
+    assert_eq!(min_window(Some((1280., 672.))), (880., 624.));
+    assert_eq!(min_window(Some((300., 200.))), (420., 400.));
+}

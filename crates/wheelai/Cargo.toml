@@ -12,3 +12,13 @@ rune = {git="https://github.com/anomalyco/rune",rev="a2945c93b5ba65b8858d05b6083
 directories = "6"
 serde_json.workspace = true
 tempfile.workspace = true
+
+# Embeds the Windows icon, version info and manifest (build.rs); pure Rust, no rc.exe.
+[build-dependencies]
+rune-update = {git="https://github.com/anomalyco/rune",rev="a2945c93b5ba65b8858d05b6083b03eea579aaac",default-features=false,features=["win-resources"]}
+
+# Windows 11 Acrylic behind the overlay's glass, as macOS draws its own material there. Setup,
+# uninstall and the updater's install step come from Rune's per-user Windows installer.
+[target.'cfg(windows)'.dependencies]
+rune = {git="https://github.com/anomalyco/rune",rev="a2945c93b5ba65b8858d05b6083b03eea579aaac",features=["windows-system-material"]}
+rune-update = {git="https://github.com/anomalyco/rune",rev="a2945c93b5ba65b8858d05b6083b03eea579aaac",default-features=false,features=["win-install"]}

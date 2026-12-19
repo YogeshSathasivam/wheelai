@@ -6,10 +6,13 @@ mod login;
 mod mascot;
 #[cfg(test)]
 mod native_tests;
+mod os;
 mod pages;
 mod panel;
 mod providers;
 mod reaction;
+#[cfg(windows)]
+mod setup;
 mod shortcuts;
 mod status;
 mod tips;
@@ -112,6 +115,8 @@ struct State {
     rechecked: Instant,
     /// Whether Accessibility was asked for since launch: the guide's first step.
     asked_access: bool,
+    /// Whether one of WheelAI's shortcuts has fired since launch: the first step on Windows.
+    heard_shortcut: bool,
 }
 impl State {
     fn new() -> Self {
@@ -164,6 +169,7 @@ impl State {
             cheer: (None, None),
             rechecked: Instant::now(),
             asked_access: false,
+            heard_shortcut: false,
             scratch: TextEdit::new(SAMPLE),
             local: None,
             local_undo: None,
@@ -193,7 +199,8 @@ impl State {
     /// Stops any action and the AI before WheelAI quits, however the quit came.
     fn wind_down(&mut self) {
         self.cancel();
-        ai::shutdown()
+        ai::shutdown();
+        self.finish_update()
     }
     /// Shows the Shortcuts page in the main window.
     fn open_keys(&mut self) {
@@ -347,6 +354,18 @@ fn snapshot() -> bool {
 }
 /// The window's first size: half as much room again as the original 720 × 560.
 const WINDOW: (f32, f32) = (880., 690.);
+/// The title bar and borders around the window's content, with a little to spare.
+const FRAME: (f32, f32) = (16., 48.);
+/// The smallest the window can be: its first size, so a page never squeezes below its design.
+/// A screen with less room than that (a small laptop at a large scale) lowers it to what fits,
+/// never below Rune's own floor.
+fn min_window(work: Option<(f32, f32)>) -> (f32, f32) {
+    let Some((w, h)) = work else { return WINDOW };
+    (
+        WINDOW.0.min(w - FRAME.0).max(420.),
+        WINDOW.1.min(h - FRAME.1).max(400.),
+    )
+}
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = &[
@@ -389,12 +408,27 @@ const SCENES: &[Scene] = &[
     }),
 ];
 fn main() {
+    // Setup and uninstall end here; Settings ▸ Apps runs `wheelai.exe --uninstall`.
+    #[cfg(windows)]
+    if !snapshot() {
+        setup::run()
+    }
+    // A second launch brings the running WheelAI forward instead (`on_reopen`). macOS keeps
+    // its one copy through Launch Services.
+    #[cfg(windows)]
+    if !snapshot() && !rune::single_instance(setup::APP_ID) {
+        return;
+    }
+    // The window, the taskbar and Alt+Tab show the icon build.rs embeds (resource 1).
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
     let state = State::new();
     // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again, as it
     // does after every update: then the window opens with the steps.
     let quiet = state.settings.onboarding_done && !state.needs_access();
     let mut app = App::new(AppSpec {
         scenes: SCENES,
+        min_size: Some(min_window(wheelai_platform::work_area())),
         ..AppSpec::new("WheelAI", WINDOW, State::new, views::view)
     })
     .keep_running()
@@ -413,6 +447,14 @@ fn main() {
     })
     // ⌘Q and the Dock's Quit end here too.
     .on_quit(|s, _| s.wind_down());
+    #[cfg(windows)]
+    {
+        app = app.on_reopen(|s, _, tx| {
+            tx.animated();
+            s.show();
+            true
+        });
+    }
     let h = app.handle();
     h.set_color_scheme(ui::scheme(&state.settings.appearance));
     let overlay = app.overlay(
@@ -462,9 +504,14 @@ fn main() {
     });
     let trust = h.clone();
     let updates = h.clone();
+    #[cfg(windows)]
+    if !snapshot() {
+        shortcuts::keep_armed(h.clone())
+    }
     // Look for a new release shortly after launch, then every few hours.
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));
+        update::tidy();
         loop {
             updates.update(|s, _| {
                 if s.settings.auto_update {

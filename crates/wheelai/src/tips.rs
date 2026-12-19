@@ -82,7 +82,7 @@ const TIPS: [Tip; 9] = [
     },
 ];
 
-/// Hello for the hour, on this Mac's clock.
+/// Hello for the hour, on this computer's clock.
 fn hello(hour: u32) -> &'static str {
     match hour {
         5..=11 => "Good morning",

@@ -14,7 +14,8 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions
 `crates/wheelai/src/workflow.rs` drives one action from start to finish:
 
 1. **Capture.** A shortcut fires and `wheelai-platform` reads the focused element's selection
-   through the Accessibility API. Password fields and excluded apps are refused.
+   through the Accessibility API on macOS, or UI Automation on Windows. Password fields,
+   terminals and excluded apps are refused.
 2. **Choose.** The overlay (`panel.rs`) shows the wheel, a list or the instruction prompt. Quick
    Rephrase and per-action shortcuts skip this step.
 3. **Rewrite.** `wheelai-codex` sends only the selected text and the action's instruction to
@@ -57,14 +58,15 @@ credentials:
 | `panel.rs` | The overlay: wheel, list and prompts, and its keys |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
-| `welcome.rs` | The first run on Home: allow Accessibility, connect an AI, try a first rewrite |
+| `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
 | `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
-| `glyph.rs` | The menu-bar glyph and its states: ready, working, done and paused |
+| `glyph.rs` | The menu-bar and tray glyph and its states: ready, working, done and paused |
 | `icons.rs` | Every icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
-| `ui.rs` | Orbit's palette, type scale, icons and shared controls |
+| `ui.rs` | Orbit's palette, type scale, icons and shared controls; on Windows, the contrast-theme and Transparency-off palette (`for_system`) |
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
-| `login.rs` | Open at login through macOS Login Items |
+| `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
+| `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed |
 | `update.rs` | Automatic updates from GitHub Releases |
 
 ## Orbit
@@ -85,9 +87,9 @@ The overlay's wheel is Orbit itself, on its ink plate in both appearances: each 
 action, the coral wedge springs the short way round to the one picked, and Orbit's eyes follow
 it. The wedges bloom open one after another, and the picked action's name shows on a tag under
 the wheel, so the pointer stays at the wheel's centre. The arrow keys pull the pick one wedge
-towards their side of the wheel (Tab steps clockwise); once the keyboard is used, each wedge
-shows its number. The Actions page uses the same Orbit to arrange the wheel, and the list view
-and prompts show a small Orbit looking at them.
+towards their side of the wheel (Tab steps clockwise), and each wedge shows its number by its
+icon, so a pick by key needs no pointer. The Actions page uses the same Orbit to arrange the
+wheel, and the list view and prompts show a small Orbit looking at them.
 
 `mascot.rs` draws Orbit from vector shapes (plate, wedges, face, eyes) so each part moves on its
 own, at any size. Its moods:
@@ -155,12 +157,20 @@ shows Done). Each step reads live state, so a step done in System Settings or on
 ticks here too; `track_first_run` notices it on the next tick and Orbit cheers for a few
 seconds. **Skip for now** or **Done** ends it.
 
+Windows asks no permission for UI Automation, so its first step is **Check your shortcut**: the
+wheel's keycaps and **Press it now**, which opens the shortcut tester; the step ticks once a
+shortcut is heard (`State::heard_shortcut`) or a rewrite is done. When a Chinese, Japanese or
+Korean input method is installed and the wheel is on Ctrl+Space, which also switches input
+methods, the step offers **Use Ctrl+Shift+Space** instead. Below the footer, **Show me** opens
+the taskbar settings, since Windows tucks new tray icons into the overflow.
+
 ## Home after setup
 
-Home then opens with Orbit and a greeting for the hour on this Mac's clock (`rune::LocalTime`),
+Home then opens with Orbit and a greeting for the hour on the computer's clock (`rune::LocalTime`),
 with the wheel shortcut to remember, and a tip (`tips.rs`). Each time the window opens it shows
 the next of nine tips. The back and forward buttons beside the Tip heading step through them,
-and a tip about a page has a button to it. Status follows the Try it box.
+and a tip about a page has a button to it. Status follows the Try it box: the AI and, on macOS,
+Accessibility; on Windows, the wheel's shortcut and whether it's registered.
 
 When macOS no longer trusts the running build (`State::needs_access`: after an ad hoc signed
 update or a reinstall), WheelAI opens its window at launch instead of starting in the menu bar,
@@ -189,6 +199,9 @@ the AI) through `on_quit`.
 open), working (the ring dimmed and one wedge lit, hopping clockwise once a second), done (a
 check in place of the eyes, for 2.5 s) and paused (eyes shut, ring faded). The eleven images
 are drawn once; `State::show_glyph` swaps them on the 125 ms tick, only when the state changes.
+On Windows each image is drawn at 16, 20, 24 and 32 px, since the tray takes the bitmap for its
+small-icon size without scaling it, and the unlit wedges are less faint so the hop reads at
+16 px. Windows tints the template white or black to suit the taskbar.
 
 ## Your actions
 
@@ -202,7 +215,10 @@ a scrolling list of every app in `/Applications`, `/System/Applications` and `~/
 and one folder down in each (`wheelai_platform::installed_apps`), each with its icon and a
 checkbox. Ticking an app keeps it out by bundle ID; unticking removes any exclusion that names it
 by ID or by name. When a search matches no app, one button keeps WheelAI out of the typed name,
-which is how apps outside those folders, and every app on Windows for now, are added.
+which is how apps outside those folders are added. On Windows the picker lists the Start menu's
+All apps (the shell's Applications folder, `windows/apps.rs`) and keeps an app out by its
+executable name, or a Store app by its package family; installed web apps are left out, since
+they run inside the browser.
 
 Only each bundle's Info.plist and icon are read. A background thread reads the folders, then
 draws icons not yet drawn (`app_icon`: `NSWorkspace.iconForFile` drawn into a 64-pixel bitmap,
@@ -212,10 +228,16 @@ exclusions, so they show with their names and icons.
 
 When Codex or Copilot isn't installed, or isn't the signed build, the AI page shows the makers'
 own install commands to copy: their installer scripts first, which put the command in
-`~/.local/bin`, then Homebrew. `watch_ai` looks again every four seconds and only changes the
+`~/.local/bin`, then Homebrew. On Windows they're OpenAI's PowerShell installer and WinGet
+(`OpenAI.Codex`, `GitHub.Copilot`); a Codex too old for its Windows sandbox gets the same
+commands under "Update Codex". `watch_ai` looks again every four seconds and only changes the
 row when the result does.
 
 ## Window motion
+
+The window opens at 880 × 690 points and can grow but not shrink below that (`min_window` in
+`main.rs`). On a screen with less room for windows (`wheelai_platform::work_area`: the visible
+frame on macOS, the primary monitor's work area on Windows), the floor drops to what fits.
 
 A page is a list of sections (`ui::Page`). Each is keyed by the tab and the window's visit, so
 switching page or bringing the window forward plays a cascade: the title, then each section
@@ -224,7 +246,11 @@ up (`ui::arrive`). Changes that arrive in the background (an AI connecting, Acce
 granted, an update, a tick) commit with `Tx::animated`, so they move rather than snap. Status
 words crossfade, and the chosen sidebar icon springs up as the highlight slides to it.
 Small Orbits sit on an ink plate so they read on light surfaces. `assets/wheelai.svg` is the app
-icon; after changing it, run `scripts/make-icon.sh` and commit both it and `assets/WheelAI.icns`.
+icon; after changing it, run `scripts/make-icon.sh` and commit both it and `assets/WheelAI.icns`,
+then run `scripts/make-icon.ps1` on Windows and commit `assets/WheelAI.ico`. On Windows,
+`crates/wheelai/build.rs` embeds that icon, version info and `wheelai.exe.manifest` (per-monitor
+DPI v2, `asInvoker`) with Rune's `rune-update` `win-resources` emitter, and `main` hands the icon
+to Rune (`set_app_icon_resource`) for the window, the taskbar and Alt+Tab.
 
 The Appearance setting is applied app-wide (`ui::scheme`), not just to WheelAI's own colours, so
 the parts macOS draws (the overlay's frosted glass, menus, carets and text selection) match when
@@ -233,7 +259,7 @@ WheelAI's appearance differs from the system's.
 ## Updates
 
 `update.rs` runs only in release builds (`WHEELAI_VERSION` set at build time) that run from an
-installed `.app`. Every few hours it:
+installed `.app` (or, on Windows, from `%LOCALAPPDATA%\Programs\WheelAI`). Every few hours it:
 
 1. asks `api.github.com` for the latest release and compares versions;
 2. downloads `WheelAI-<version>-macos.zip` and its `.sha256`, only from this repository's release
@@ -246,8 +272,66 @@ installed `.app`. Every few hours it:
 
 The running process keeps its executable until it restarts, so nothing changes under the user.
 
+On Windows (`update/win.rs`) steps 1–3 are the same with `WheelAI-<version>-windows-<arch>.zip`
+and Authenticode: an installed exe signed with a certificate only takes an update signed by the
+same subject, and an unsigned one relies on HTTPS and the SHA-256. The update waits in
+`%LOCALAPPDATA%\Programs\.WheelAI-update`; on restart or quit the new exe installs itself with
+Rune's per-user installer (`setup.rs`), which closes WheelAI, swaps the folder and relaunches it.
+
+## Identifiers
+
+| Identifier | Used for |
+| --- | --- |
+| `app.WheelAI.WheelAI` | The macOS bundle ID, which Accessibility permission and the updater check |
+| `app.wheelai.desktop` | Rune's app ID: single instance, the tray; on Windows also the AppUserModelID and the Uninstall key |
+| `("app", "WheelAI", "WheelAI")` | The preferences folder |
+| `wheelai` | The Windows Run value for Open at login |
+| `app.WheelAI.Test` | The updater's test bundle |
+
+Don't change one that has shipped: macOS would forget Accessibility permission, Windows would
+lose the tray icon's place and leave a second Uninstall entry.
+
 ## Windows
 
-The platform layer has a Windows UI Automation probe and the app builds and passes its checks on
-Windows in CI, but selection capture and replacement aren't finished there yet. [docs/windows](../windows/README.md)
-is the plan for bringing the whole app to Windows.
+The same app, built from the same views, with a Windows platform layer underneath. The plan and
+every decision are in [docs/windows](../windows/README.md); what has been checked against real
+apps is in [compatibility.md](../windows/compatibility.md). Windows is released with macOS as a
+preview: a `setup.exe` and zip for x64 and arm64, made by `rune bundle`, and `scripts/install.ps1`.
+The exe is its own installer and uninstaller (`setup.rs`).
+
+**Reading and writing text** (`wheelai-platform/src/windows/`):
+
+- `worker.rs`: one thread owns UI Automation. Every call another app answers runs there with a
+  timeout, so a hung app can only hold up that thread, and the caller fails closed.
+- `target.rs`: refuses WheelAI itself, apps running as administrator, terminals (`terminals.rs`,
+  shared with macOS, which now refuses them too) and excluded apps, by executable or package
+  name, before any text is read.
+- `text.rs`: the focused element's `TextPattern` selection, after checking that it belongs to the
+  window in front and isn't a password. Only the selected range is read. A read from VS Code's
+  editor that may be cut short (`monaco.rs`, shared with macOS) is refused.
+- `write.rs`: rung R1 sends `EM_REPLACESEL` to classic edit windows, an undoable edit; anything
+  else gets rung R3, a paste. Before writing, the selection must still be the captured one; after,
+  the field is read back, and for a paste read again a moment later to make sure it stayed.
+  WheelAI's own Ctrl+V carries a marker (`INJECTED`) and waits for the
+  person to let go of modifier keys; if they're still held after half a second, nothing is
+  pasted.
+- `clipboard.rs`: the paste saves the clipboard first and restores it once the edit is
+  confirmed, unless something new was copied meanwhile. A clipboard that can't be put back
+  exactly isn't touched: the result is offered to copy instead.
+- `mod.rs`: the overlay never takes the foreground from a click (`WS_EX_NOACTIVATE`), and when
+  the wheel lets go of the keyboard, the app that had it gets it back (`return_keys`).
+- `system.rs`: installed keyboard layouts (the CJK check), what a chord types on the current
+  layout (the AltGr warning when recording) and opening `ms-settings:` pages.
+
+**Providers** (`wheelai-codex/src/win.rs`): each Codex or Copilot run, and Copilot's warm
+process, lives in a Job Object that kills everything it started when the run ends or WheelAI
+exits. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
+OpCo, LLC" or "GitHub, Inc."), checked with revocation; npm copies, signed by neither, are
+refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11
+24H2 and a recent Codex; otherwise Codex shows why and Copilot stays available.
+
+**The app** keeps one copy running (`rune::single_instance`; a second launch opens the window
+through `on_reopen`), re-registers shortcuts every 60 s, after sleep and on a keyboard-layout
+change (`shortcuts::keep_armed`), and turns Open at login on through the Run key only when
+running from `%LOCALAPPDATA%\Programs\WheelAI\`. Under a contrast theme, or with Transparency
+effects off, `ui::for_system` swaps the palette for the system colours or opaque fills.

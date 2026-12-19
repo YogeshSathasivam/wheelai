@@ -15,6 +15,7 @@
   <a href="https://github.com/YogeshSathasivam/wheelai/actions/workflows/release.yml"><img alt="Release" src="https://github.com/YogeshSathasivam/wheelai/actions/workflows/release.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/YogeshSathasivam/wheelai"></a>
   <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-black">
+  <img alt="Windows 11 (preview)" src="https://img.shields.io/badge/Windows%2011-preview-0078D4">
 </p>
 
 WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
@@ -79,6 +80,27 @@ Security**. Either way you do it once; updates install without it.
 WheelAI lives in the menu bar. While its window is open it also shows in the Dock; close it
 with ⌘W whenever you like and the shortcuts keep working. ⌘Q quits WheelAI.
 
+### Windows (preview)
+
+Paste this into PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/YogeshSathasivam/wheelai/main/scripts/install.ps1 | iex
+```
+
+Or download **WheelAI-*version*-windows-x64-setup.exe** (`-arm64-setup.exe` on Arm) from the
+[latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest) and run it. Either
+way WheelAI installs for you alone, with no administrator rights, and opens. It needs Windows 11,
+x64 or Arm. Until releases are code-signed, Windows may warn that it doesn't recognize the app:
+choose **More info ▸ Run anyway**. Remove it in **Settings ▸ Apps ▸ Installed apps**.
+
+It works as on the Mac, with Windows keys: <kbd>Ctrl</kbd> <kbd>Space</kbd> opens the wheel,
+double-tap <kbd>Right Shift</kbd> to rephrase, and WheelAI lives in the taskbar corner. No
+permission is needed, but WheelAI can't edit apps running as administrator, or terminals. Install
+Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later) or Copilot with
+`winget install GitHub.Copilot`; copies installed with npm aren't signed by their makers and are
+refused. [docs/windows](docs/windows/README.md) has the plan and what's been tested.
+
 ## Use
 
 | Do this | To |
@@ -103,8 +125,8 @@ appears when the text is replaced, and Orbit's eyes close while it's paused.
 ## Updates
 
 Release builds check GitHub every few hours, download a new version, verify it and install it
-over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu and on the Home
-page. Turn this off, or check by hand, in **Settings ▸ Updates**.
+over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu (the taskbar
+corner on Windows) and on the Home page. Turn this off, or check by hand, in **Settings ▸ Updates**.
 
 If macOS asks for Accessibility again after an update, WheelAI opens with the steps on Home:
 remove the old WheelAI from the Accessibility list, then click **Allow…** and switch it on.
@@ -137,6 +159,19 @@ scripts/install-macos.sh
 Source builds are development builds: they don't update themselves. Each new build has a new
 signature, so macOS asks for Accessibility again after you reinstall. Remove WheelAI from the
 Accessibility list and click **Allow…** again.
+
+### Windows (preview)
+
+You need Windows 11, the Visual Studio Build Tools with the C++ workload and
+[rustup](https://rustup.rs):
+
+```powershell
+git clone https://github.com/YogeshSathasivam/wheelai.git
+cd wheelai
+cargo run -p wheelai
+```
+
+As on the Mac, source builds don't update themselves.
 
 ## Project layout
 

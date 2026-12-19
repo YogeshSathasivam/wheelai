@@ -1,8 +1,9 @@
 name: Release
 
 # Every push to main that changes the app is checked, versioned from its commit messages
-# (scripts/next-version.sh), built as a universal macOS app and published as a GitHub release.
-# Installed copies of WheelAI pick the release up through their updater.
+# (scripts/next-version.sh), built as a universal macOS app and as Windows x64 and arm64 builds,
+# and published as one GitHub release. Installed copies of WheelAI pick the release up through
+# their updater.
 on:
   push:
     branches: [main]
@@ -13,7 +14,9 @@ on:
       - ".github/pull_request_template.md"
       - ".github/dependabot.yml"
       - "LICENSE"
+      - ".vscode/**"
       - "scripts/install.sh"
+      - "scripts/install.ps1"
   workflow_dispatch:
 
 permissions:
@@ -105,8 +108,83 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # A failed Windows build fails the release, so no release ships for one system only.
+  build-windows:
+    needs: [checks, version]
+    if: needs.version.outputs.version != ''
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      WHEELAI_VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release
+      - name: Install rune-cli at the pinned Rune revision
+        run: |
+          $rev = [regex]::Match((Get-Content -Raw Cargo.toml), 'anomalyco/rune",rev="([0-9a-f]{40})"').Groups[1].Value
+          if (-not $rev) { throw "Couldn't find the Rune revision in Cargo.toml" }
+          cargo install rune-cli --git https://github.com/anomalyco/rune --rev $rev --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Load the signing certificate
+        env:
+          WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_SIGNING_CERT) {
+            echo "::warning::No Windows signing certificate. This release is unsigned, so SmartScreen warns before the setup runs. See docs/release/README.md."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT))
+          "WINDOWS_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          "WINDOWS_SIGN_PFX_PASS=$env:WINDOWS_SIGNING_PASSWORD" >> $env:GITHUB_ENV
+          "WINDOWS_SIGN_TIMESTAMP_URL=http://timestamp.digicert.com" >> $env:GITHUB_ENV
+          "WHEELAI_SIGN=1" >> $env:GITHUB_ENV
+      - name: Build and package
+        run: |
+          $sign = if ($env:WHEELAI_SIGN) { @('--sign') } else { @() }
+          New-Item -ItemType Directory dist | Out-Null
+          foreach ($t in @(@{ triple = 'x86_64-pc-windows-msvc'; arch = 'x64' }, @{ triple = 'aarch64-pc-windows-msvc'; arch = 'arm64' })) {
+            cargo build --release --locked -p wheelai --target $t.triple
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $exe = "target/$($t.triple)/release/wheelai.exe"
+            $built = (Get-Item $exe).VersionInfo.ProductVersion
+            if ($built -ne $env:VERSION) { throw "$exe says it is $built, not $env:VERSION" }
+            $out = Join-Path $env:RUNNER_TEMP "bundle-$($t.arch)"
+            Push-Location crates/wheelai
+            rune bundle --bin-path "../../$exe" --target $t.triple --version $env:VERSION --format win-zip,win-setup --out-dir $out @sign
+            $code = $LASTEXITCODE
+            Pop-Location
+            if ($code) { exit $code }
+            $zip = @(Get-ChildItem $out -Filter *.zip)
+            $setup = @(Get-ChildItem $out -Filter *-setup.exe)
+            if ($zip.Count -ne 1 -or $setup.Count -ne 1) { throw "rune bundle didn't make one zip and one setup.exe for $($t.arch)" }
+            Copy-Item $zip[0].FullName "dist/WheelAI-$env:VERSION-windows-$($t.arch).zip"
+            Copy-Item $setup[0].FullName "dist/WheelAI-$env:VERSION-windows-$($t.arch)-setup.exe"
+          }
+          foreach ($f in @(Get-ChildItem dist -File)) {
+            $hash = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLowerInvariant()
+            [IO.File]::WriteAllText("$($f.FullName).sha256", "$hash  $($f.Name)`n")
+          }
+          Get-ChildItem dist | Format-Table Name, Length
+          Get-AuthenticodeSignature dist/*.exe | Format-Table Status, StatusMessage, Path
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
   publish:
-    needs: [version, build-macos]
+    needs: [version, build-macos, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -120,6 +198,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
           path: dist
       - name: Publish the release
         run: |
