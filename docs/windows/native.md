@@ -350,13 +350,21 @@ and nothing needs doing.
   palette for the first release (exact parity, and the contrast test holds), and try Mica after the
   release.
 - **Size:** the same 880×690 logical px (Rune is DPI-aware).
-- **Taskbar:** `.accessory()` and `set_dock_icon` do nothing on Windows. While the window is open
-  it has a taskbar button (like the Dock icon on macOS); when it's closed, WheelAI lives in the
+- **Taskbar:** `.accessory()`, `set_dock_icon` and `.standard_menus()` are macOS only and do
+  nothing on Windows (checked in Rune `a2945c9`), so `State::show`, `on_close` and
+  `finish_first_run` need no Windows branch. While the window is open it has a taskbar button (the
+  Windows counterpart of the Dock icon macOS now shows); when it's closed, WheelAI lives in the
   tray. Set an explicit AppUserModelID (`WheelAI.WheelAI`) so taskbar grouping and any future
   notifications are stable.
-- **Close (X):** closes the window and keeps running, as on macOS. The first time, the Done step of
-  first run already explains this: "WheelAI keeps running from the taskbar corner." Quit is in the
-  tray menu and in Settings.
+- **Close (X), Alt+F4:** close the window and keep running, as ⌘W does on macOS. Don't add Ctrl+W:
+  it isn't a Windows window convention, and text fields own it in some layouts. The first time, the
+  Done step of first run already explains this: "WheelAI keeps running from the taskbar corner."
+- **Quit:** in the tray menu and in Settings; Windows has no ⌘Q equivalent to add. Every quit runs
+  `on_quit` and so `State::wind_down` (cancel the action, `ai::shutdown`), and Rune runs it on a
+  sign-out or shutdown too (`WM_QUERYENDSESSION`, or `WM_ENDSESSION` alone). Windows may end the
+  process once the hook returns, so `wind_down` must stay synchronous and finish in well under a
+  second: on Windows, `ai::shutdown` closes the Job Objects (§12.3) instead of waiting for
+  children to exit.
 
 ### 9.3 One instance
 

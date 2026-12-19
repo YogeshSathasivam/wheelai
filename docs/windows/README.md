@@ -8,7 +8,8 @@ and its personalities, custom actions, per-action shortcuts, Never use in, updat
 login. Where Windows is different, it should feel native to Windows without looking like a
 different product.
 
-This plan was written on 18 December 2026 against `main` at `9dc809a` (v0.7.0) and Rune `a2945c9`.
+This plan was written on 18 December 2026 against `main` at `9dc809a` (v0.7.0) and Rune `a2945c9`,
+and updated on 19 December 2026 for the macOS changes up to `16d6789` (§1.1).
 It draws on:
 - a full inventory of the macOS-specific code;
 - an audit of Rune's Windows backend at that revision;
@@ -77,6 +78,19 @@ Rune already provides these on Windows, and WheelAI uses them through the same A
 - `open_url`, `popup_menu`, `LocalTime`, single instance, Open at login (the HKCU Run key) and the credential store;
 - `--snap` snapshots, with D3D12 and a WARP fallback.
 
+### 1.1 macOS changes since `9dc809a`
+
+Two fixes landed on macOS after this plan was first written. Each one changes what Windows has to
+match:
+
+| Change on macOS | Commit | What it means for Windows | Where |
+| --- | --- | --- | --- |
+| The open window shows a Dock icon and the app menu (`set_dock_icon(true)` in `State::show`); closing it or finishing the first run goes back to the menu bar only. `standard_menus()` adds ⌘W and the Edit keys | `cecb493` | All three Rune calls (`accessory`, `set_dock_icon`, `standard_menus`) are macOS only and do nothing on Windows. The window's own taskbar button is the Windows equivalent; Alt+F4 and the close button go through the same `on_close` | [§9.2](native.md#92-the-main-window) |
+| Every quit (⌘Q, the Dock, the tray, Settings, Restart to Update) runs `State::wind_down`: cancel the action, then `ai::shutdown`, through `on_quit` | `cecb493` | Rune's `on_quit` also fires on a Windows sign-out or shutdown (`WM_QUERYENDSESSION`/`WM_ENDSESSION`), and Windows may end the process as soon as it returns, so `wind_down` must stay synchronous and quick. The Job Object (§12.3) is the backstop if it doesn't finish | [§9.2](native.md#92-the-main-window), [§12.3](app.md#123-running-them-spawnrs), [§14.4](app.md#144-the-updater-on-windows-updatewindowsrs) |
+| After an update macOS stops trusting the new build: WheelAI opens its window at launch and Home shows **Allow Accessibility again** (`welcome::regrant`, the `access` scene). First-run step 1 tells people to remove the old entry once they've clicked Allow… (`asked_access`) | `cecb493`, `16d6789` | No Accessibility switch on Windows. `needs_access()` is already `cfg!(target_os = "macos") && !trusted`, so Windows always starts quietly in the tray after setup and never shows the card. The step 1 hint goes with the macOS step 1 when W1 swaps in "Check your shortcut" | [§11.1](app.md#111-first-run-welcomers) |
+| Codex: any signed version runs. The `--version` pin is gone; WheelAI switches off every feature the installed Codex lists as enabled, accepts dotted feature names, and its `exec --json` reader skips notices, reasoning, streamed updates and commentary, takes one final answer and refuses any tool | `16d6789` | One rule on both systems, so there's no Codex pin to keep in step. But switching off every enabled feature also switches off `prefer_mxc`, Codex's Windows sandbox selection, which is a feature flag. That needs a W0 gate. Both parsers already accept CRLF output | [§12.1–12.3](app.md#12-providers-codex-and-copilot-on-windows) |
+| Copilot keeps its tested-version check; `version_note` now applies to Copilot only | `16d6789` | Unchanged for Windows | [§12.2](app.md#122-finding-and-trusting-the-binary) |
+
 ## 2. Principles
 
 1. **Same product.** The same Orbit, palette, motion, wording (except where the OS differs), pages
@@ -127,7 +141,10 @@ Rune already provides these on Windows, and WheelAI uses them through the same A
 | Appearance: System/Light/Dark | `set_color_scheme` | Same (Rune) | — |
 | Reduce Motion, Reduce Transparency, Increase Contrast | macOS settings | Animation effects, Transparency effects, Contrast themes (Rune) | Contrast palette (§10.3) |
 | First run | Accessibility, AI, first rewrite | Shortcut check, AI, first rewrite (§11.1) | Step 1 content |
-| Connect AI | Codex, Copilot (code-signed) | Same CLIs; Authenticode check (§12) | New discovery, verification, spawning |
+| Access lost after an update | Window opens at launch; Home shows **Allow Accessibility again** | Not needed: no permission to lose (§11.1) | None |
+| Window open: app icon and keys | Dock icon and app menu; ⌘W closes, ⌘Q quits | Taskbar button; Alt+F4 or the close button closes; Quit from the tray or Settings (§9.2) | None (Rune calls are no-ops) |
+| Quitting stops the action and the AI | `wind_down` from every quit path | Same, plus sign-out and shutdown; Job Object as backstop (§9.2) | Check it's quick |
+| Connect AI | Codex (any signed version), Copilot (tested line), both code-signed | Same CLIs; Authenticode check (§12) | New discovery, verification, spawning; `prefer_mxc` gate |
 | Install help | curl, brew | PowerShell, winget (§12.4) | Wording and commands |
 | Never use in picker | /Applications, NSWorkspace icons | Start menu apps folder, shell icons (§13) | New |
 | Open at login | Login Items | HKCU Run, StartupApproved (Rune) | Install check, wording |
@@ -207,7 +224,7 @@ so the worker never waits on the UI thread and can't deadlock with it.
 | **D3** | Minimum Windows | **Windows 11 22H2+** supported, Windows 10 22H2 best effort | Acrylic, Mica and the Codex sandbox; Windows 10 is out of mainstream support |
 | **D4** | Code signing | **SignPath Foundation** if an OSS licence is chosen; otherwise **OV with a cloud key** | Smart App Control and SmartScreen; Azure Artifact Signing is limited to US and Canadian individuals |
 | **D5** | Distribution | Per-user **setup.exe plus zip plus `install.ps1`**; winget later; MSIX/Store later | Keeps the self-updater; no admin rights |
-| **D6** | Providers whose Windows binaries can't be verified, or whose sandbox needs admin | **Block, and explain**; revisit with pinned hashes or attestations | Fail closed, as on macOS |
+| **D6** | Providers whose Windows binaries can't be verified, whose sandbox needs admin, or whose sandbox is weaker once WheelAI switches their features off (`prefer_mxc`, §12.3) | **Block, and explain**; revisit with pinned hashes or attestations | Fail closed, as on macOS |
 | **D7** | Tray icon colour | **Monochrome template** | Windows 11 convention, readable on both taskbars |
 | **D8** | Arm64 | **Yes**, x64 and arm64 from the first release | Copilot+ PCs; Codex and Copilot ship arm64 |
 | **D9** | Rune gaps | **Propose upstream and work around in WheelAI** until a new pin lands | AGENTS.md: pin Rune deliberately |
@@ -238,6 +255,8 @@ Windows 10 22H2:
    - install locations;
    - Authenticode status and signer subjects;
    - `codex exec --sandbox read-only` with no admin;
+   - which features `codex features list` shows as enabled on Windows, and which sandbox
+     `exec` uses once WheelAI has switched them all off, `prefer_mxc` included (§12.3);
    - where Copilot keeps its token;
    - `login` with no console.
 6. Rune: the `windows-system-material` look, the fallback signal, tray sizes, single instance, the
@@ -263,8 +282,9 @@ every **(verify)** in this plan; D1–D6 decided.
 - Discovery paths, install help, sign-in.
 - Copilot's warm process under a job.
 
-**Exit:** P1–P9 pass; the live provider tests (`WHEELAI_PROBE`) pass on Windows; Task Manager
-shows no orphans after 100 cancels.
+**Exit:** P1–P11 pass; the live provider tests (`WHEELAI_PROBE`) pass on Windows with the current
+Codex and Copilot releases; Task Manager shows no orphans after 100 cancels, or after quitting or
+signing out mid-request.
 
 ### W3: Reaching every app, about 2–3 weeks
 
@@ -281,9 +301,9 @@ focus-race runs, there are zero edits in the wrong place and zero lost clipboard
 - Keyboard layout and AltGr handling; CJK default; single instance; Open at login.
 - The app picker (AppsFolder); per-page snapshot review at 100–200 %; Narrator audit.
 
-**Exit:** S1–S9 and L1–L16 pass; Windows snapshots for every scene in both themes and with every
-`--prefer` setting are reviewed and committed; the contrast test covers the Windows fallback
-fills.
+**Exit:** S1–S9 and L1–L20 pass; Windows snapshots for every scene in both themes and with every
+`--prefer` setting are reviewed and committed (on Windows the `access` scene should match
+`ready`); the contrast test covers the Windows fallback fills.
 
 ### W5: Packaging, signing, updates, about 1–2 weeks
 
@@ -320,7 +340,8 @@ release notes updated.
   - version and asset name parsing.
 - `installed_apps()` on the runner returns a non-empty, sorted, deduped list without WheelAI
   (Notepad, or whichever app is present on Windows Server; adjust the assertion).
-- Snapshot smoke for every scene under WARP.
+- Snapshot smoke for every scene under WARP. `access` renders Home after setup with the tip, not
+  the macOS Accessibility card.
 - `wheelai-core` safety tests already run on both systems; that stays.
 
 ### 18.2 Ignored native tests (run by hand, as on macOS)
@@ -365,6 +386,7 @@ Animation effects off and Transparency off. Record the results in `docs/windows/
 | Antivirus flags a keyboard-hooking, clipboard-using, UIA-reading app | High | Signing, hook only while needed, Defender submission, no network but GitHub and the providers |
 | SmartScreen or Smart App Control blocks installs | High | D4 signing; documented guidance |
 | Codex's Windows sandbox needs admin or is weaker | High | D6 gate; Copilot still available |
+| Switching off every enabled Codex feature also turns off `prefer_mxc` on Windows | High | W0 gate (§12.3); WheelAI gives Codex no tools and refuses any tool event either way |
 | Provider binaries aren't Authenticode-signed | Medium/high | D6; pinned hashes or attestations as a follow-up |
 | Ctrl+Space conflicts | Medium | D2 detection and alternative |
 | Rune pre-release changes | Medium | Pin; upstream fixes; CI on both systems |
@@ -394,7 +416,9 @@ Update these as each phase ships (AGENTS.md: keep docs current):
 - **README.md:** platform badge ("macOS 13+ · Windows 11"); Windows install (PowerShell line,
   setup.exe); Windows keycaps where shortcuts are mentioned; requirements.
 - **CONTRIBUTING.md:** Windows setup (rustup MSVC, Visual Studio Build Tools, Windows SDK),
-  running the Windows ignored tests, bug reports ask for the OS and version.
+  running the Windows ignored tests, the Codex live probe in PowerShell
+  (`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-codex live_probe -- --ignored --nocapture`),
+  bug reports ask for the OS and version.
 - **docs/architecture/README.md:** the Windows section, rewritten from §4–§7; identifiers (§14.7);
   the `os.rs` table; the Windows tray and first-run notes.
 - **docs/testing/README.md:** §18.4 notes; Windows snapshot commands; manual matrix pointer.

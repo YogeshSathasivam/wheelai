@@ -92,6 +92,14 @@ there. Three steps keep the same shape and the same Orbit cheer:
 - the Orbit Oops face on Home never shows for a missing permission;
 - `Fix::Access` is never produced.
 
+The macOS-only way back after an update needs nothing on Windows, where there's no permission to
+lose:
+- `State::needs_access()` is `cfg!(target_os = "macos") && !trusted`, so after setup WheelAI
+  always starts in the tray, and Home never shows **Allow Accessibility again**
+  (`welcome::regrant`).
+- Step 1's "Already on in the list? Select WheelAI, click −…" hint (shown once `asked_access` is
+  set) belongs to the macOS step 1 and goes with it when Windows swaps in "Check your shortcut".
+
 ### 11.2 Settings that change meaning
 
 | Setting | Windows behaviour |
@@ -126,7 +134,8 @@ there. Three steps keep the same shape and the same Orbit cheer:
   - Installs: a PowerShell script, `npm i -g @openai/codex`, or the GitHub release `.exe` (x64 and
     arm64).
   - Sign-in: ChatGPT or an API key.
-  - Latest release `rust-v0.179.0`; WheelAI pins `codex-cli 0.147.0`.
+  - Latest release `rust-v0.179.0`. Since `16d6789` WheelAI runs any signed Codex release; it was
+    checked end to end with 0.147.0 and 0.179.0 on macOS.
 - **Copilot CLI**
   - Installs: `winget install GitHub.Copilot` or npm (Node 22+). The script installer is
     macOS/Linux only.
@@ -164,8 +173,13 @@ there. Three steps keep the same shape and the same Orbit cheer:
     if the project publishes one.
   - Never "trust whatever is on PATH".
 
-**Version check:** the same exact-version and prefix checks. Codex's pin should move to a tested
-version on both systems together; one pin, not one per OS.
+**Version check:**
+- **Codex** has none on either system since `16d6789`. What keeps any release safe is the same on
+  Windows: WheelAI reads `codex features list` and switches off everything enabled except
+  `enable_request_compression` and `fast_mode`, and the `exec --json` reader takes one final answer
+  and refuses any tool. Both parsers already accept CRLF output.
+- **Copilot** keeps the same tested-version prefix check, and `version_note` explains it, on both
+  systems. One tested line, not one per OS.
 
 ### 12.3 Running them (`spawn.rs`)
 
@@ -187,6 +201,14 @@ version on both systems together; one pin, not one per OS.
     than macOS, WheelAI must not trigger it. Codex then shows as "Needs setup in Codex", with the
     maker's instructions, or is blocked on that OS (D6).
   - Never pass a weaker sandbox to make it work.
+- **Gate (W0): `prefer_mxc` is a feature flag.** Codex picks its MXC sandbox through
+  `[features] prefer_mxc` (checked 19 Dec 2026), and WheelAI switches off every enabled feature it
+  doesn't keep. On Windows that may leave Codex on the legacy selection: `elevated`, which needs
+  admin setup, or `unelevated`, which is weaker. Record what `features list` reports and which
+  sandbox `exec` actually uses. WheelAI gives Codex no tools and refuses any tool event, so the
+  sandbox is a second line, but keeping `prefer_mxc` on Windows is a change to provider isolation:
+  check the current upstream docs, then decide it with D6. Never turn on a feature that isn't
+  already enabled.
 - **Sign-in:** `codex login` with `CREATE_NO_WINDOW`; the CLI opens the browser **(verify it does
   without a console)**. Same 300 s limit.
 
@@ -357,7 +379,8 @@ The same flow and the same fail-closed rules as macOS:
 8. Ready(v): the same "Restart to Update" in the tray, Home and Settings.
 9. **Restart:** start the new exe with `--after-update <pid>`. It waits for the old process to
    exit (`OpenProcess(SYNCHRONIZE)` plus a wait with a 30 s cap), then starts normally. The old
-   process quits after calling `ai::shutdown`. Single instance (§9.3) has to tolerate this brief
+   process quits through `State::wind_down` (cancel the action, `ai::shutdown`), as every quit does
+   since `cecb493`. Single instance (§9.3) has to tolerate this brief
    overlap: the new process claims the pipe only after the wait.
 
 Settings ▸ Updates shows when `update::supported()` is true: a release build, running from the
@@ -496,6 +519,8 @@ macOS.
 | L16 | Narrator | Reads the wheel's actions, capsule changes (live region) and page controls |
 | L17 | Full-screen video or a borderless game in front | Overlay shows above it. Exclusive-fullscreen games may minimize, so suggest adding games to Never use in |
 | L18 | Window snapped, maximized or on a monitor that was unplugged | Reopens on a visible monitor at its last size |
+| L19 | Quit from the tray or Settings, or sign out of Windows, while an action is running | The action is cancelled and no Codex or Copilot process is left in Task Manager |
+| L20 | Launch after an update, with setup done | Starts in the tray; no Accessibility card or step (macOS only) |
 
 ### 15.5 Providers
 
@@ -503,7 +528,7 @@ macOS.
 | --- | --- | --- |
 | P1 | Neither installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
 | P2 | npm copy only | "Install the signed …" help; never runs it |
-| P3 | Signed copy of the wrong version | Same message as macOS |
+| P3 | Signed Copilot outside the tested line; a Codex release WheelAI hasn't seen | Copilot: same message as macOS. Codex: runs, with every enabled feature off |
 | P4 | Signed out | "Sign in to Codex"; sign-in opens the browser with no console flash |
 | P5 | Codex sandbox needs admin setup | Codex shows needs-setup or blocked (D6); Copilot still works |
 | P6 | Cancel mid-request | The process tree is killed (Job Object); no orphans in Task Manager |
@@ -511,6 +536,7 @@ macOS.
 | P8 | Usage limit or offline | Same handover rules and messages |
 | P9 | Tamil-named Windows user, OneDrive-redirected Documents | Spawning and paths work |
 | P10 | Corporate proxy | AI CLIs use their own proxy settings; updater through curl **(verify)** |
+| P11 | Codex with `prefer_mxc` enabled, on a 24H2 device with MXC | The sandbox `exec` uses is the one D6 accepts; otherwise Codex shows as blocked (§12.3) |
 
 ### 15.6 Updates and install
 
