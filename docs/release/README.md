@@ -12,7 +12,7 @@ Releases are automatic. Every push to `main` that changes the app runs
    for Apple silicon and Intel, with the version in `Info.plist` and in the binary
    (`WHEELAI_VERSION`), and signs it. At the same time the `build-windows` job builds `wheelai.exe`
    for x64 and arm64 with the same version and packs each with `rune bundle` (from `rune-cli` at
-   the Rune revision in `Cargo.toml`) as a zip and a `setup.exe`, signed when the Windows secrets
+   the Rune revision in `Cargo.lock`) as a zip and a `setup.exe`, signed when the Windows secrets
    exist.
 4. **Publish:** once both builds pass, the macOS app as a `.zip` (which the updater and installer
    use) and as a `.dmg` ([`scripts/make-dmg.sh`](../../scripts/make-dmg.sh)), and the Windows

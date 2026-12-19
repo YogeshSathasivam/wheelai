@@ -130,8 +130,10 @@ jobs:
           key: release
       - name: Install rune-cli at the pinned Rune revision
         run: |
-          $rev = [regex]::Match((Get-Content -Raw Cargo.toml), 'anomalyco/rune",rev="([0-9a-f]{40})"').Groups[1].Value
-          if (-not $rev) { throw "Couldn't find the Rune revision in Cargo.toml" }
+          # Cargo.lock records the Rune revision the app builds with; one revision, or stop.
+          $revs = @([regex]::Matches((Get-Content -Raw Cargo.lock), 'git\+https://github\.com/anomalyco/rune\?rev=([0-9a-f]{40})') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+          if ($revs.Count -ne 1) { throw "Expected one Rune revision in Cargo.lock, found $($revs.Count)" }
+          $rev = $revs[0]
           cargo install rune-cli --git https://github.com/anomalyco/rune --rev $rev --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Load the signing certificate

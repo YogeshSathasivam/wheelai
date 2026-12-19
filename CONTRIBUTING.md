@@ -21,7 +21,7 @@ SDK) and rustup with the default MSVC toolchain, then `cargo run -p wheelai`. No
 needed. Open at login works only for a copy at `%LOCALAPPDATA%\Programs\WheelAI\wheelai.exe`.
 The Codex live probe in PowerShell is
 `$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-codex live_probe -- --ignored --nocapture`.
-To try the installer, install `rune-cli` at the Rune revision in `Cargo.toml`, then run
+To try the installer, install `rune-cli` at the Rune revision in `Cargo.lock`, then run
 `rune bundle --bin-path ..\..\target\release\wheelai.exe --format win-setup --out-dir <folder>`
 from `crates\wheelai` and open the setup.exe. `wheelai.exe --uninstall` removes it again.
 
