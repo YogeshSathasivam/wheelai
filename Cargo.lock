@@ -767,6 +767,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-sha"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=a2945c93b5ba65b8858d05b6083b03eea579aaac#a2945c93b5ba65b8858d05b6083b03eea579aaac"
+
+[[package]]
 name = "rune-shape"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=a2945c93b5ba65b8858d05b6083b03eea579aaac#a2945c93b5ba65b8858d05b6083b03eea579aaac"
@@ -947,6 +952,18 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=a2945c93b5ba65b8858d05b6083b03eea579aaac#a2945c93b5ba65b8858d05b6083b03eea579aaac"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "rune-update"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=a2945c93b5ba65b8858d05b6083b03eea579aaac#a2945c93b5ba65b8858d05b6083b03eea579aaac"
+dependencies = [
+ "rune-core",
+ "rune-deflate",
+ "rune-json",
+ "rune-sha",
+ "rune-win32",
 ]
 
 [[package]]
@@ -1226,6 +1243,7 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "rune",
+ "rune-update",
  "serde_json",
  "tempfile",
  "wheelai-codex",
@@ -1242,6 +1260,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "wheelai-core",
+ "windows",
 ]
 
 [[package]]
