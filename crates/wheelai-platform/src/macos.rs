@@ -1,5 +1,6 @@
 //! Selections through the macOS Accessibility API. AX objects stay on their owning thread.
 //! Password fields, WheelAI itself and excluded apps are refused, and every edit is read back.
+use crate::plain;
 use accessibility_sys::*;
 use core_foundation::{
     base::{CFRange, CFType, CFTypeRef, TCFType},
@@ -18,6 +19,8 @@ unsafe extern "C" {
 pub fn trusted() -> bool {
     unsafe { AXIsProcessTrusted() }
 }
+/// Nothing to note on macOS: the panel takes keys without activating WheelAI.
+pub fn note_keys() {}
 /// Gives typing back to the app the user was in. The overlay takes the keyboard for the wheel
 /// and the prompts, and Rune cannot release it on macOS, so Return after an action would reach
 /// WheelAI instead of, say, the chat being edited. Ordering the key panel out and straight back
@@ -35,6 +38,14 @@ pub fn return_keys() {
         window.orderOut(None);
         window.orderFrontRegardless();
     }
+}
+/// The main screen's room for windows, the menu bar and Dock left out, in points.
+pub fn work_area() -> Option<(f32, f32)> {
+    let mtm = objc2::MainThreadMarker::new()?;
+    let size = objc2_app_kit::NSScreen::mainScreen(mtm)?
+        .visibleFrame()
+        .size;
+    Some((size.width as f32, size.height as f32))
 }
 /// Asks macOS to list this exact build under Accessibility and show its permission prompt.
 /// Opening System Settings alone is not enough after a rebuild: the old entry stays matched to
@@ -197,6 +208,21 @@ fn reveal(root: &CFType, pid: i32, patient: bool) -> Check<CFType> {
     }
     Err("Click into some text first")
 }
+/// A web field's DOM classes, space-separated; empty outside web content.
+fn classes(field: &CFType) -> String {
+    let Some(list) = attr(field, "AXDOMClassList")
+        .ok()
+        .and_then(|v| v.downcast::<core_foundation::array::CFArray>())
+    else {
+        return String::new();
+    };
+    list.iter()
+        .filter(|v| !v.is_null())
+        .filter_map(|v| unsafe { CFType::wrap_under_get_rule(*v) }.downcast::<CFString>())
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
     if !trusted() {
         return Err("Allow Accessibility for WheelAI in System Settings");
@@ -218,6 +244,10 @@ fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
         return Err("Cannot verify source");
     }
     let (name, id, exe) = app(pid)?;
+    if crate::terminals::is_terminal(&[&id]) || crate::terminals::is_web_terminal(&classes(&field))
+    {
+        return Err(crate::terminals::REFUSED);
+    }
     if excluded.iter().any(|e| {
         [&name, &id, &exe]
             .iter()
@@ -321,6 +351,9 @@ fn around(field: &CFType, span: CFRange) -> Around {
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
     let Marker { focus, range: r } = find(excluded, true)?;
     let content = read(&focus.field, r)?;
+    if crate::monaco::partial(&classes(&focus.field), &content) {
+        return Err(crate::monaco::REFUSED);
+    }
     validate_text(&content)?;
     let around = around(&focus.field, r);
     Ok(Snapshot {
@@ -329,12 +362,6 @@ pub fn capture(excluded: &[String]) -> Check<Snapshot> {
         content,
         around,
     })
-}
-/// Text as apps store it back: some turn line breaks into `\r` or spaces into no-break spaces.
-fn plain(s: &str) -> String {
-    s.replace("\r\n", "\n")
-        .replace(['\r', '\u{2028}', '\u{2029}'], "\n")
-        .replace('\u{a0}', " ")
 }
 /// Apps, by process, that ignored a direct edit and took a paste: later edits paste at once
 /// instead of waiting to see the direct edit fail. Every paste is still verified.
