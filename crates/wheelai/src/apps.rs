@@ -87,7 +87,7 @@ impl State {
                     .insert(a.id.clone(), Pixels::from_rgba(PX, PX, rgba));
             }
         }
-        self.settings.excluded = vec!["com.apple.Terminal".into(), "Bank Portal".into()];
+        self.settings.excluded = vec![crate::os::PREVIEW_SKIPPED.into(), "Bank Portal".into()];
     }
     /// Keeps WheelAI out of an app, by bundle ID or by a typed name.
     fn exclude(&mut self, app: String) {
@@ -155,7 +155,10 @@ pub fn rows(s: &State, p: Paint) -> Vec<El> {
             // Ready to type a name.
             tx.focus("app-search", false)
         })
-        .help("Pick from the apps in your Applications folders")
+        .help(format!(
+            "Pick from the apps in your {}",
+            crate::os::APP_FOLDERS
+        ))
     };
     let mut rows =
         vec![item(p, "Apps to skip", detail, control.key("choose-apps")).key("apps-head")];
@@ -232,7 +235,10 @@ fn picker(s: &State, p: Paint) -> El {
         } else if query.is_empty() {
             "No apps found. Type an app's name to keep WheelAI out of it.".to_string()
         } else {
-            format!("No app called “{query}” in your Applications folders.")
+            format!(
+                "No app called “{query}” in your {}.",
+                crate::os::APP_FOLDERS
+            )
         };
         let mut empty = row()
             .key("no-apps")

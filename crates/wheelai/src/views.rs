@@ -7,7 +7,7 @@ use rune::{
 };
 
 pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
-    ui::paint(&s.settings.appearance, cx.system_dark())
+    ui::for_system(ui::paint(&s.settings.appearance, cx.system_dark()), cx)
 }
 /// Each page, with its icon and the filled one it shows while chosen.
 type Icons = (&'static Icon, &'static Icon);
@@ -259,10 +259,38 @@ fn orbit_mood(s: &State) -> Mood {
 }
 fn home(s: &State, p: Paint) -> Page {
     let trusted = s.trusted;
-    let access = if trusted {
-        status(p, "Allowed", p.good)
+    // Windows asks no permission, so the row there is the shortcut that starts everything.
+    let access = if cfg!(windows) {
+        let set = s
+            .settings
+            .bindings
+            .iter()
+            .any(|b| b.action == "wheel" && b.enabled);
+        let control = if set && !s.registered.is_empty() {
+            status(p, "Working", p.good)
+        } else {
+            button(p, "Open Shortcuts", |s: &mut State| s.go(Tab::Shortcuts))
+        };
+        item(
+            p,
+            "Shortcut",
+            "Opens the action wheel in any app.",
+            line()
+                .gap(10.)
+                .child(keycaps(p, &binding(s, "wheel")))
+                .child(control),
+        )
     } else {
-        button(p, "Allow…", State::ask_trust)
+        item(
+            p,
+            "Accessibility",
+            "Needed to read and replace selected text.",
+            if trusted {
+                status(p, "Allowed", p.good)
+            } else {
+                button(p, "Allow…", State::ask_trust)
+            },
+        )
     };
     // A missing or signed-out AI gets the way to fix it, as the overlay's messages do.
     let ai = if providers::stuck(s) {
@@ -339,15 +367,7 @@ fn home(s: &State, p: Paint) -> Page {
             p,
             "status",
             "Status",
-            [
-                item(p, "AI", "Rewrites the text you select.", ai),
-                item(
-                    p,
-                    "Accessibility",
-                    "Needed to read and replace selected text.",
-                    access,
-                ),
-            ],
+            [item(p, "AI", "Rewrites the text you select.", ai), access],
         ))
 }
 fn settings(s: &State, p: Paint) -> Page {

@@ -101,9 +101,6 @@ impl State {
             panel.undo =
                 matches!(panel.mode, Mode::Done(..)).then(|| crate::status::undo_track(undo));
             panel.undo_left = undo_left;
-            if fresh {
-                panel.keyed = false
-            }
             if input {
                 tx.focus("instruction", true)
             }
@@ -118,6 +115,7 @@ impl State {
         }
         overlay.show();
         if keys {
+            wheelai_platform::note_keys();
             overlay.request_keys()
         } else {
             overlay.release_keys();

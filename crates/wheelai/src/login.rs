@@ -28,15 +28,45 @@ fn from(status: Status) -> Login {
 }
 
 /// Whether WheelAI runs from an app bundle, which is what macOS can open at login.
+#[cfg(not(windows))]
 fn installed() -> bool {
     std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
+}
+/// Whether WheelAI runs from where its installer puts it, so a build in a project folder is
+/// never left registered to start with Windows.
+#[cfg(windows)]
+pub(crate) fn installed() -> bool {
+    let (Ok(exe), Some(local)) = (std::env::current_exe(), std::env::var_os("LOCALAPPDATA")) else {
+        return false;
+    };
+    let home = std::path::Path::new(&local)
+        .join("Programs")
+        .join("WheelAI");
+    let exe = exe.to_string_lossy().to_lowercase();
+    let home = home.to_string_lossy().to_lowercase();
+    exe.strip_prefix(&home)
+        .is_some_and(|rest| rest.starts_with('\\'))
+}
+/// Windows reports a missing Run entry as off, so a build that isn't installed is caught here.
+fn checked(status: Status) -> Login {
+    match from(status) {
+        Login::On | Login::Off | Login::Approve if cfg!(windows) && !installed() => Login::NeedsApp,
+        now => now,
+    }
+}
+/// Where the person allows WheelAI to start with the system.
+fn open_settings() {
+    #[cfg(windows)]
+    wheelai_platform::open_settings("ms-settings:startupapps");
+    #[cfg(not(windows))]
+    let _ = login_item::open_settings();
 }
 
 impl State {
     pub fn check_login(&mut self) {
         let h = self.handle();
         std::thread::spawn(move || {
-            let now = from(login_item::status());
+            let now = checked(login_item::status());
             h.update(move |s, tx| {
                 tx.animated();
                 s.login_set(now)
@@ -49,16 +79,16 @@ impl State {
         let h = self.handle();
         std::thread::spawn(move || {
             let (now, failed) = match login_item::set_enabled(want) {
-                Ok(status) => (from(status), false),
-                Err(_) => (from(login_item::status()), true),
+                Ok(status) => (checked(status), false),
+                Err(_) => (checked(login_item::status()), true),
             };
             if now == Login::Approve {
-                let _ = login_item::open_settings();
+                open_settings();
             }
             h.update(move |s, tx| {
                 tx.animated();
                 if failed {
-                    s.status = "macOS didn't change Open at login. Try again.".into()
+                    s.status = crate::os::LOGIN_FAILED.into()
                 }
                 s.login_set(now)
             });
@@ -81,8 +111,9 @@ impl State {
 
 pub fn item_view(s: &State, p: Paint) -> El {
     let detail = match s.login {
+        Login::Approve if cfg!(windows) => "Turn WheelAI on in Settings ▸ Apps ▸ Startup.",
         Login::Approve => "Allow WheelAI in System Settings ▸ General ▸ Login Items.",
-        Login::NeedsApp => "Available once WheelAI is installed in Applications.",
+        Login::NeedsApp => crate::os::NEEDS_INSTALL,
         Login::Unavailable => "Not available on this system.",
         _ => "",
     };
@@ -91,7 +122,7 @@ pub fn item_view(s: &State, p: Paint) -> El {
         Login::Checking => spinner(p, 14.),
         Login::NeedsApp | Login::Unavailable => el(),
         Login::Approve => button(p, "Open Settings", |_: &mut State| {
-            std::thread::spawn(login_item::open_settings);
+            std::thread::spawn(open_settings);
         }),
         _ => switch(p, "Open at login", on, State::toggle_login),
     };

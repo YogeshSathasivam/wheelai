@@ -46,8 +46,6 @@ pub struct Panel {
     pub recent: Vec<String>,
     /// The highlighted language, for the search text it was chosen under.
     pick: (usize, String),
-    /// Whether the wheel has been used from the keyboard, which shows each wedge's number.
-    pub keyed: bool,
     /// How much of the Undo time is left, drained by the renderer.
     pub undo: Option<Tween<[f32; 2]>>,
     /// The seconds of Undo left, on its button; `State::tick` counts them down.
@@ -69,7 +67,6 @@ impl Panel {
             appearance: "System".into(),
             recent: vec![],
             pick: (0, String::new()),
-            keyed: false,
             undo: None,
             undo_left: None,
         };
@@ -91,11 +88,10 @@ impl Panel {
             .map(|id| crate::reaction::blurb(id, "", None))
             .collect();
         self.list = mode == "list";
-        self.keyed = mode == "keys";
         self.recent = vec!["Tamil".into(), "Spanish".into()];
         self.select(1);
         self.mode = match mode.as_str() {
-            "wheel" | "list" | "keys" => Mode::Wheel,
+            "wheel" | "list" => Mode::Wheel,
             "input" => Mode::Input("translate".into()),
             "prompt" => Mode::Input("custom".into()),
             "busy" | "busy-long" => {
@@ -223,9 +219,6 @@ pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
     let (list, radial) = (wheel && p.list, wheel && !p.list);
     let picking = matches!(&p.mode, Mode::Input(id) if id == "translate");
     let n = p.actions.len().max(1);
-    if wheel {
-        p.keyed = true
-    }
     match &e.key {
         Key::Escape => p.cancel(),
         Key::Enter if matches!(p.mode, Mode::Input(_)) => p.submit(),
@@ -283,9 +276,16 @@ const SLOT: f32 = 52.;
 /// The frosted surface every overlay shape sits on. `.hit()` makes it take clicks: the overlay
 /// uses `OverlayInput::Regions`, so anything not marked lets clicks through to the app beneath.
 pub fn glass(p: Paint, e: El) -> El {
+    let tint = if p.solid {
+        1.
+    } else if p.dark {
+        0.78
+    } else {
+        0.82
+    };
     e.hit()
         .system_material(SystemMaterial::Popover)
-        .fill(p.t.bg.alpha(if p.dark { 0.78 } else { 0.82 }))
+        .fill(p.t.bg.alpha(tint))
         .border(1., p.t.card_border)
         .shadow(16., 40., p.t.shadow)
 }
@@ -305,8 +305,15 @@ fn radial(panel: &Panel, p: Paint) -> El {
         .radius(c)
         .hit()
         .system_material(SystemMaterial::Popover)
-        .fill(oklch(0.29, 0.042, 224.).alpha(0.97))
-        .border(1., oklcha(1., 0., 0., 0.1))
+        .fill(oklch(0.29, 0.042, 224.).alpha(if p.solid { 1. } else { 0.97 }))
+        .border(
+            1.,
+            if p.solid {
+                p.t.card_border
+            } else {
+                oklcha(1., 0., 0., 0.1)
+            },
+        )
         .shadow(16., 40., p.t.shadow)
         .transition(
             Transition::scale(0.86)
@@ -356,23 +363,17 @@ fn radial(panel: &Panel, p: Paint) -> El {
                         .color(ink)
                         .scale(if on { 1.16 } else { 1. })
                         .scale_motion(Spring::new(0.3, 0.3)),
+                )
+                .child(
+                    // Its number, beside the icon, so a pick by key needs no pointer.
+                    text((i + 1).to_string())
+                        .key("num")
+                        .font(KEY)
+                        .color(ink.alpha(0.75))
+                        .absolute(SLOT / 2. + 13., SLOT / 2. - 7.)
+                        .a11y_hidden(),
                 ),
         );
-    }
-    if panel.keyed {
-        // Each wedge's number, near its outer edge, once the wheel is used from the keyboard.
-        for i in 0..panel.actions.len() {
-            let (x, y) = slot(i);
-            disc = disc.child(
-                text((i + 1).to_string())
-                    .key(format!("num-{i}"))
-                    .font(KEY)
-                    .color(ink.alpha(0.6))
-                    .absolute(c + x * 126. - 3.5, c + y * 126. - 7.)
-                    .a11y_hidden()
-                    .transition(Transition::opacity()),
-            )
-        }
     }
     let name = panel
         .actions
@@ -451,7 +452,7 @@ fn list(panel: &Panel, p: Paint) -> El {
                 .gap(9.)
                 .center_y()
                 .child(guide(26., std::f32::consts::PI))
-                .child(hint(p, "Choose an action · esc to close")),
+                .child(hint(p, crate::os::WHEEL_HINT)),
         );
     for (i, (id, name)) in panel.actions.iter().enumerate() {
         let on = panel.at == i;
@@ -533,7 +534,7 @@ fn prompt(panel: &Panel, p: Paint) -> El {
             row()
                 .center_y()
                 .justify_between()
-                .child(hint(p, "return to run · ⇧ return for a new line"))
+                .child(hint(p, crate::os::INPUT_HINT))
                 .child(primary(p, "Run", |p: &mut Panel| p.submit())),
         )
 }
@@ -639,11 +640,11 @@ fn languages(panel: &Panel, p: Paint) -> El {
                 .px(10.)
                 .pt(4.)
                 .pb(2.)
-                .child(hint(p, "↑↓ choose · return translate · esc cancel")),
+                .child(hint(p, crate::os::LIST_HINT)),
         )
 }
 pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
-    let p = ui::paint(&panel.appearance, cx.system_dark());
+    let p = ui::for_system(ui::paint(&panel.appearance, cx.system_dark()), cx);
     let content = match &panel.mode {
         Mode::Wheel if panel.list => list(panel, p),
         Mode::Wheel => radial(panel, p),

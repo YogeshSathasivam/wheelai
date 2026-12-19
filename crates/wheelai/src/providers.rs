@@ -219,12 +219,14 @@ fn model_button(s: &State, p: Paint, kind: Kind) -> El {
 }
 /// How to install a provider WheelAI can't find, from its makers' own instructions. Both
 /// installers put the command in `~/.local/bin`, and Homebrew in its own bin folder: places
-/// `wheelai-codex` looks. npm installs aren't the signed native builds, so they aren't offered.
+/// `wheelai-codex` looks. On Windows, OpenAI's installer and WinGet put it where it looks there.
+/// npm installs aren't the signed native builds, so they aren't offered.
 struct Setup {
     lead: &'static str,
-    ways: [(&'static str, &'static str); 2],
+    ways: &'static [(&'static str, &'static str)],
     docs: &'static str,
 }
+#[cfg(not(windows))]
 fn setup(kind: Kind, e: &str) -> Option<Setup> {
     let unsigned = e.ends_with("signature verification failed");
     if !unsigned && !e.starts_with("Install the") {
@@ -237,7 +239,7 @@ fn setup(kind: Kind, e: &str) -> Option<Setup> {
             } else {
                 "Run one of these in Terminal. WheelAI notices Codex by itself, then you can sign in here."
             },
-            ways: [
+            ways: &[
                 (
                     "OpenAI's installer",
                     "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
@@ -252,7 +254,7 @@ fn setup(kind: Kind, e: &str) -> Option<Setup> {
             } else {
                 "Run one of these in Terminal. WheelAI notices Copilot by itself, then you can sign in here."
             },
-            ways: [
+            ways: &[
                 (
                     "GitHub's installer",
                     "curl -fsSL https://gh.io/copilot-install | bash",
@@ -263,9 +265,47 @@ fn setup(kind: Kind, e: &str) -> Option<Setup> {
         },
     })
 }
+#[cfg(windows)]
+fn setup(kind: Kind, e: &str) -> Option<Setup> {
+    let unsigned = e.ends_with("signature verification failed");
+    let old = e.starts_with("Update Codex");
+    if !unsigned && !old && !e.starts_with("Install the") {
+        return None;
+    }
+    Some(match kind {
+        Kind::Codex => Setup {
+            lead: if unsigned {
+                "This copy of Codex isn't OpenAI's signed build. Install it one of these ways instead."
+            } else if old {
+                "This Codex is too old for its Windows sandbox. Update it one of these ways."
+            } else {
+                "Run one of these in PowerShell. WheelAI notices Codex by itself, then you can sign in here."
+            },
+            ways: &[
+                (
+                    "OpenAI's installer",
+                    "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
+                ),
+                ("WinGet", "winget install OpenAI.Codex"),
+            ],
+            docs: "https://github.com/openai/codex#quickstart",
+        },
+        Kind::Copilot => Setup {
+            lead: if unsigned {
+                "This copy of Copilot isn't GitHub's signed build. Install it this way instead."
+            } else {
+                "Run this in PowerShell. WheelAI notices Copilot by itself, then you can sign in here."
+            },
+            ways: &[("WinGet", "winget install GitHub.Copilot")],
+            docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
+        },
+    })
+}
 /// Whether this failure clears up once the user installs something, so it's worth looking again.
 fn installable(link: &Link) -> bool {
-    matches!(link, Link::Failed(e) if e.starts_with("Install the") || e.ends_with("signature verification failed"))
+    matches!(link, Link::Failed(e) if e.starts_with("Install the")
+        || e.ends_with("signature verification failed")
+        || (cfg!(windows) && e.starts_with("Update Codex")))
 }
 impl State {
     /// While a provider is missing, looks for it every few seconds, quietly: the row only
@@ -324,7 +364,7 @@ fn command(p: Paint, way: &str, line: &'static str) -> El {
         .child(
             button(p, "Copy", move |s: &mut State, tx: &mut Tx| {
                 tx.copy(line);
-                s.status = "Copied. Paste it into Terminal.".into()
+                s.status = format!("Copied. Paste it into {}.", crate::os::SHELL)
             })
             .mt(18.),
         )
@@ -340,7 +380,7 @@ fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
         .pr(14.)
         .pb(14.)
         .child(note(p, setup.lead));
-    for (way, line) in setup.ways {
+    for &(way, line) in setup.ways {
         c = c.child(command(p, way, line))
     }
     c.child(
@@ -513,10 +553,16 @@ mod tests {
         }
         assert!(setup(Kind::Copilot, "Copilot version outside the tested range").is_none());
         assert!(version_note(Kind::Copilot, "Copilot version outside the tested range").is_some());
-        // Only the makers' installers and Homebrew: never npm, which isn't the signed build.
+        // Only the makers' installers and package managers: never npm, which isn't the signed build.
         for kind in Kind::ALL {
             let s = setup(kind, "Install the CLI").unwrap();
+            assert!(!s.ways.is_empty());
             assert!(s.ways.iter().all(|(_, line)| !line.contains("npm")));
         }
+        // An old Codex is updated the same ways it is installed, on Windows only.
+        assert_eq!(
+            setup(Kind::Codex, "Update Codex to use its Windows sandbox").is_some(),
+            cfg!(windows)
+        );
     }
 }

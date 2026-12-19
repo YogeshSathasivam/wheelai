@@ -73,7 +73,7 @@ pub fn capsule(panel: &Panel, p: Paint) -> El {
             p,
             "copied",
             cheering(Cheer::Wink),
-            words(p, "Copied. Paste it with ⌘V."),
+            words(p, crate::os::COPIED),
             None,
         ),
         Mode::Message(m, fix) => {
