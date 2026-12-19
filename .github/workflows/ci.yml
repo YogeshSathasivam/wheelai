@@ -37,3 +37,28 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build
         run: cargo build --workspace --locked
+      - name: Lint for Windows on Arm
+        if: runner.os == 'Windows'
+        run: |
+          rustup target add aarch64-pc-windows-msvc
+          cargo clippy --workspace --all-targets --locked --target aarch64-pc-windows-msvc -- -D warnings
+      # Each page renders headless through the GPU or WARP and isn't blank. No goldens: Windows
+      # and macOS draw text differently.
+      - name: Snapshot smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($scene in 'home', 'actions', 'ai', 'shortcuts', 'settings', 'about') {
+            $png = Join-Path $env:RUNNER_TEMP "snap-$scene.png"
+            $p = Start-Process target/debug/wheelai.exe -ArgumentList '--snap', "`"$png`"", '--scene', $scene -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $png)) { throw "The $scene page didn't render" }
+            $bmp = [System.Drawing.Bitmap]::new($png)
+            $colours = @{}
+            for ($x = 0; $x -lt $bmp.Width; $x += 16) {
+              for ($y = 0; $y -lt $bmp.Height; $y += 16) { $colours[$bmp.GetPixel($x, $y).ToArgb()] = 1 }
+            }
+            $bmp.Dispose()
+            if ($colours.Count -lt 16) { throw "The $scene page looks blank ($($colours.Count) colours)" }
+            "$scene renders ($($colours.Count) colours)"
+          }
