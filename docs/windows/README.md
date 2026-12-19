@@ -50,14 +50,20 @@ macOS.
 
 ## 1. Where things stand
 
-The workspace builds and its tests run on `windows-latest` in CI, but on Windows almost nothing
-works yet when the app runs:
+**Update, 19 December 2026:** phases W1–W5 are implemented in the working tree; what's left is
+by hand: W0's per-app matrix and arm64, the manual scenarios, signing secrets and the W6 beta.
+[§17](#17-phases-and-exit-criteria) marks each item done or to do. What was built, what was checked and
+where it departs from this plan is in [compatibility.md](compatibility.md). The table below is
+how things stood when the plan was written, kept for the record.
+
+When the plan was written, the workspace built and its tests ran on `windows-latest` in CI, but on
+Windows almost nothing worked when the app ran:
 
 | Area | Today on Windows | Where |
 | --- | --- | --- |
 | Selection capture and replace | `marker`, `capture` and `replace` return "Windows editing requires native compatibility testing" | `wheelai-platform/src/windows.rs` |
 | Trust | `trusted()` and `request_trust()` are hard-coded to `false`, so first-run step 1 can never finish | same |
-| UIA probe | `verify_notepad_sample()` reads one fixed sentence from Notepad (ignored test) | same |
+| UIA probe | `verify_notepad_sample()` read one fixed sentence from Notepad (ignored test); now `fixture_round_trip` in `windows/mod.rs` | same |
 | Focus handback, drag check | `return_keys()` and `dragging()` are no-ops | same |
 | Installed apps | `installed_apps()` is empty; `app_icon()` is `None` | same |
 | Codex, Copilot | `binary()` returns "Provider blocked pending native signature verification", and no install help appears | `wheelai-codex/src/codex.rs`, `copilot.rs` |
@@ -247,7 +253,32 @@ and its own Conventional Commit(s) on `main`, released by CI.
 Features that would expose unfinished Windows paths stay behind the existing "unsupported"
 messages until their phase ships.
 
+**Status, 19 December 2026:** W1–W5 are built in the working tree, uncommitted. Each phase below has a
+status line, and `[x]` marks what's built or checked; `[ ]` marks what's still to do. Results are
+in [compatibility.md](compatibility.md).
+
+| Phase | Status |
+| --- | --- |
+| W0 Spikes | Partly done: providers and fixtures checked; per-app matrix and arm64 to do |
+| W1 Platform | Built; manual exit scenarios in Notepad to do |
+| W2 Providers | Built; live probe passes; the orphan check to do |
+| W3 Every app | Built (R2 left out by decision; VS Code guard instead of paging); per-app runs and the focus-race run to do |
+| W4 Shell polish | Built, contrast test included; scaling, Narrator and live contrast-theme checks to do |
+| W5 Packaging | Built (setup.exe, updater, `install.ps1`, release job); signing secrets and U1–U7 to do |
+| W6 Beta | Not started |
+
+Also done, outside the phases, on both systems:
+- the main window can't be resized below its first size (capped to the screen's work area);
+- each wedge of the wheel shows its number beside its icon all the time, not only once the keyboard
+  is used.
+
+Also done on Windows: a paste is read again 250 ms after it shows, so an editor that drops it
+(VS Code finishes pastes asynchronously) gets "Edit uncertain" rather than a false success.
+
 ### W0: Feasibility spikes (go/no-go), about 1–2 weeks
+
+**Status: partly done.** Providers, signers and the WPF and WinForms fixtures are checked. The
+per-app matrix, arm64 and the focus handback per app are still to do.
 
 Spikes, mostly as `#[ignore]` tests and throwaway binaries, on Windows 11 24H2 or later, x64 and
 arm64 (D3):
@@ -270,57 +301,97 @@ arm64 (D3):
 6. Rune: the `windows-system-material` look, the fallback signal, tray sizes, single instance, the
    overlay on virtual desktops, colour emoji.
 
-**Exit:** a filled-in compatibility table committed to `docs/windows/compatibility.md`; answers to
-every **(verify)** in this plan; any decision in §16 that a false claim affects is revisited.
+**Exit:**
+- [ ] A filled-in compatibility table in `docs/windows/compatibility.md` (the file exists; VS Code
+  is filled in, most other rows say "Not yet").
+- [ ] Answers to every **(verify)** in this plan (the provider ones, and the Chromium wake-up for
+  Electron, are answered).
+- [x] Decisions in §16 revisited where a claim proved false (see "Where the build departs from the
+  plan" in compatibility.md).
 
 ### W1: Platform foundation, about 2 weeks
 
-- `windows/` modules: the worker, target refusals (own process, elevated, terminal, exclusions,
-  password), capture, `current`, the markers from events, `dragging`.
-- The R1 rung, read-back and Undo; `return_keys` handback; `trusted() = true`.
-- `os.rs` wording and keycaps; the first-run step 1 swap; the Home Status row.
+**Status: built.** The manual exit scenarios in Notepad are still to run.
 
-**Exit:** H1, H4, H5, H9, H10 and F1–F11, F15–F16, F18–F20 pass in Notepad; Notepad's
-`#[ignore]` round-trip test (the Windows `textedit_round_trip`) passes; macOS is unchanged
-(snapshots identical).
+- [x] `windows/` modules: the worker, target refusals (own process, elevated, terminal,
+  exclusions, password), capture, `current`, the markers from events, `dragging`.
+- [x] The R1 rung, read-back and Undo; `return_keys` handback; `trusted() = true`.
+- [x] `os.rs` wording and keycaps; the first-run step 1 swap; the Home Status row.
+
+**Exit:**
+- [ ] H1, H4, H5, H9, H10 and F1–F11, F15–F16, F18–F20 pass in Notepad (by hand).
+- [x] The Windows `#[ignore]` round-trip test passes, against a WPF `TextBox` fixture
+  (`fixture_round_trip`) rather than Notepad.
+- [x] macOS is unchanged: cross-clippy is clean and the shared tests pass.
 
 ### W2: Providers on Windows, about 1–2 weeks
 
-- `spawn.rs`: environment, Job Objects, `CREATE_NO_WINDOW`. `trust.rs`: Authenticode.
-- Discovery paths, install help, sign-in.
-- Copilot's warm process under a job.
+**Status: built.** The orphan check is still to run.
 
-**Exit:** P1–P11 pass; the live provider tests (`WHEELAI_PROBE`) pass on Windows with the current
-Codex and Copilot releases; Task Manager shows no orphans after 100 cancels, or after quitting or
-signing out mid-request.
+- [x] `spawn.rs`: environment, Job Objects, `CREATE_NO_WINDOW`. `trust.rs`: Authenticode. (Built
+  in `wheelai-codex/src/lib.rs` and `win.rs` instead.)
+- [x] Discovery paths, install help, sign-in.
+- [x] Copilot's warm process under a job.
+
+**Exit:**
+- [ ] P1–P11 pass (by hand).
+- [x] The live provider tests (`WHEELAI_PROBE`) pass with Codex 0.179.0 and Copilot 1.0.129.
+- [ ] Task Manager shows no orphans after 100 cancels, or after quitting or signing out
+  mid-request.
 
 ### W3: Reaching every app, about 2–3 weeks
 
-- R2 (with the allow-list) and R3 (D1) with clipboard staging.
-- The Chromium wake-up; VS Code paging rule; terminal refusal on macOS (D10).
-- The floating button through events.
+**Status: built.** R2 is left out by decision, and VS Code has a guard instead of a paging rule
+(see compatibility.md); the per-app runs and the focus-race run are still to do.
 
-**Exit:** H2, H3, H6, H7 and F12–F14, F17 pass in every app on the matrix. Across 200 scripted
-focus-race runs, there are zero edits in the wrong place and zero lost clipboards.
+- [x] R2 (with the allow-list). Left out by decision: R1 then R3 covers the same fields, and R2's
+  whole-value replace is the riskier path.
+- [x] R3 (D1) with clipboard staging.
+- [x] The Chromium wake-up; terminal refusal on macOS (D10).
+- [x] VS Code paging rule. Built as a guard instead: VS Code shows assistive apps only part of a long
+  selection, so a read that may be elided is refused with "Select a shorter passage" (both
+  systems, `monaco.rs`).
+- [x] The floating button, polled every 250 ms on the UIA worker instead of through events.
+
+**Exit:**
+- [ ] H2, H3, H6, H7 and F12–F14, F17 pass in every app on the matrix.
+- [ ] Across 200 scripted focus-race runs, zero edits in the wrong place and zero lost clipboards.
 
 ### W4: Shell and design polish, about 1–2 weeks
 
-- Tray sizes; Acrylic and the opaque fallback; contrast-theme palette.
-- Keyboard layout and AltGr handling; CJK default; single instance; Open at login.
-- The app picker (AppsFolder); per-page snapshot review at 100–200 %; Narrator audit.
+**Status: built.** Scaling, Narrator and contrast-theme checks are still to do.
 
-**Exit:** S1–S9 and L1–L20 pass; Windows snapshots for every scene in both themes and with every
-`--prefer` setting are reviewed and committed (on Windows the `access` scene should match
-`ready`); the contrast test covers the Windows fallback fills.
+- [x] Tray sizes; Acrylic and the opaque fallback; contrast-theme palette.
+- [x] Keyboard layout and AltGr handling; CJK default; single instance; Open at login.
+- [x] The app picker (AppsFolder).
+- [ ] Per-page snapshot review at 100–200 % (reviewed at 100 % only).
+- [ ] Narrator audit.
+
+**Exit:**
+- [ ] S1–S9 and L1–L20 pass (by hand).
+- [ ] Windows snapshots for every scene in both themes and with every `--prefer` setting are
+  reviewed and committed (on Windows the `access` scene should match `ready`). They render and
+  were reviewed in light and dark; not committed.
+- [x] The contrast test covers the contrast-theme palette, with the four Windows 11 themes.
 
 ### W5: Packaging, signing, updates, about 1–2 weeks
 
-- Icon, version and manifest resources; `rune-cli bundle` setup.exe.
-- Signing in CI; `update/windows.rs`; `install.ps1`; the release job; release notes.
+**Status: built.** Signing secrets aren't set yet, so releases are unsigned; U1–U7 are still to run.
 
-**Exit:** U1–U7 pass on clean VMs (x64 and arm64), and a signed prerelease is published.
+- [x] Icon, version and manifest resources (`build.rs`).
+- [x] The AppUserModelID (`app.wheelai.desktop`).
+- [x] `rune-cli bundle` setup.exe and zip, x64 and arm64.
+- [x] Signing in CI (used once the `WINDOWS_SIGNING_CERT` and `WINDOWS_SIGNING_PASSWORD` secrets are
+  set); `update/win.rs`; `install.ps1`; the release job; release notes. A push to `main` that
+  changes the app now releases both systems.
+
+**Exit:**
+- [ ] U1–U7 pass on clean VMs (x64 and arm64), and a signed prerelease is published. Install,
+  reinstall over a running copy, uninstall and `install.ps1` were checked on x64.
 
 ### W6: Beta, about 2 weeks
+
+**Status: not started.**
 
 - 10–20 Windows testers (PRD §15).
 - Measure:
@@ -355,9 +426,13 @@ release notes updated.
 ### 18.2 Ignored native tests (run by hand, as on macOS)
 
 - `notepad_round_trip`: capture, local fake rewrite, apply, Undo (R1). Replaces the current
-  sentence probe.
+  sentence probe. (Built as `fixture_round_trip` in `windows/mod.rs`; see compatibility.md.)
 - `richedit_round_trip`, `chromium_textarea_round_trip` (R3), `password_refused`,
-  `elevated_refused` (needs an elevated Notepad).
+  `elevated_refused` (needs an elevated Notepad). Not built as separate tests:
+  `fixture_round_trip` runs against whatever field is in front, so it covers RichEdit and a
+  Chromium `textarea` when run there, and the two refusals are scenarios F2 and F3
+  ([app.md §15](app.md#15-scenarios)). The refusal rules themselves have unit tests in
+  `target.rs`.
 - Run them with `cargo test -p wheelai-platform -- --ignored --test-threads=1` from a desktop
   session.
 
@@ -376,8 +451,8 @@ Animation effects off and Transparency off. Record the results in `docs/windows/
 
 - No Accessibility permission on Windows. Instead, an elevated app is out of reach unless WheelAI
   runs elevated, which it never should.
-- `RegisterHotKey` shortcuts *do* fire from injected input. The double-press doesn't once Rune
-  filters it. Press keys for real when testing.
+- `RegisterHotKey` shortcuts *do* fire from injected input, and so does the double-press until
+  Rune filters injected keys (§20; checked with `SendInput`). Press keys for real when testing.
 - Release builds hide the overlay from capture; use `WHEELAI_CAPTURE=1` with a debug build to
   record it, as on macOS.
 - Test in Notepad or the Try it box, not in chats you use.

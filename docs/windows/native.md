@@ -73,7 +73,8 @@ Teams, Slack, new Outlook, VS Code, Chrome and Edge are most of the target matri
 - Chrome 138 and later use native UIA by default (Edge co-developed it). Before that, Chromium
   translated MSAA/IA2 to UIA.
 - Web content only gets an accessibility tree once assistive technology is detected. Whether a UIA
-  client's first query is enough to switch it on is **(verify)**.
+  client's first query is enough to switch it on: yes for Electron (VS Code 1.151, checked);
+  Chrome and Edge **(verify)**.
 - **Plan:** treat the first capture in a Chromium-family process as "waking":
   - if the focused element is the bare `Chrome_RenderWidgetHostHWND` pane with no `TextPattern`,
     retry for up to 1.5 s (30 × 50 ms), as the macOS `reveal()` does after setting
@@ -83,9 +84,11 @@ Teams, Slack, new Outlook, VS Code, Chrome and Edge are most of the target matri
 - **If a query alone doesn't wake it (verify),** the fallback is to say "Turn on accessibility
   support in this app", with a per-app hint: VS Code `editor.accessibilitySupport`, Chrome
   `chrome://accessibility`. WheelAI never launches apps with `--force-renderer-accessibility`.
-- VS Code exposes the editor text in pages, so the selection may only be partly exposed. Rule:
-  capture only if the selection range text is complete (its length matches what the provider says
-  is selected, and the read is not cut short); otherwise refuse with "Select a shorter passage".
+- VS Code exposes the editor text in pages, so the selection may only be partly exposed: past two
+  pages, or past 1,000 characters until it detects a screen reader, the middle becomes "…".
+  Built as a guard (`wheelai-platform/src/monaco.rs`, both systems): if the field has Monaco's DOM
+  class (`inputarea` or `native-edit-context`) and the read contains "…" or is
+  `vscode-placeholder`, refuse with "Select a shorter passage".
 
 ### 5.6 The floating button without polling another process every 125 ms
 
@@ -157,7 +160,10 @@ It runs only after `current()` is true at the write boundary, and only while all
    - Never Enter, Tab, Shift or anything else.
    - The keys are virtual keys, so the keyboard layout doesn't matter.
    - Our own hook ignores them (§8.3).
-5. **Settle:** poll the read-back (§6.4) for up to 60 × 25 ms, as on macOS.
+5. **Settle:** poll the read-back (§6.4) for up to 60 × 25 ms, as on macOS. Once it shows, check
+   again 250 ms later (up to 8 more polls) that the result stayed: some editors, VS Code among
+   them, finish a paste asynchronously and can still drop it. If it's gone, the paste is
+   unconfirmed.
 6. **Restore the clipboard** only if the sequence number still matches what we wrote. Otherwise the
    user copied something meanwhile, so leave it alone.
    - Pasted but not confirmed → "Edit uncertain. The result is on the clipboard." (same as macOS),
@@ -346,12 +352,13 @@ and nothing needs doing.
 - **Backdrop (D12):** the same solid palette as macOS, so the window looks the same on both
   systems and the contrast test holds. No Mica; revisit only if macOS gets a translucent window
   too.
-- **Size:** the same 880×690 logical px (Rune is DPI-aware).
+- **Size:** the same 880×690 logical px (Rune is DPI-aware), and the same floor as macOS: it
+  can grow but not shrink below that, unless the work area is smaller (`min_window`).
 - **Taskbar:** `.accessory()`, `set_dock_icon` and `.standard_menus()` are macOS only and do
   nothing on Windows (checked in Rune `a2945c9`), so `State::show`, `on_close` and
   `finish_first_run` need no Windows branch. While the window is open it has a taskbar button (the
   Windows counterpart of the Dock icon macOS now shows); when it's closed, WheelAI lives in the
-  tray. Set an explicit AppUserModelID (`WheelAI.WheelAI`) so taskbar grouping and any future
+  tray. Set an explicit AppUserModelID (`app.wheelai.desktop`, the same as Rune's installer uses) so taskbar grouping and any future
   notifications are stable.
 - **Close (X), Alt+F4:** close the window and keep running, as ⌘W does on macOS. Don't add Ctrl+W:
   it isn't a Windows window convention, and text fields own it in some layouts. The first time, the

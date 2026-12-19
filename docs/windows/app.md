@@ -303,24 +303,26 @@ Stored exclusions are just strings, as today, so preferences don't change. A nam
 
 **Decision (D5):** an unpackaged, per-user install, which needs no admin rights and fits the
 existing self-updater:
-- **Install folder:** `%LOCALAPPDATA%\Programs\WheelAI\WheelAI.exe`.
+- **Install folder:** `%LOCALAPPDATA%\Programs\WheelAI\wheelai.exe` (built with Rune's per-user
+  installer, `crates/wheelai/src/setup.rs`).
 - **Start menu shortcut** named WheelAI, carrying the AUMID.
-- **Uninstall entry** under `HKCU\…\Uninstall`. The uninstaller removes:
-  - the exe;
+- **Uninstall entry** under `HKCU\…\Uninstall\app.wheelai.desktop`. The uninstaller removes:
+  - the install folder;
   - the shortcut;
-  - the Run value;
-  - the tray icon settings that Windows keeps (which otherwise linger up to 7 days).
-- It asks whether to keep preferences.
+  - the Run value.
+- It keeps preferences in `%APPDATA%\WheelAI\WheelAI`; `wheelai.exe --uninstall --purge` removes them too.
+  Windows forgets the tray icon's settings on its own.
 - **Release assets** (in step with the macOS ones):
   - `WheelAI-<v>-windows-x64.zip` and `-arm64.zip`: what the updater and `install.ps1` use;
   - `WheelAI-<v>-windows-x64-setup.exe` and `-arm64-setup.exe`: built with `rune-cli bundle`;
   - a `.sha256` for each.
 - **The exe embeds:**
-  - an icon resource (`assets/WheelAI.ico`, 16–256 px, made from `assets/wheelai.svg` by
-    `scripts/make-icon`);
+  - an icon resource (`assets/WheelAI.ico`, 16–256 px, made from `assets/WheelAI.icns`, itself
+    rendered from `assets/wheelai.svg`, by `scripts/make-icon.ps1`);
   - version info (`FileVersion`, `ProductName`, `CompanyName`);
   - a manifest: PerMonitorV2, Common Controls v6, `asInvoker`, no `uiAccess`, and the Windows 10/11
-    `supportedOS` entries. Check what Rune already embeds **(verify)**.
+    `supportedOS` entries. Rune embeds none of these itself; `crates/wheelai/build.rs` embeds all
+    three with `rune-update`'s `win-resources` emitter (done).
   - The window icon uses `set_app_icon_resource`.
 - **Later:** a winget manifest (installer type EXE, with silent flags, or ZIP/portable). MSIX and
   the Store are not the first release:
@@ -351,95 +353,97 @@ existing self-updater:
 - Add `WINDOWS_SIGNING_*` secrets, and fail the release with a warning if they're missing, as
   macOS does.
 
-### 14.4 The updater on Windows (`update/windows.rs`)
+### 14.4 The updater on Windows (`update/win.rs`)
 
-The same flow and the same fail-closed rules as macOS:
-1. `GET https://api.github.com/repos/YogeshSathasivam/wheelai/releases/latest`.
-   - Use `%SystemRoot%\System32\curl.exe` (built in since 1803), with the same flags:
-     `--proto =https`, the timeouts and the user agent. That honours the system proxy settings
-     that curl reads **(verify behind an authenticated proxy)**. The alternative is WinHTTP through
-     the `windows` crate.
+Built. The same flow and the same fail-closed rules as macOS:
+1. `GET https://api.github.com/repos/YogeshSathasivam/wheelai/releases/latest` with
+   `%SystemRoot%\System32\curl.exe` (built in since 1803): `--proto =https`, `--proto-redir
+   =https`, the timeouts and retries. curl honours the system proxy settings it reads **(verify
+   behind an authenticated proxy)**.
 2. Tag parses and is newer → asset `WheelAI-<v>-windows-<arch>.zip` and its `.sha256`, only from
    this repository's release URLs.
-3. Stage in `%LOCALAPPDATA%\Programs\WheelAI\.update-*` (the same volume, so renames are atomic).
-4. SHA-256 computed in Rust (`sha2`), so no `shasum`.
-5. Unzip with Rust (`zip`), refusing:
-   - absolute paths, `..` and reparse points;
-   - more than one top-level item;
-   - anything but the expected file list.
+3. Stage in `%LOCALAPPDATA%\Programs\.WheelAI-update`, beside the install folder. `tidy()` clears
+   a stage left by an earlier run 20 s after launch.
+4. SHA-256 computed in Rust, so no `shasum`.
+5. Unzip with Rust (`rune-update`), refusing links and reparse points; the zip must hold one folder
+   with `wheelai.exe` in it, as `rune bundle` packs it.
 6. Verify:
-   - `WinVerifyTrust` on the new exe;
-   - its signer must equal the **running exe's signer** (the macOS designated-requirement rule);
-   - its `FileVersion` must equal `<v>` and its `ProductName` must be WheelAI.
-   - **If the running exe is unsigned** (a dev build), updates are `Unsupported`, as for macOS
-     builds that aren't installed.
-7. Swap:
-   - rename the running `WheelAI.exe` to `WheelAI.old.exe` (Windows allows renaming a running
-     exe);
-   - move the new one into place;
-   - roll back on any error.
-   - Delete `WheelAI.old.exe` on the next launch.
-8. Ready(v): the same "Restart to Update" in the tray, Home and Settings.
-9. **Restart:** start the new exe with `--after-update <pid>`. It waits for the old process to
-   exit (`OpenProcess(SYNCHRONIZE)` plus a wait with a 30 s cap), then starts normally. The old
-   process quits through `State::wind_down` (cancel the action, `ai::shutdown`), as every quit does
-   since `cecb493`. Single instance (§9.3) has to tolerate this brief
-   overlap: the new process claims the pipe only after the wait.
+   - the new exe's `ProductVersion` must equal `<v>`;
+   - `WinVerifyTrust`: **if the installed exe is signed**, the update must be signed by the same
+     certificate subject (CN and O), the macOS designated-requirement rule;
+   - **if the installed exe is unsigned** (the preview until signing is set up), it accepts an
+     unsigned or signed update and relies on HTTPS and the SHA-256, as an ad hoc Mac build does.
+     This departs from the first plan (which made unsigned installs `Unsupported`) so the preview
+     can update itself;
+   - a signature that doesn't verify, or a revocation check that can't run, is always refused.
+7. Ready(v): the same "Restart to Update" in the tray, Home and Settings.
+8. **Install:** on Restart to Update, or on quit while an update is ready, the new exe runs
+   `--install-windows --quiet --payload <zip>` (with `--no-launch` on quit). That is Rune's
+   per-user installer: it closes the running copy (and stops it after 10 s), swaps the install
+   folder and updates the Uninstall entry. WheelAI quits through `State::wind_down` first, as every
+   quit does. This replaces the rename-swap and `--after-update <pid>` hand-off of the first plan:
+   one installer does fresh installs, `install.ps1` and updates.
 
-Settings ▸ Updates shows when `update::supported()` is true: a release build, running from the
-install folder, and signed.
+Settings ▸ Updates shows when `update::supported()` is true: a release build running from
+`%LOCALAPPDATA%\Programs\WheelAI`.
 
 ### 14.5 `install.ps1`
 
-The counterpart of `install.sh` for `irm https://…/install.ps1 | iex`. It:
-- checks the OS build and the architecture;
-- resolves `releases/latest`;
-- downloads the zip and `.sha256` over HTTPS and checks them (`Get-FileHash`);
-- checks `Get-AuthenticodeSignature` is Valid with the expected signer;
-- quits a running copy (closes the window gracefully, then `Stop-Process` after 5 s);
-- swaps in the new copy with a rollback;
-- creates the Start menu shortcut and the Uninstall entry, then launches it.
+Built. The counterpart of `install.sh` for `irm https://…/install.ps1 | iex` (Windows PowerShell
+5.1 or PowerShell 7). It:
+- checks for Windows 11 (build 22000 or later) and the machine's architecture (x64 or arm64, read
+  from the registry so an x64 PowerShell on Arm still gets the arm64 build);
+- resolves `releases/latest` through its redirect;
+- downloads the zip and `.sha256` with `curl.exe` over HTTPS and checks them (`Get-FileHash`);
+- checks the zip holds one folder with `wheelai.exe`, whose `ProductName` is WheelAI and whose
+  `ProductVersion` is the release's;
+- checks `Get-AuthenticodeSignature`: Valid, or NotSigned with a warning while releases are
+  unsigned; anything else is refused;
+- runs `wheelai.exe --install-windows --quiet --payload <zip>`, which closes a running copy, swaps
+  it in, creates the Start menu shortcut and Uninstall entry, and launches it.
 
-It honours the same environment variables as `install.sh`: `WHEELAI_DIR`, `WHEELAI_VERSION`,
-`WHEELAI_NO_OPEN`, `WHEELAI_REPO` and `WHEELAI_DOWNLOAD_BASE`. `install.sh` keeps refusing
-Windows, but points to the PowerShell line.
+It honours `WHEELAI_VERSION`, `WHEELAI_NO_OPEN`, `WHEELAI_REPO` and `WHEELAI_DOWNLOAD_BASE`.
+`WHEELAI_DIR` is refused: Open at login and updates rely on the standard folder. Errors set
+`$LASTEXITCODE` to 1 and never close the PowerShell window. `install.sh` keeps refusing Windows,
+but points to the PowerShell line.
 
 ### 14.6 CI and releases
 
-- **`ci.yml`:**
-  - keep the matrix;
-  - add a Windows **snapshot smoke** step: render each scene with `--snap` under WARP and check
-    the PNG isn't blank (no cross-OS goldens);
-  - add `cargo clippy --target aarch64-pc-windows-msvc`.
-- **`release.yml`:** add a `build-windows` job on `windows-latest`:
+Built.
+- **`ci.yml`** (the existing matrix), on Windows also:
+  - `cargo clippy --target aarch64-pc-windows-msvc`;
+  - a **snapshot smoke** step: render each scene with `--snap` and check the PNG isn't blank (no
+    cross-OS goldens).
+- **`release.yml`:** a `build-windows` job on `windows-latest`:
   - `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc`;
-  - build both with `WHEELAI_VERSION`;
-  - sign;
-  - `rune-cli bundle` for the setup.exe files;
-  - zip;
-  - `.sha256`;
-  - upload a "windows" artifact.
-  `publish` then downloads both artifacts.
-- **`release-notes.sh`:** add a Windows install section: the PowerShell line and the setup.exe
-  name. Requirements: "Windows 11 (22H2 or later), x64 or Arm".
-- `paths-ignore`: add `scripts/install.ps1`.
+  - `cargo install rune-cli` at the Rune revision pinned in `Cargo.toml`;
+  - build both with `WHEELAI_VERSION` and check the exe's `ProductVersion`;
+  - `rune bundle --format win-zip,win-setup`, signed with `--sign` when the secrets exist;
+  - rename to `WheelAI-<v>-windows-{x64,arm64}.zip` and `-setup.exe`, with a `.sha256` for each;
+  - upload a "windows" artifact. `publish` needs both jobs and downloads both artifacts.
+- **Signing secrets:** `WINDOWS_SIGNING_CERT` (a base64 PFX) and `WINDOWS_SIGNING_PASSWORD`. If
+  they're missing the job warns and ships unsigned, as the macOS job does without its certificate.
+  The SignPath or cloud-key route (D4) can replace the PFX through Rune's `WINDOWS_SIGN_*`
+  variables.
+- **`release-notes.sh`:** separate macOS and Windows install sections: the PowerShell line, the
+  setup.exe names and "Windows 11, x64 or Arm".
+- `paths-ignore`: `scripts/install.ps1` is in it.
 - `next-version.sh` is unchanged: one version for both systems.
-- **If the Windows build fails, the release fails.** Never publish a macOS-only release by
-  accident once Windows has shipped. Until the Windows public release, the job runs with
-  `continue-on-error`, and its files go up as a prerelease-only artifact.
+- **If the Windows build fails, the release fails.** The job is required (no `continue-on-error`),
+  so a macOS-only release is never published by accident.
 
-### 14.7 Identifiers (tidy before Windows ships)
+### 14.7 Identifiers
 
-Four identifiers are in use today: `app.WheelAI.WheelAI` (bundle), `app.wheelai.desktop` (Rune
+Four identifiers are in use: `app.WheelAI.WheelAI` (macOS bundle), `app.wheelai.desktop` (Rune
 and tray), `("app","WheelAI","WheelAI")` (preferences) and `app.WheelAI.Test` (updater test). On
 Windows:
 - the tray GUID comes from `app.wheelai.desktop`. Unsigned binaries tie a tray GUID to the exe's
-  path, and the in-place swap keeps the path the same;
-- the Run value name comes from the same ID;
-- the AUMID is `WheelAI.WheelAI`.
+  path, and updates keep the path the same;
+- the AUMID, the single-instance name and the Uninstall key (`HKCU\…\Uninstall\app.wheelai.desktop`)
+  are `app.wheelai.desktop`, as Rune's installer writes them;
+- the Run value name is `wheelai`, the exe's name.
 
-Write them all down in `docs/architecture`, and don't change any that already shipped on macOS.
-
+None of the macOS identifiers changed. They're listed in `docs/architecture`.
 ## 15. Scenarios
 
 Each row is a test case for §18's manual matrix. "Same" means the same outcome and message as
