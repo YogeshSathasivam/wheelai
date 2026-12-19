@@ -12,6 +12,13 @@ use std::{
 
 /// Enabled features this build keeps. Every other enabled feature is turned off per request.
 const KEEP: [&str; 2] = ["enable_request_compression", "fast_mode"];
+/// On Windows, Codex's MXC sandbox, chosen by config rather than the `prefer_mxc` feature, so
+/// switching features off can't weaken it. An explicit choice fails rather than falls back where
+/// MXC is missing or blocked, and releases that predate it refuse the setting.
+#[cfg(windows)]
+const SANDBOX: [&str; 2] = ["-c", "windows.sandbox=\"mxc\""];
+#[cfg(not(windows))]
+const SANDBOX: [&str; 0] = [];
 
 fn binary() -> Check<PathBuf> {
     #[cfg(target_os = "macos")]
@@ -30,7 +37,26 @@ fn binary() -> Check<PathBuf> {
         }
         Err("Codex signature verification failed")
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        if !crate::win::mxc() {
+            return Err("Codex needs Windows 11 24H2 or later");
+        }
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
+        // OpenAI's installer, then WinGet's link to its portable package.
+        let path = [
+            local.join(r"Programs\OpenAI\Codex\bin\codex.exe"),
+            local.join(r"Microsoft\WinGet\Links\codex.exe"),
+        ]
+        .into_iter()
+        .find_map(|p| p.canonicalize().ok())
+        .ok_or("Install the Codex CLI")?;
+        if crate::win::signed(&path, "OpenAI OpCo, LLC")? {
+            return Ok(path);
+        }
+        Err("Codex signature verification failed")
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     Err("Provider blocked pending native signature verification")
 }
 
@@ -50,9 +76,17 @@ fn provider(cancel: &AtomicBool) -> Check<Arc<Provider>> {
     // Any release runs: what keeps it safe is reading its own feature list and switching off
     // everything enabled, so a feature added later is off too.
     let probe = Session::new(&executable, 15, cancel)?;
-    let (ok, list) = probe.invoke(dir.path(), &["features", "list"], "")?;
+    let (ok, list) = probe.invoke(
+        dir.path(),
+        &[&SANDBOX[..], &["features", "list"]].concat(),
+        "",
+    )?;
     if !ok {
-        return Err("Cannot read Codex features");
+        return Err(if cfg!(windows) {
+            "Update Codex to use its Windows sandbox"
+        } else {
+            "Cannot read Codex features"
+        });
     }
     let p = Arc::new(Provider {
         disabled: features(&list)?,
@@ -91,7 +125,8 @@ fn features(raw: &[u8]) -> Check<Vec<String>> {
 pub fn account(cancel: &AtomicBool) -> Check<Account> {
     let p = provider(cancel)?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let mut args = vec!["app-server"];
+    let mut args = SANDBOX.to_vec();
+    args.push("app-server");
     for f in &p.disabled {
         args.extend(["--disable", f.as_str()])
     }
@@ -166,7 +201,11 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let p = provider(cancel)?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (ok, _) = Session::new(&p.executable, 300, cancel)?.invoke(dir.path(), &["login"], "")?;
+    let (ok, _) = Session::new(&p.executable, 300, cancel)?.invoke(
+        dir.path(),
+        &[&SANDBOX[..], &["login"]].concat(),
+        "",
+    )?;
     ok.then_some(()).ok_or("Codex sign-in did not finish")
 }
 
@@ -246,7 +285,8 @@ pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String
         .unwrap_or("medium");
     let chosen = format!("model=\"{}\"", model.id);
     let effort = format!("model_reasoning_effort=\"{effort}\"");
-    let mut args = vec![
+    let mut args = SANDBOX.to_vec();
+    args.extend([
         "exec",
         "--skip-git-repo-check",
         "--ephemeral",
@@ -254,7 +294,7 @@ pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String
         "--ignore-rules",
         "--sandbox",
         "read-only",
-    ];
+    ]);
     for f in &p.disabled {
         args.extend(["--disable", f.as_str()])
     }

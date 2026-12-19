@@ -7,11 +7,14 @@
 mod codex;
 mod copilot;
 mod warm;
+#[cfg(windows)]
+mod win;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     ffi::OsString,
     io::{BufRead, BufReader, Read, Write},
+    ops::{Deref, DerefMut},
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -23,6 +26,9 @@ use std::{
 };
 pub use warm::shutdown;
 use wheelai_core::{validate_output, validate_text};
+/// Windows checks the updater shares: the Authenticode signer and the Windows build.
+#[cfg(windows)]
+pub use win::{Signer, signer, windows_build};
 
 pub type Check<T> = Result<T, &'static str>;
 
@@ -227,18 +233,47 @@ impl<'a> Session<'a> {
         self.env.push((key, value.into()));
         self
     }
-    fn spawn(&self, dir: &Path, args: &[&str]) -> Check<Child> {
+    fn spawn(&self, dir: &Path, args: &[&str]) -> Check<Proc> {
         if self.cancel.load(Ordering::Acquire) {
             return Err("Cancelled");
         }
         let mut command = Command::new(self.executable);
+        command.current_dir(dir).env_clear();
+        #[cfg(windows)]
+        {
+            // Only what Windows itself and the CLIs need to start, find the user's profile and
+            // reach the network; temporary files go to the throwaway folder.
+            let root = std::env::var_os("SystemRoot").ok_or("Missing home")?;
+            let mut path = std::path::PathBuf::from(&root)
+                .join("System32")
+                .into_os_string();
+            path.push(";");
+            path.push(&root);
+            command
+                .env("SystemRoot", &root)
+                .env("windir", &root)
+                .env("PATH", path)
+                .env("USERPROFILE", user_home().ok_or("Missing home")?)
+                .env("TEMP", dir)
+                .env("TMP", dir);
+            for key in [
+                "HOMEDRIVE",
+                "HOMEPATH",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "PATHEXT",
+            ] {
+                if let Some(value) = std::env::var_os(key) {
+                    command.env(key, value);
+                }
+            }
+        }
+        #[cfg(not(windows))]
         command
-            .current_dir(dir)
-            .env_clear()
             .env("PATH", "/usr/bin:/bin")
-            .env("HOME", std::env::var_os("HOME").ok_or("Missing home")?)
-            .env("TMPDIR", dir)
-            .envs(self.env.iter().map(|(k, v)| (k, v)));
+            .env("HOME", user_home().ok_or("Missing home")?)
+            .env("TMPDIR", dir);
+        command.envs(self.env.iter().map(|(k, v)| (k, v)));
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -248,11 +283,19 @@ impl<'a> Session<'a> {
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            let (child, job) = win::spawn(&mut command)?;
+            Ok(Proc { child, job })
+        }
+        #[cfg(not(windows))]
+        command
             .spawn()
+            .map(|child| Proc { child })
             .map_err(|_| "Cannot launch the AI provider")
     }
-    fn expired(&self, child: &mut Child) -> Check<()> {
+    fn expired(&self, child: &mut Proc) -> Check<()> {
         if self.cancel.load(Ordering::Acquire) || Instant::now() >= self.deadline {
             stop(child);
             return Err(if self.cancel.load(Ordering::Acquire) {
@@ -374,13 +417,36 @@ impl<'a> Session<'a> {
         Ok(found.into_iter().flatten().collect())
     }
 }
+/// A running provider; on Windows with the Job Object that holds its process tree.
+struct Proc {
+    child: Child,
+    #[cfg(windows)]
+    job: win::Job,
+}
+impl Deref for Proc {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.child
+    }
+}
+impl DerefMut for Proc {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+}
+/// The user's home folder: `USERPROFILE` on Windows, `HOME` elsewhere.
+fn user_home() -> Option<OsString> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+}
 /// Ends the provider and everything it started.
-fn stop(child: &mut Child) {
+fn stop(child: &mut Proc) {
     #[cfg(unix)]
     // SAFETY: the child owns a fresh process group and has not been reaped.
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGKILL);
     }
+    #[cfg(windows)]
+    child.job.stop();
     let _ = child.kill();
     let _ = child.wait();
 }
