@@ -57,9 +57,21 @@ some text, run an action and undo it.
   say why. Never send messages or press Enter in another app.
 - **Rune stays pinned.** Move the Rune revision on purpose and test both platforms.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
-  Codex or Copilot is started. WheelAI runs whatever Codex is installed; when a release changes
-  its output, run `WHEELAI_PROBE=codex cargo test -p wheelai-codex live_probe -- --ignored
-  --nocapture` against it.
+  Codex or Copilot is started, or how an API is called. WheelAI runs whatever Codex is
+  installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
+  wheelai-codex live_probe -- --ignored --nocapture` against it.
+
+## Adding an AI
+
+1. Add it to `Kind` in `crates/wheelai-codex/src/kind.rs`: its id, name, how it's reached
+   (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a one-line note.
+   The settings file stores only the id, so ids never change.
+2. An AI with an OpenAI-style chat API needs only its address, headers and model filter in
+   `api.rs`; it must support strict JSON answers. Anything else gets its own module, like
+   `codex.rs`.
+3. Give it an icon in `ai_page.rs` and a preview row in `providers::preview`.
+4. Test model filtering and reply parsing on recorded JSON, never with a real key in the
+   repository, then try it by hand with your own key.
 
 ## Commit messages and releases
 

@@ -223,7 +223,7 @@ lose:
   never copy tokens.
 - The warm `--acp` process, reaper and limits are the same, and it runs inside the Job Object.
 
-### 12.4 Install help on Windows (`providers.rs`)
+### 12.4 Install help on Windows (`install.rs`)
 
 | Provider | First | Then | Docs |
 | --- | --- | --- | --- |
@@ -238,6 +238,18 @@ lose:
 
 The same fixed user-facing messages. A raw provider error is never shown or logged. Handover
 between providers follows the same rules.
+
+### 12.6 OpenRouter and key-based AIs
+
+- **Nothing to install.** OpenRouter, Groq, Gemini, OpenAI and Anthropic are called over HTTPS
+  through `%SystemRoot%\System32\curl.exe`, which ships with Windows 11 and is signed by
+  Microsoft. The request reaches curl on stdin, so no key shows in the process list.
+- **Keys** live in Credential Manager as generic credentials named `WheelAI/<id>`
+  (`CredWriteW`, `CRED_PERSIST_LOCAL_MACHINE`), for the signed-in user only. Removing the AI or
+  Settings ▸ Reset deletes them (`CredDeleteW`).
+- **OpenRouter sign-in** opens the default browser and waits up to five minutes on a one-time
+  `localhost` port. Windows Firewall doesn't prompt for loopback listeners.
+- Codex's Windows 11 24H2 requirement doesn't apply: these AIs work on any Windows 11.
 
 ## 13. Never use in: the app picker
 

@@ -30,8 +30,15 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
   Codex and Copilot run only with their makers' Authenticode signatures, inside a Job Object that
   ends them with WheelAI.
 - **AI providers:** Codex and Copilot run with tools, web search and file access turned off, in a
-  temporary folder. You sign in with the providers' own tools; WheelAI never handles your
-  passwords or tokens.
+  temporary folder. You sign in with the providers' own tools; WheelAI never handles their
+  passwords or tokens. OpenRouter, Groq, Gemini, OpenAI and Anthropic are reached only over
+  HTTPS at their official API addresses, through the system's `curl` with redirects refused, and
+  get only the instruction and the selected text, never tools.
+- **Keys:** a pasted key is checked with its provider, then kept in the macOS Keychain or Windows
+  Credential Manager, never in the preferences file or a log. The field that takes it is masked
+  and wiped from memory; the key travels to `curl` on standard input, not the command line.
+  OpenRouter's sign-in uses its PKCE flow with a one-time listener on `localhost`. Removing an
+  AI or resetting WheelAI deletes its key. Provider error text is never shown or logged.
 - **Updates:** downloaded only from this repository's GitHub releases over HTTPS, checked
   against the release's SHA-256, bundle ID and version, and verified with `codesign`. When releases
   are signed with the project certificate, an update must be signed with the same certificate as

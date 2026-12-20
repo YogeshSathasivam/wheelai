@@ -217,9 +217,11 @@ Use official, documented provider mechanisms, unchanged installed binaries where
 | OpenAI Codex CLI | Installed CLI supports non-interactive execution and saved CLI auth | First technical spike; validate plan/organisation eligibility, costs, tool isolation, logs and text quality |
 | Claude Code CLI | Installed unmodified CLI supports print/non-interactive mode | Anthropic's legal docs distinguish permitted use of its native binary from restricted credential routing. Confirm exact commercial/end-user auth setup with provider before public integration |
 | GitHub Copilot CLI | Official programmatic prompts via CLI | Validate subscription/organisation policy, usage/credit cost, available restricted tool mode; GitHub Copilot only, not generic Microsoft Copilot |
-| Ollama or another installed local runtime | Documented local inference endpoint to user-supplied model | Optional local-only path; verify running service, model availability, performance and data handling |
+| OpenRouter | Official OAuth PKCE sign-in that issues a user-owned API key; free models need no payment | Shipped: the route for people with no AI plan and nothing to install. Disclose the daily limit and that the user's OpenRouter privacy settings decide which model hosts see the text |
+| Groq, Google Gemini, OpenAI, Anthropic | The user's own API key, pasted into WheelAI | Shipped: Groq and Gemini have free allowances; OpenAI and Anthropic charge per use, which WheelAI says before the key is added |
+| Ollama or another installed local runtime | Documented local inference endpoint to user-supplied model | Deferred: too heavy for most computers |
 
-The user remains signed into the original tool. If needed, guide them to its official installation and login process, not a login form controlled by this app. No secrets should be copied or stored by our app. A separate BYOK mode is outside the selected scope and is not assumed; API use may cost extra. All utility features are free regardless of which eligible provider the user already has. No provider integration is committed until validated.
+For installed tools, the user remains signed into the original tool; WheelAI guides them to its official installation and login process, never a login form of its own, and copies no secrets. For OpenRouter and key-based AIs, the user signs in on the provider's own page or pastes a key they created; WheelAI keeps that key only in the macOS Keychain or Windows Credential Manager, sends it only to its own provider and deletes it when the AI is removed. API use may cost extra, and each AI says so before it's added. All utility features are free regardless of which provider the user chooses. No provider integration is committed until validated.
 
 ### 9.2 Provider adapter contract
 

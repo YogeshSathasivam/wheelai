@@ -20,8 +20,9 @@
 
 WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
 document, select it, and run an action without copying, switching apps or typing a prompt. It uses
-the AI you already have: **OpenAI Codex** or **GitHub Copilot**. There is no WheelAI account,
-server or subscription.
+the AI you already have: your **ChatGPT** plan through Codex, your **GitHub Copilot** plan
+(Copilot Free included), a free **OpenRouter** account, or your own key for **Groq**, **Google
+Gemini**, **OpenAI** or **Anthropic**. There is no WheelAI account, server or subscription.
 
 ## Features
 
@@ -36,8 +37,9 @@ server or subscription.
 - **Translate.** Pick a language each time or always use one.
 - **Works where you write.** Native text fields, browsers and Electron apps such as Teams and
   Slack.
-- **Choose your AI and model.** Codex or Copilot, the cheapest model by default, and the other
-  as a backup when one is offline or out of usage.
+- **Choose your AIs and models.** List the AIs you have in the order to try them, each with the
+  cheapest model by default. When the first is offline, signed out or out of usage, the next one
+  runs the action. **Use free options first** tries plans and free AIs before paid ones.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
 
 ## Install
@@ -56,9 +58,16 @@ Then:
 
 1. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
    needs it to read and replace the text you select.
-2. Link an AI on the **AI** page. You need one of these, signed in:
-   - [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a ChatGPT plan), or
-   - [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`, with a Copilot plan).
+2. Add an AI on the **AI** page. Any one of these works:
+   - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
+     account and use its free models (about 50 uses a day).
+   - **Your plan:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
+     ChatGPT plan) or the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
+     Copilot Free included).
+   - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
+     [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
+     from [OpenAI](https://platform.openai.com/api-keys) or
+     [Anthropic](https://platform.claude.com/settings/keys), which charge per use.
 
 <details>
 <summary>Install by hand instead</summary>
@@ -99,7 +108,8 @@ double-tap <kbd>Right Shift</kbd> to rephrase, and WheelAI lives in the taskbar 
 permission is needed, but WheelAI can't edit apps running as administrator, or terminals. Install
 Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later) or Copilot with
 `winget install GitHub.Copilot`; copies installed with npm aren't signed by their makers and are
-refused. [docs/windows](docs/windows/README.md) has the plan and what's been tested.
+refused. OpenRouter and the key-based AIs need nothing installed.
+[docs/windows](docs/windows/README.md) has the plan and what's been tested.
 
 ## Use
 
@@ -116,7 +126,8 @@ refused. [docs/windows](docs/windows/README.md) has the plan and what's been tes
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
 AI, and try a first rewrite in the **Try it here** box. If Codex or Copilot isn't installed,
-the AI page shows the install command to copy and picks the app up as soon as it's there.
+the AI page shows the install command to copy and picks the app up as soon as it's there. Under
+**Add an AI**, each AI says what it costs and who sees your text before you add it.
 After that, Home greets you and shows a new tip each time you open it.
 
 The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
@@ -133,9 +144,12 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
 
 ## Privacy
 
-- WheelAI reads text only when you run an action, and sends only that text to the AI you chose.
+- WheelAI reads text only when you run an action, and sends only that text and the action's
+  instruction to the AI running it.
 - It keeps no history and does no clipboard monitoring, keystroke logging or analytics.
-- Codex and Copilot run without tools, web search or access to your files.
+- Every AI runs without tools, web search or access to your files.
+- Keys and the OpenRouter sign-in are kept in the macOS Keychain or Windows Credential Manager,
+  sent only to their own AI, and deleted when you remove that AI or reset WheelAI.
 - Password fields are never read.
 - Update checks ask GitHub for the latest release; nothing about you or your text is sent.
 
@@ -180,7 +194,7 @@ As on the Mac, source builds don't update themselves.
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
 | `crates/wheelai-core` | Preferences, actions and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
-| `crates/wheelai-codex` | The Codex and Copilot providers, isolated from tools and your files |
+| `crates/wheelai-codex` | The AIs: the Codex and Copilot apps, OpenRouter and the key-based APIs, isolated from tools and your files |
 | `docs/` | [Architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md) and the [product requirements](docs/product/WheelAI_PRD_v0.4.md) |
 
 ## Contributing
