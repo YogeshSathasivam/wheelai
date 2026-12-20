@@ -57,10 +57,18 @@ their credentials:
   `features list` and switches off everything enabled, so features a later release adds are off
   too; tools and web search are off. Of `exec --json`'s events it skips notices, reasoning,
   streamed updates and commentary, takes one final answer, and refuses any tool.
-- **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions. A warm
-  `copilot --acp` process (`warm.rs`) keeps replies to about three seconds; it starts when the
-  wheel or prompt opens, and a fresh session is prepared after each answer. On Copilot Free,
-  which lists no models, actions run with Auto.
+- **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions, run as a
+  recipe on the shared ACP engine (below). On Copilot Free, which lists no models, actions run
+  with Auto.
+
+**The ACP engine** (`acp.rs`). Apps that speak the
+[Agent Client Protocol](https://agentclientprotocol.com) share one client. Each app is a short
+`Recipe`: how to find the signed app and start it locked down, how to word its failures, and
+what it keeps of a session. WheelAI offers the app no capabilities (no files, no terminal), and
+any tool call, plan, permission request, request from the app or unknown update ends the action
+and the process. One process per app stays warm, which keeps replies to about three seconds: it
+starts when the wheel or prompt opens, and a fresh session is prepared after each answer. It is
+replaced after ten idle minutes or 25 actions.
 
 **APIs.** OpenRouter, Groq, Gemini, OpenAI and Anthropic are called directly:
 

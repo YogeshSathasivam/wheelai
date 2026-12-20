@@ -5,6 +5,7 @@
 //! Selected text travels on stdin as JSON data, never as an argument. Each request runs with a
 //! cleared environment, and replies are checked before use: a reply that is malformed, uses a
 //! tool or changes protected details is rejected.
+mod acp;
 mod api;
 mod codex;
 mod copilot;
@@ -12,9 +13,9 @@ mod keys;
 mod kind;
 mod net;
 mod openrouter;
-mod warm;
 #[cfg(windows)]
 mod win;
+pub use acp::shutdown;
 pub use kind::{Billing, Door, Kind, handover};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -31,7 +32,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-pub use warm::shutdown;
 use wheelai_core::{validate_output, validate_text};
 /// Windows checks the updater shares: the Authenticode signer and the Windows build.
 #[cfg(windows)]
@@ -127,7 +127,7 @@ pub fn forget_all() -> Check<()> {
 /// Copilot starts in the background. Sends no text anywhere.
 pub fn prewarm(kind: Kind) {
     if kind == Kind::Copilot {
-        warm::prewarm()
+        acp::prewarm(&copilot::RECIPE)
     }
 }
 /// The cheapest model, preferring the Luna family among equals, then the provider's own order.

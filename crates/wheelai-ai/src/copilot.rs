@@ -3,8 +3,8 @@
 //!
 //! Every run gets a throwaway Copilot home holding only which GitHub user is signed in (never a
 //! token: the CLI reads its own from the system credential store), so the user's Copilot config,
-//! plugins and history stay out. Actions run through a warm Agent Client Protocol process (see
-//! `warm`), which also lists the models.
+//! plugins and history stay out. Actions run through the shared Agent Client Protocol engine
+//! (`acp`), which keeps `copilot --acp` warm and also lists the models.
 use super::*;
 use serde_json::json;
 use std::{
@@ -16,13 +16,48 @@ use tempfile::TempDir;
 /// The release line this build was tested against.
 const TESTED: &str = "GitHub Copilot CLI 1.0.";
 /// Flags every Copilot run takes.
-pub(crate) const ISOLATION: [&str; 5] = [
+const ISOLATION: [&str; 5] = [
     "--no-auto-update",
     "--disable-builtin-mcps",
     "--no-custom-instructions",
     "--log-level",
     "none",
 ];
+/// Copilot on the shared engine.
+pub(crate) static RECIPE: acp::Recipe = acp::Recipe {
+    slot: 0,
+    launch,
+    failure,
+    unfinished: "Copilot could not finish. Try again.",
+    // GPT models take a low effort; other families keep their default.
+    effort: |id| id.starts_with("gpt-").then_some("low"),
+    forget: |home, sid| {
+        let _ = std::fs::remove_dir_all(home.join("session-state").join(sid));
+    },
+};
+fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
+    let path = executable(cancel)?;
+    let (home, login) = home()?;
+    let mut args = vec![
+        "--acp",
+        "--no-ask-user",
+        "--disable-client-telemetry",
+        "--disallow-temp-dir",
+    ];
+    args.extend(ISOLATION);
+    // Last, with no names: the model gets no tools at all.
+    args.push("--available-tools");
+    Ok(acp::Launch {
+        path,
+        args: args.into_iter().map(String::from).collect(),
+        env: vec![
+            ("COPILOT_HOME", home.path().into()),
+            ("COPILOT_AUTO_UPDATE", "false".into()),
+        ],
+        home,
+        login,
+    })
+}
 
 fn binary() -> Check<PathBuf> {
     #[cfg(target_os = "macos")]
@@ -87,7 +122,7 @@ pub(crate) fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
     *EXECUTABLE.lock().map_err(|_| "Provider unavailable")? = Some(p.clone());
     Ok(p)
 }
-pub(crate) fn session<'a>(
+fn session<'a>(
     path: &'a Path,
     seconds: u64,
     cancel: &'a AtomicBool,
@@ -151,7 +186,7 @@ pub(crate) fn home() -> Check<(TempDir, String)> {
 }
 
 pub fn account(cancel: &AtomicBool) -> Check<Account> {
-    let (login, reply) = warm::catalog(cancel)?;
+    let (login, reply) = acp::catalog(&RECIPE, cancel)?;
     catalog(&reply, login)
 }
 /// The models in a `session/new` reply. Copilot offers none until someone is signed in.
@@ -223,14 +258,8 @@ pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     ok.then_some(()).ok_or("Copilot sign-in did not finish")
 }
 
-/// Copilot's own failure, in words for the user. The raw message is never shown or logged.
-pub(crate) fn failure(event: &Value) -> &'static str {
-    let message = event["data"]["message"]
-        .as_str()
-        .or(event["data"]["error"].as_str())
-        .or(event["data"]["errorType"].as_str())
-        .unwrap_or_default()
-        .to_lowercase();
+/// Copilot's own failure, from its lowercased message, in words for the user.
+fn failure(message: &str) -> &'static str {
     if ["rate limit", "quota", "premium", "limit reached"]
         .iter()
         .any(|w| message.contains(w))
@@ -248,7 +277,7 @@ pub(crate) fn failure(event: &Value) -> &'static str {
     }
 }
 pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
-    warm::ask(model, prompt, cancel)
+    acp::ask(&RECIPE, model, prompt, cancel)
 }
 
 #[cfg(test)]
