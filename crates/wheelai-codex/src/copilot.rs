@@ -155,6 +155,8 @@ pub fn account(cancel: &AtomicBool) -> Check<Account> {
     catalog(&reply, login)
 }
 /// The models in a `session/new` reply. Copilot offers none until someone is signed in.
+/// Copilot Free may offer only Auto, where Copilot picks the model, so Auto stays; it is ranked
+/// as medium cost unless Copilot prices it, so a cheap named model wins when there is one.
 fn catalog(reply: &Value, login: String) -> Check<Account> {
     let options = reply["result"]["configOptions"]
         .as_array()
@@ -164,10 +166,7 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
         .ok_or("Sign in to Copilot")?;
     let mut models: Vec<Model> = vec![];
     for o in options["options"].as_array().into_iter().flatten() {
-        let Some(id) = o["value"]
-            .as_str()
-            .filter(|id| model_id(id) && *id != "auto")
-        else {
+        let Some(id) = o["value"].as_str().filter(|id| model_id(id)) else {
             continue;
         };
         if models.iter().any(|m| m.id == id) {
@@ -183,12 +182,24 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
             Some("medium") => 1,
             Some("high") => 2,
             Some("very_high") => 3,
+            _ if id == "auto" => 1,
             _ => cost(id),
+        };
+        let (name, detail) = if id == "auto" {
+            (
+                "Auto".into(),
+                "Copilot picks the model for each action".into(),
+            )
+        } else {
+            (
+                o["name"].as_str().unwrap_or(id).to_string(),
+                o["description"].as_str().unwrap_or_default().to_string(),
+            )
         };
         models.push(Model {
             id: id.into(),
-            name: o["name"].as_str().unwrap_or(id).into(),
-            detail: o["description"].as_str().unwrap_or_default().into(),
+            name,
+            detail,
             cost: if multiplier > 1. { 3 } else { price },
             efforts: vec![],
         })
@@ -270,9 +281,16 @@ mod tests {
             ]}
         ]}});
         let a = catalog(&reply, "octo".into()).unwrap();
-        assert_eq!(a.models.len(), 3);
-        assert_eq!(a.models[0].cost, 3);
+        assert_eq!(a.models.len(), 4);
+        assert_eq!((a.models[0].id.as_str(), a.models[0].cost), ("auto", 1));
+        assert_eq!(a.models[1].cost, 3);
         assert_eq!(cheapest(&a.models).unwrap().id, "gpt-6-luna");
+        // Copilot Free can offer only Auto; it must still be usable.
+        let free = json!({"result": {"configOptions": [
+            {"id": "model", "options": [{"value": "auto", "name": "Auto"}]}
+        ]}});
+        let a = catalog(&free, "octo".into()).unwrap();
+        assert_eq!(cheapest(&a.models).unwrap().id, "auto");
         let signed_out = json!({"result": {"configOptions": [{"id": "mode", "options": []}]}});
         assert_eq!(
             catalog(&signed_out, String::new()),

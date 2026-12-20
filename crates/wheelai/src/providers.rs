@@ -114,7 +114,7 @@ impl State {
         };
         let current = chosen(&self.settings, kind).to_string();
         let mut menu = PopupMenu::new()
-            .item(PopupItem::new("auto", "Cheapest available").checked(current.is_empty()))
+            .item(PopupItem::new("*cheapest", "Cheapest available").checked(current.is_empty()))
             .separator();
         for m in &a.models {
             menu = menu.item(
@@ -125,7 +125,7 @@ impl State {
         let anchor = format!("model-{}", kind.id());
         tx.popup_menu(menu, anchor, move |s: &mut State, picked, _| {
             let Some(id) = picked else { return };
-            let id = if id == "auto" { "" } else { id }.to_string();
+            let id = if id == "*cheapest" { "" } else { id }.to_string();
             s.change(|p| match kind {
                 Kind::Codex => p.codex_model = id,
                 Kind::Copilot => p.copilot_model = id,
