@@ -60,6 +60,17 @@ their credentials:
 - **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions, run as a
   recipe on the shared ACP engine (below). On Copilot Free, which lists no models, actions run
   with Auto.
+- **Antigravity:** Google's `agy acp`, also a recipe on the engine. It has no switch that
+  removes its tools, so each process gets a throwaway `--gemini-dir` whose `settings.json` denies
+  every action Antigravity's permission engine knows (`read_file`, `write_file`, `command`,
+  `read_url`, `execute_url`, `download_url`, `mcp`), asks before any other tool
+  (`toolPermission: strict`) and turns paid AI credits off; telemetry and Google's default
+  customizations are off by flag. The user's own Antigravity settings, hooks, MCP servers,
+  plug-ins and history stay out; the CLI reads its sign-in from the system credential store.
+  Antigravity records each conversation and titles it, so a process runs one action and is
+  replaced, its folder deleted. It also serves a local HTTP port guarded by a token kept in that
+  folder. Signatures: Authenticode "Google LLC" on Windows; Developer ID team `EQHXZ8M8AV`,
+  identifier `cli` on macOS.
 
 **The ACP engine** (`acp.rs`). Apps that speak the
 [Agent Client Protocol](https://agentclientprotocol.com) share one client. Each app is a short
@@ -68,7 +79,8 @@ what it keeps of a session. WheelAI offers the app no capabilities (no files, no
 any tool call, plan, permission request, request from the app or unknown update ends the action
 and the process. One process per app stays warm, which keeps replies to about three seconds: it
 starts when the wheel or prompt opens, and a fresh session is prepared after each answer. It is
-replaced after ten idle minutes or 25 actions.
+replaced after ten idle minutes or the recipe's number of actions: 25 for Copilot, one for
+Antigravity, whose replacement starts as soon as an answer arrives.
 
 **APIs.** OpenRouter, Groq, Gemini, OpenAI and Anthropic are called directly:
 
@@ -96,7 +108,7 @@ replaced after ten idle minutes or 25 actions.
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
 | `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
-| `install.rs` | The install and update commands the AI page offers for Codex and Copilot |
+| `install.rs` | The install and update commands the AI page offers for Codex, Copilot and Antigravity |
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
 | `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
 | `glyph.rs` | The menu-bar and tray glyph and its states: ready, working, done and paused |
@@ -264,9 +276,9 @@ which AppKit allows off the main thread) twelve at a time, so the list shows at 
 fill in; they're kept for the run. Settings reads the list once per launch when there are
 exclusions, so they show with their names and icons.
 
-When Codex or Copilot isn't installed, or isn't the signed build, the AI page shows the makers'
+When Codex, Copilot or Antigravity isn't installed, or isn't the signed build, the AI page shows the makers'
 own install commands to copy: their installer scripts first, which put the command in
-`~/.local/bin`, then Homebrew. On Windows they're OpenAI's PowerShell installer and WinGet
+`~/.local/bin`, then Homebrew. On Windows they're the makers' PowerShell installers and WinGet
 (`OpenAI.Codex`, `GitHub.Copilot`); a Codex too old for its Windows sandbox gets the same
 commands under "Update Codex". `watch_ai` looks again every four seconds and only changes the
 row when the result does. AIs that need nothing installed have no install help: OpenRouter
@@ -363,11 +375,11 @@ The exe is its own installer and uninstaller (`setup.rs`).
 - `system.rs`: installed keyboard layouts (the CJK check), what a chord types on the current
   layout (the AltGr warning when recording) and opening `ms-settings:` pages.
 
-**Providers** (`wheelai-ai/src/win.rs`): each Codex or Copilot run, and Copilot's warm
-process, lives in a Job Object that kills everything it started when the run ends or WheelAI
+**Providers** (`wheelai-ai/src/win.rs`): each Codex, Copilot or Antigravity run, and the warm
+ACP processes, lives in a Job Object that kills everything it started when the run ends or WheelAI
 exits. The job holds one process, so an AI app can't start any other program; only sign-in,
 which opens the browser, may. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
-OpCo, LLC" or "GitHub, Inc."), checked with revocation; npm copies, signed by neither, are
+OpCo, LLC", "GitHub, Inc." or "Google LLC"), checked with revocation; npm copies, signed by none of them, are
 refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11
 24H2 and a recent Codex; otherwise Codex shows why and Copilot stays available. The API AIs use
 the signed `curl.exe` in System32 and keep keys in Credential Manager as generic credentials

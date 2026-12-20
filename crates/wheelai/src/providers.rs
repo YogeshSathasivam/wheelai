@@ -397,6 +397,7 @@ pub fn preview(s: &mut State) {
                 }),
             }),
             Kind::Copilot => Link::Failed("Sign in to Copilot"),
+            Kind::Antigravity => Link::Failed("Install the Antigravity CLI"),
             Kind::OpenRouter => Link::Ready(Account {
                 label: "42 free uses left today".into(),
                 models: vec![model("openai/gpt-oss-120b:free", "gpt-oss-120b (free)", 0)],

@@ -30,10 +30,14 @@ pub(crate) static RECIPE: acp::Recipe = acp::Recipe {
     failure,
     unfinished: "Copilot could not finish. Try again.",
     // GPT models take a low effort; other families keep their default.
-    effort: |id| id.starts_with("gpt-").then_some("low"),
+    effort: |id| {
+        id.starts_with("gpt-")
+            .then_some(("reasoning_effort", "low"))
+    },
     forget: |home, sid| {
         let _ = std::fs::remove_dir_all(home.join("session-state").join(sid));
     },
+    uses: 25,
 };
 fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     let path = executable(cancel)?;

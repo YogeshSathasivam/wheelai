@@ -63,8 +63,9 @@ Then:
    - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
      account and use its free models (about 50 uses a day).
    - **Your plan:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
-     ChatGPT plan) or the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
-     Copilot Free included).
+     ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
+     Copilot Free included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
+     (`agy`, with a Google account and its free weekly allowance).
    - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
      [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
      from [OpenAI](https://platform.openai.com/api-keys) or
@@ -107,9 +108,10 @@ choose **More info ▸ Run anyway**. Remove it in **Settings ▸ Apps ▸ Instal
 It works as on the Mac, with Windows keys: <kbd>Ctrl</kbd> <kbd>Space</kbd> opens the wheel,
 double-tap <kbd>Right Shift</kbd> to rephrase, and WheelAI lives in the taskbar corner. No
 permission is needed, but WheelAI can't edit apps running as administrator, or terminals. Install
-Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later) or Copilot with
-`winget install GitHub.Copilot`; copies installed with npm aren't signed by their makers and are
-refused. OpenRouter and the key-based AIs need nothing installed.
+Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later), Copilot with
+`winget install GitHub.Copilot`, or Antigravity with Google's installer
+(`irm https://antigravity.google/cli/install.ps1 | iex`); copies installed with npm aren't signed
+by their makers and are refused. OpenRouter and the key-based AIs need nothing installed.
 [docs/windows](docs/windows/README.md) has the plan and what's been tested.
 
 ## Use
@@ -128,7 +130,7 @@ refused. OpenRouter and the key-based AIs need nothing installed.
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
 AI, and try a first rewrite in the **Try it here** box. If no AI app is found, the Connect step
 offers **Sign in free…** with OpenRouter, so you can start without a plan or installing
-anything. If Codex or Copilot isn't installed,
+anything. If Codex, Copilot or Antigravity isn't installed,
 the AI page shows the install command to copy and picks the app up as soon as it's there. Under
 **Add an AI**, each AI says what it costs and who sees your text before you add it. An AI that
 is out of uses says when it's back, and the one running actions in its place reads
@@ -199,7 +201,7 @@ As on the Mac, source builds don't update themselves.
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
 | `crates/wheelai-core` | Preferences, actions and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
-| `crates/wheelai-ai` | The AIs: the Codex and Copilot apps, OpenRouter and the key-based APIs, isolated from tools and your files |
+| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, OpenRouter and the key-based APIs, isolated from tools and your files |
 | `docs/` | [Architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md) and the [product requirements](docs/product/WheelAI_PRD_v0.4.md) |
 
 ## Contributing

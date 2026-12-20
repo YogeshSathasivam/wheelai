@@ -34,7 +34,7 @@ macOS.
 9. [Tray, window and app lifecycle](native.md#9-tray-window-and-app-lifecycle)
 10. [Design and animation on Windows](app.md#10-design-and-animation-on-windows)
 11. [First run and settings](app.md#11-first-run-and-settings)
-12. [Providers: Codex and Copilot on Windows](app.md#12-providers-codex-and-copilot-on-windows)
+12. [Providers: the AI apps on Windows](app.md#12-providers-the-ai-apps-on-windows)
 13. [Never use in: the app picker](app.md#13-never-use-in-the-app-picker)
 14. [Packaging, signing, updates and releases](app.md#14-packaging-signing-updates-and-releases)
 15. [Scenarios](app.md#15-scenarios)
@@ -95,7 +95,7 @@ match:
 | The open window shows a Dock icon and the app menu (`set_dock_icon(true)` in `State::show`); closing it or finishing the first run goes back to the menu bar only. `standard_menus()` adds ⌘W and the Edit keys | `cecb493` | All three Rune calls (`accessory`, `set_dock_icon`, `standard_menus`) are macOS only and do nothing on Windows. The window's own taskbar button is the Windows equivalent; Alt+F4 and the close button go through the same `on_close` | [§9.2](native.md#92-the-main-window) |
 | Every quit (⌘Q, the Dock, the tray, Settings, Restart to Update) runs `State::wind_down`: cancel the action, then `ai::shutdown`, through `on_quit` | `cecb493` | Rune's `on_quit` also fires on a Windows sign-out or shutdown (`WM_QUERYENDSESSION`/`WM_ENDSESSION`), and Windows may end the process as soon as it returns, so `wind_down` must stay synchronous and quick. The Job Object (§12.3) is the backstop if it doesn't finish | [§9.2](native.md#92-the-main-window), [§12.3](app.md#123-running-them-spawnrs), [§14.4](app.md#144-the-updater-on-windows-updatewindowsrs) |
 | After an update macOS stops trusting the new build: WheelAI opens its window at launch and Home shows **Allow Accessibility again** (`welcome::regrant`, the `access` scene). First-run step 1 tells people to remove the old entry once they've clicked Allow… (`asked_access`) | `cecb493`, `16d6789` | No Accessibility switch on Windows. `needs_access()` is already `cfg!(target_os = "macos") && !trusted`, so Windows always starts quietly in the tray after setup and never shows the card. The step 1 hint goes with the macOS step 1 when W1 swaps in "Check your shortcut" | [§11.1](app.md#111-first-run-welcomers) |
-| Codex: any signed version runs. The `--version` pin is gone; WheelAI switches off every feature the installed Codex lists as enabled, accepts dotted feature names, and its `exec --json` reader skips notices, reasoning, streamed updates and commentary, takes one final answer and refuses any tool | `16d6789` | One rule on both systems, so there's no Codex pin to keep in step. But switching off every enabled feature would also switch off `prefer_mxc`, Codex's Windows sandbox preference, which is a feature flag. D6 settles it: on Windows WheelAI requests MXC itself with a config override, which no feature flag decides. Both parsers already accept CRLF output | [§12.1–12.3](app.md#12-providers-codex-and-copilot-on-windows) |
+| Codex: any signed version runs. The `--version` pin is gone; WheelAI switches off every feature the installed Codex lists as enabled, accepts dotted feature names, and its `exec --json` reader skips notices, reasoning, streamed updates and commentary, takes one final answer and refuses any tool | `16d6789` | One rule on both systems, so there's no Codex pin to keep in step. But switching off every enabled feature would also switch off `prefer_mxc`, Codex's Windows sandbox preference, which is a feature flag. D6 settles it: on Windows WheelAI requests MXC itself with a config override, which no feature flag decides. Both parsers already accept CRLF output | [§12.1–12.3](app.md#12-providers-the-ai-apps-on-windows) |
 | Copilot keeps its tested-version check; `version_note` now applies to Copilot only | `16d6789` | Unchanged for Windows | [§12.2](app.md#122-finding-and-trusting-the-binary) |
 
 ## 2. Principles
@@ -332,9 +332,10 @@ arm64 (D3):
   in `wheelai-ai/src/lib.rs` and `win.rs` instead.)
 - [x] Discovery paths, install help, sign-in.
 - [x] Copilot's warm process under a job.
+- [x] Antigravity (`agy` 1.6.1) as a second ACP app, signed by Google LLC, under the same job.
 
 **Exit:**
-- [ ] P1–P11 pass (by hand).
+- [ ] P1–P12 pass (by hand).
 - [x] The live provider tests (`WHEELAI_PROBE`) pass with Codex 0.179.0 and Copilot 1.0.129.
 - [ ] Task Manager shows no orphans after 100 cancels, or after quitting or signing out
   mid-request.

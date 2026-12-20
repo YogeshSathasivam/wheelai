@@ -57,8 +57,8 @@ some text, run an action and undo it.
   say why. Never send messages or press Enter in another app.
 - **Rune stays pinned.** Move the Rune revision on purpose and test both platforms.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
-  Codex or Copilot is started, or how an API is called. WheelAI runs whatever Codex is
-  installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
+  Codex, Copilot or Antigravity is started, or how an API is called. WheelAI runs whatever Codex
+  is installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
   wheelai-ai live_probe -- --ignored --nocapture` against it.
 
 ## Adding an AI
@@ -67,8 +67,11 @@ some text, run an action and undo it.
    (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a one-line note.
    The settings file stores only the id, so ids never change.
 2. An AI with an OpenAI-style chat API needs only its address, headers and model filter in
-   `api.rs`; it must support strict JSON answers. Anything else gets its own module, like
-   `codex.rs`.
+   `api.rs`; it must support strict JSON answers. An app that speaks the Agent Client Protocol
+   is a `Recipe` for `acp.rs`, like `copilot.rs` or `antigravity.rs`: find the maker's signed
+   executable, start it with every tool off or denied in a throwaway folder, word its failures,
+   and give it a warm slot (raise `SLOTS`). Anything else gets its own module, like `codex.rs`.
+   Add the app's install commands to `install.rs`.
 3. Give it an icon in `ai_page.rs` and a preview row in `providers::preview`.
 4. Test model filtering and reply parsing on recorded JSON, never with a real key in the
    repository, then try it by hand with your own key.

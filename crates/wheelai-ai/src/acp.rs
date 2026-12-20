@@ -6,7 +6,7 @@
 //! record is deleted once it answers. WheelAI offers the app no capabilities: no files, no
 //! terminal, no tools. Any tool call, permission request, request from the app or unknown update
 //! ends the action and the process: it fails closed. A process is replaced after ten idle minutes
-//! or 25 actions, taking its throwaway folder with it.
+//! or its recipe's number of actions, taking its throwaway folder with it.
 use super::*;
 use std::{
     path::PathBuf,
@@ -16,9 +16,8 @@ use std::{
 use tempfile::TempDir;
 
 const IDLE: Duration = Duration::from_secs(600);
-const USES: u32 = 25;
 /// How many apps can be warm at once: one slot per recipe.
-const SLOTS: usize = 1;
+const SLOTS: usize = 2;
 
 /// How to start an app, ready to speak ACP on stdio.
 pub(crate) struct Launch {
@@ -40,10 +39,13 @@ pub(crate) struct Recipe {
     pub failure: fn(&str) -> &'static str,
     /// What to say when a session ends without an answer.
     pub unfinished: &'static str,
-    /// A reasoning effort to ask for with a model, when the app takes one.
-    pub effort: fn(&str) -> Option<&'static str>,
+    /// A reasoning effort to ask for with a model, when the app takes one: its config option and
+    /// value.
+    pub effort: fn(&str) -> Option<(&'static str, &'static str)>,
     /// Deletes what the app kept of a session in its throwaway folder.
     pub forget: fn(&Path, &str),
+    /// How many actions one process runs before it's replaced, folder and all.
+    pub uses: u32,
 }
 
 pub(crate) struct Warm {
@@ -57,6 +59,7 @@ pub(crate) struct Warm {
     next: u64,
     used: Instant,
     uses: u32,
+    limit: u32,
     /// A session made ahead of time, with its `session/new` reply.
     spare: Option<(String, Value)>,
 }
@@ -139,6 +142,7 @@ impl Warm {
             next: 0,
             used: Instant::now(),
             uses: 0,
+            limit: r.uses,
             spare: None,
         };
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -156,7 +160,9 @@ impl Warm {
         Ok(warm)
     }
     fn alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None)) && self.used.elapsed() < IDLE && self.uses < USES
+        matches!(self.child.try_wait(), Ok(None))
+            && self.used.elapsed() < IDLE
+            && self.uses < self.limit
     }
     /// Makes the next session now, so an action starts with one ready.
     fn prepare(&mut self, deadline: Instant, cancel: &AtomicBool) -> Check<()> {
@@ -258,8 +264,8 @@ impl Warm {
                     )
                 };
                 set("model", &model.id)?;
-                if let Some(effort) = (r.effort)(&model.id) {
-                    set("reasoning_effort", effort)?;
+                if let Some((option, effort)) = (r.effort)(&model.id) {
+                    set(option, effort)?;
                 }
             }
             Some(method) => {

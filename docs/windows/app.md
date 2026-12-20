@@ -122,7 +122,7 @@ lose:
   points as well (junctions and symlinks).
 - The same JSON loads on both systems, so moving between machines works.
 
-## 12. Providers: Codex and Copilot on Windows
+## 12. Providers: the AI apps on Windows
 
 ### 12.1 What upstream says (checked 18 Dec 2026)
 
@@ -223,12 +223,30 @@ lose:
   never copy tokens.
 - The warm `--acp` process, reaper and limits are the same, and it runs inside the Job Object.
 
+**Antigravity on Windows** (checked 20 Dec 2026 with `agy` 1.6.1)
+- Google's installer (`irm https://antigravity.google/cli/install.ps1 | iex`) puts `agy.exe` in
+  `%LOCALAPPDATA%\agy\bin`, the one place WheelAI looks. It must carry a valid Authenticode
+  signature from "Google LLC". The Antigravity IDE is a different program and isn't used.
+- Its sign-in lives in Windows Credential Manager, so the throwaway `--gemini-dir` still finds
+  it. Each process runs one action inside the one-process Job Object, then is replaced.
+
+**Why there's no stronger cage on Windows yet** (tried 20 Dec 2026, Windows build 26300)
+- Microsoft's eXecution Container (`mxc-sdk` 1.3.0, the sandbox Codex uses) did confine a test
+  process: it couldn't read Documents or `~/.copilot`.
+- But inside it, Windows Credential Manager is empty, so Copilot and Antigravity would be signed
+  out. Getting around that means WheelAI handling their tokens, which it never does.
+- Copilot also couldn't unpack its runtime inside it, and the SDK sends Microsoft telemetry by
+  default, against WheelAI's consent-only rule.
+- So WheelAI uses the Job Object's one-process limit (no other programs), the tool lockdown and
+  the throwaway folder. Revisit when the container can reach the user's credentials.
+
 ### 12.4 Install help on Windows (`install.rs`)
 
 | Provider | First | Then | Docs |
 | --- | --- | --- | --- |
 | Codex | The maker's PowerShell installer command, exactly as published **(verify the exact one-liner)** | Download from the GitHub release | `https://learn.chatgpt.com/docs/windows/windows-sandbox` |
 | Copilot | `winget install GitHub.Copilot` | — | GitHub's install docs |
+| Antigravity | Google's PowerShell installer | — | `https://antigravity.google/docs/cli` |
 
 - Text: "Run one of these in PowerShell". After Copy: "Copied. Paste it into PowerShell."
 - The existing test (no command contains `npm`) stays and runs on both systems.
@@ -556,6 +574,7 @@ macOS.
 | P9 | Tamil-named Windows user, OneDrive-redirected Documents | Spawning and paths work |
 | P10 | Corporate proxy | AI CLIs use their own proxy settings; updater through curl **(verify)** |
 | P11 | Codex on 24H2 or later, with `prefer_mxc` and other features enabled in Codex | Every enabled feature is off, and `exec` still runs in MXC because WheelAI selects it (D6) |
+| P12 | Antigravity asked, through the selected text, to read a file or run a command | Its deny rules refuse, and WheelAI ends the action on the tool call; the text isn't replaced |
 
 ### 15.6 Updates and install
 

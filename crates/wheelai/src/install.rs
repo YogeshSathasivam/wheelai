@@ -5,9 +5,9 @@ use crate::ui::*;
 use ai::Kind;
 use rune::{El, Tx, col, row, text};
 
-/// How to install a provider WheelAI can't find, from its makers' own instructions. Both
+/// How to install a provider WheelAI can't find, from its makers' own instructions. The makers'
 /// installers put the command in `~/.local/bin`, and Homebrew in its own bin folder: places
-/// `wheelai-ai` looks. On Windows, OpenAI's installer and WinGet put it where it looks there.
+/// `wheelai-ai` looks. On Windows, the makers' installers and WinGet put it where it looks there.
 /// npm installs aren't the signed native builds, so they aren't offered.
 pub struct Setup {
     pub lead: &'static str,
@@ -51,6 +51,18 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
             ],
             docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
         },
+        Kind::Antigravity => Setup {
+            lead: if unsigned {
+                "This copy of Antigravity isn't Google's signed build. Install it this way instead."
+            } else {
+                "Run this in Terminal. WheelAI notices Antigravity by itself, then you can sign in here."
+            },
+            ways: &[(
+                "Google's installer",
+                "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+            )],
+            docs: "https://antigravity.google/docs/cli",
+        },
         _ => return None,
     })
 }
@@ -87,6 +99,18 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
             },
             ways: &[("WinGet", "winget install GitHub.Copilot")],
             docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
+        },
+        Kind::Antigravity => Setup {
+            lead: if unsigned {
+                "This copy of Antigravity isn't Google's signed build. Install it this way instead."
+            } else {
+                "Run this in PowerShell. WheelAI notices Antigravity by itself, then you can sign in here."
+            },
+            ways: &[(
+                "Google's installer",
+                "irm https://antigravity.google/cli/install.ps1 | iex",
+            )],
+            docs: "https://antigravity.google/docs/cli",
         },
         _ => return None,
     })
@@ -211,7 +235,7 @@ pub fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
             ),
     )
 }
-/// A Copilot release outside the tested line; say so plainly. Codex runs any release.
+/// An app release outside the tested line; say so plainly. Codex runs any release.
 pub fn version_note(kind: Kind, e: &str) -> Option<String> {
     e.ends_with("version outside the tested range").then(|| {
         format!(
@@ -230,6 +254,11 @@ mod tests {
             (Kind::Codex, "Codex signature verification failed"),
             (Kind::Copilot, "Install the GitHub Copilot CLI"),
             (Kind::Copilot, "Copilot signature verification failed"),
+            (Kind::Antigravity, "Install the Antigravity CLI"),
+            (
+                Kind::Antigravity,
+                "Antigravity signature verification failed",
+            ),
         ] {
             assert!(setup(kind, e).is_some(), "{e}");
             assert!(installable(&Link::Failed(e)));

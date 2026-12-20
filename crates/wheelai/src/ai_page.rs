@@ -10,7 +10,7 @@ pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
     match kind {
         Kind::Codex | Kind::OpenAi => &CODEX,
         Kind::Copilot => &COPILOT,
-        Kind::Gemini => &GOOGLE,
+        Kind::Gemini | Kind::Antigravity => &GOOGLE,
         Kind::OpenRouter => &CLOUD,
         Kind::Groq | Kind::Anthropic => &crate::icons::KEY,
     }

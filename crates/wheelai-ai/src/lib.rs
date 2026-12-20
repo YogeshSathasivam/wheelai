@@ -1,11 +1,13 @@
-//! AI providers. Apps: the Codex CLI and the GitHub Copilot CLI, each a signed executable run
-//! with every tool switched off. Keys: OpenRouter, Groq, Gemini, OpenAI and Anthropic over their
-//! official HTTPS APIs, with the user's key kept in the system's key safe.
+//! AI providers. Apps: the Codex CLI, the GitHub Copilot CLI and the Google Antigravity CLI, each a
+//! signed executable run with every tool switched off or denied. Keys: OpenRouter, Groq, Gemini,
+//! OpenAI and Anthropic over their official HTTPS APIs, with the user's key kept in the system's
+//! key safe.
 //!
 //! Selected text travels on stdin as JSON data, never as an argument. Each request runs with a
 //! cleared environment, and replies are checked before use: a reply that is malformed, uses a
 //! tool or changes protected details is rejected.
 mod acp;
+mod antigravity;
 mod api;
 mod codex;
 mod copilot;
@@ -92,6 +94,7 @@ pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
     match kind {
         Kind::Codex => codex::account(cancel),
         Kind::Copilot => copilot::account(cancel),
+        Kind::Antigravity => antigravity::account(cancel),
         _ => api::account(kind, cancel),
     }
 }
@@ -101,6 +104,7 @@ pub fn sign_in(kind: Kind, open: &dyn Fn(String), cancel: &AtomicBool) -> Check<
     match kind {
         Kind::Codex => codex::sign_in(cancel),
         Kind::Copilot => copilot::sign_in(cancel),
+        Kind::Antigravity => antigravity::sign_in(cancel),
         Kind::OpenRouter => openrouter::sign_in(open, cancel),
         _ => Err("Add a key instead"),
     }
@@ -124,10 +128,12 @@ pub fn forget_all() -> Check<()> {
     Kind::ALL.iter().try_for_each(|k| forget(*k))
 }
 /// Gets this AI ready for an action that's about to run, when it has anything to get ready:
-/// Copilot starts in the background. Sends no text anywhere.
+/// Copilot and Antigravity start in the background. Sends no text anywhere.
 pub fn prewarm(kind: Kind) {
-    if kind == Kind::Copilot {
-        acp::prewarm(&copilot::RECIPE)
+    match kind {
+        Kind::Copilot => acp::prewarm(&copilot::RECIPE),
+        Kind::Antigravity => acp::prewarm(&antigravity::RECIPE),
+        _ => {}
     }
 }
 /// The cheapest model, preferring the Luna family among equals, then the provider's own order.
@@ -222,6 +228,7 @@ pub fn rewrite(
     let answer = match kind {
         Kind::Codex => codex::rewrite(model, &prompt(), cancel)?,
         Kind::Copilot => copilot::rewrite(model, &prompt(), cancel)?,
+        Kind::Antigravity => antigravity::rewrite(model, &prompt(), cancel)?,
         _ => api::rewrite(kind, &model.id, instruction, text, cancel)?,
     };
     let answer = fit(text, &answer);

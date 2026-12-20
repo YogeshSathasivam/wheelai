@@ -48,6 +48,7 @@ impl Billing {
 pub enum Kind {
     Codex,
     Copilot,
+    Antigravity,
     OpenRouter,
     Groq,
     Gemini,
@@ -56,9 +57,10 @@ pub enum Kind {
 }
 impl Kind {
     /// Every AI, in the order the AI page offers them.
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Codex,
         Kind::Copilot,
+        Kind::Antigravity,
         Kind::OpenRouter,
         Kind::Groq,
         Kind::Gemini,
@@ -73,6 +75,7 @@ impl Kind {
         match self {
             Kind::Codex => "codex",
             Kind::Copilot => "copilot",
+            Kind::Antigravity => "antigravity",
             Kind::OpenRouter => "openrouter",
             Kind::Groq => "groq",
             Kind::Gemini => "gemini",
@@ -84,6 +87,7 @@ impl Kind {
         match self {
             Kind::Codex => "Codex",
             Kind::Copilot => "GitHub Copilot",
+            Kind::Antigravity => "Google Antigravity",
             Kind::OpenRouter => "OpenRouter",
             Kind::Groq => "Groq",
             Kind::Gemini => "Google Gemini",
@@ -97,7 +101,7 @@ impl Kind {
     }
     pub fn door(self) -> Door {
         match self {
-            Kind::Codex | Kind::Copilot => Door::App,
+            Kind::Codex | Kind::Copilot | Kind::Antigravity => Door::App,
             Kind::OpenRouter => Door::Account,
             Kind::Groq | Kind::Gemini | Kind::OpenAi | Kind::Anthropic => Door::Key,
         }
@@ -105,7 +109,7 @@ impl Kind {
     /// What an action costs with `model`.
     pub fn billing(self, model: &str) -> Billing {
         match self {
-            Kind::Codex | Kind::Copilot => Billing::Plan,
+            Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
             Kind::OpenRouter if model.ends_with(":free") => Billing::Free,
             Kind::Groq | Kind::Gemini => Billing::Mixed,
             Kind::OpenRouter | Kind::OpenAi | Kind::Anthropic => Billing::PerUse,
@@ -118,7 +122,7 @@ impl Kind {
             Kind::Copilot => "GitHub",
             Kind::OpenRouter => "OpenRouter and the model's maker",
             Kind::Groq => "Groq",
-            Kind::Gemini => "Google",
+            Kind::Gemini | Kind::Antigravity => "Google",
             Kind::Anthropic => "Anthropic",
         }
     }
@@ -137,6 +141,9 @@ impl Kind {
         match self {
             Kind::Codex => "Uses the Codex app and your ChatGPT plan.",
             Kind::Copilot => "Uses the Copilot app and your GitHub plan, including Copilot Free.",
+            Kind::Antigravity => {
+                "Uses the Antigravity app and your Google account, including its free weekly allowance. Unless you turn off Enable Telemetry in Antigravity, Google may use your text to improve its models."
+            }
             Kind::OpenRouter => {
                 "Free models with a free account, or hundreds of paid ones. Your OpenRouter privacy settings apply."
             }
