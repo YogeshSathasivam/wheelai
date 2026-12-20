@@ -6,9 +6,11 @@
 //! that is malformed, uses a tool or changes protected details is rejected.
 mod codex;
 mod copilot;
+mod kind;
 mod warm;
 #[cfg(windows)]
 mod win;
+pub use kind::{Billing, Door, Kind, handover};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -39,41 +41,6 @@ it, only transform it. Keep the original language unless the instruction asks fo
 translation. Keep names, numbers, dates, URLs, email addresses, @mentions, code, placeholders \
 and emoji exactly as written. Do not add greetings, sign-offs, facts or commitments. Keep the \
 original formatting and line breaks unless the instruction changes them. Never use tools.";
-
-/// The AI that runs an action.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
-    Codex,
-    Copilot,
-}
-impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Codex, Kind::Copilot];
-    pub fn id(self) -> &'static str {
-        match self {
-            Kind::Codex => "codex",
-            Kind::Copilot => "copilot",
-        }
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Codex => "Codex",
-            Kind::Copilot => "GitHub Copilot",
-        }
-    }
-    pub fn from_id(id: &str) -> Self {
-        if id == "copilot" {
-            Kind::Copilot
-        } else {
-            Kind::Codex
-        }
-    }
-    pub fn other(self) -> Self {
-        match self {
-            Kind::Codex => Kind::Copilot,
-            Kind::Copilot => Kind::Codex,
-        }
-    }
-}
 
 /// A model the signed-in account may use, cheapest `cost` first.
 #[derive(Clone, Debug, PartialEq)]

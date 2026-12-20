@@ -1,7 +1,9 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod ai_page;
 mod apps;
 mod glyph;
 mod icons;
+mod install;
 mod login;
 mod mascot;
 #[cfg(test)]
@@ -55,7 +57,7 @@ struct State {
     location: Option<PathBuf>,
     tab: Tab,
     status: String,
-    links: [providers::Link; 2],
+    links: [providers::Link; ai::Kind::ALL.len()],
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
@@ -144,7 +146,7 @@ impl State {
             location: path,
             tab: Tab::Home,
             status,
-            links: [providers::Link::Checking, providers::Link::Checking],
+            links: std::array::from_fn(|_| providers::Link::Checking),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
             update: if update::RELEASED {

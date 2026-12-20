@@ -275,9 +275,7 @@ impl State {
             for (i, (kind, model)) in route.iter().enumerate() {
                 answer = ai::rewrite(*kind, model, &instruction, &text, shrink, &token);
                 // Only an AI that never answered hands over; a rejected answer is final.
-                let handover = matches!(answer, Err(e) if e.contains("limit reached")
-                    || e.contains("unreachable")
-                    || e.starts_with("Sign in"));
+                let handover = matches!(answer, Err(e) if ai::handover(e));
                 if !handover || i + 1 == route.len() {
                     break;
                 }

@@ -1,0 +1,230 @@
+//! The AI page: the user's AIs in the order they run, and the ones they can add.
+use super::*;
+use crate::install::{instructions, setup, version_note};
+use crate::providers::{Link, cost_word};
+use crate::ui::*;
+use ai::{Account, Door, Kind};
+use rune::{El, Tx, col, el, icon, row, text};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
+    match kind {
+        Kind::Codex => &CODEX,
+        Kind::Copilot => &COPILOT,
+    }
+}
+/// How much of the current usage window is left, as ticks and a percentage.
+fn usage(p: Paint, a: &Account) -> El {
+    let Some(u) = a.usage else { return el() };
+    let left = 100 - u.used.min(100);
+    let mut ticks = row().gap(2.);
+    for i in 0..8u8 {
+        let on = (i as u32 * 100) < (left as u32 * 8);
+        ticks = ticks.child(el().size(2., 11.).radius(1.).fill(if on {
+            p.t.text_secondary
+        } else {
+            p.t.control_off
+        }))
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    let reset = u.resets_at.filter(|r| *r > now).map(|r| {
+        let m = (r - now).div_ceil(60);
+        if m >= 60 {
+            format!("Resets in {} h {} min", m / 60, m % 60)
+        } else {
+            format!("Resets in {m} min")
+        }
+    });
+    let mut r = line().gap(7.).child(ticks).child(
+        text(format!("{left}% left"))
+            .font(SMALL)
+            .color(p.t.text_secondary),
+    );
+    if let Some(reset) = reset {
+        r = r.help(reset)
+    }
+    r
+}
+fn model_button(s: &State, p: Paint, kind: Kind) -> El {
+    let Some(m) = s.model(kind) else { return el() };
+    row()
+        .key(format!("model-{}", kind.id()))
+        .role("button")
+        .label(format!("{} model: {}", kind.name(), m.name))
+        .focusable(true)
+        .h(28.)
+        .pl(10.)
+        .pr(8.)
+        .gap(6.)
+        .radius(7.)
+        .center_y()
+        .hover_fill(p.t.control_track)
+        .press_scale(0.97)
+        .help(format!("{} · {}", m.detail, cost_word(m.cost)))
+        .on_press(move |s: &mut State, tx: &mut Tx| s.pick_model(kind, tx))
+        .child(text(m.name).font(MEDIUM).color(p.t.text).a11y_hidden())
+        .child(icon(&CHEVRON, 12.).color(p.t.text_secondary))
+}
+/// An AI on the list, with how to fix it when it can't run actions.
+fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
+    let row = provider_row(s, p, kind, at, of);
+    let Link::Failed(e) = s.link(kind) else {
+        return row;
+    };
+    let mut c = col().key(format!("provider-{}", kind.id())).child(row);
+    if let Some(setup) = setup(kind, e) {
+        c = c.child(instructions(p, kind, setup))
+    } else if let Some(n) = version_note(kind, e) {
+        c = c.child(note(p, n).pl(44.).pr(14.).pb(14.))
+    }
+    c
+}
+/// Up, down and remove, for an AI at place `at` of `of`.
+fn order(p: Paint, kind: Kind, at: usize, of: usize) -> El {
+    let mut r = line().gap(2.);
+    if at > 0 {
+        r = r.child(quiet_tool(p, &UP, "Move up", move |s: &mut State| {
+            s.move_ai(kind, true)
+        }))
+    }
+    if at + 1 < of {
+        r = r.child(quiet_tool(p, &DOWN, "Move down", move |s: &mut State| {
+            s.move_ai(kind, false)
+        }))
+    }
+    if of > 1 {
+        r = r.child(quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| {
+            s.remove_ai(kind)
+        }))
+    }
+    r
+}
+fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
+    let (detail, trailing) = match s.link(kind) {
+        Link::Checking => ("Connecting…".to_string(), spinner(p, 14.)),
+        Link::SigningIn => (
+            "Finish signing in in your browser…".to_string(),
+            spinner(p, 14.),
+        ),
+        Link::Failed(e) if e.starts_with("Sign in") => (
+            "Not signed in".to_string(),
+            button(p, "Sign in…", move |s: &mut State| s.sign_in(kind)),
+        ),
+        Link::Failed(e) => (
+            e.to_string(),
+            tool(p, &REPHRASE, "Check again", move |s: &mut State| {
+                s.refresh(kind)
+            }),
+        ),
+        Link::Ready(a) => (
+            format!("{} · {}", a.label, s.billing(kind).words()),
+            line()
+                .gap(14.)
+                .child(usage(p, a))
+                .child(model_button(s, p, kind)),
+        ),
+    };
+    let place = if at == 0 {
+        "Runs actions".to_string()
+    } else {
+        format!("Backup {at}")
+    };
+    row()
+        .key(kind.id())
+        .min_h(56.)
+        .px(14.)
+        .py(10.)
+        .gap(12.)
+        .center_y()
+        .child(icon(glyph_for(kind), 18.).color(p.t.text))
+        .child(
+            col()
+                .gap(2.)
+                .grow(1.)
+                .shrink()
+                .child(label(p, format!("{} · {place}", kind.name())))
+                .child(note(p, detail)),
+        )
+        .child(trailing)
+        .child(order(p, kind, at, of))
+}
+/// An AI not on the list yet.
+fn addable(p: Paint, kind: Kind) -> El {
+    let how = match kind.door() {
+        Door::App => format!("Uses the {} app and your plan.", kind.name()),
+        Door::Account => format!("Sign in with your {} account.", kind.name()),
+        Door::Key => format!("Uses your own {} key.", kind.name()),
+    };
+    row()
+        .key(format!("add-{}", kind.id()))
+        .min_h(48.)
+        .px(14.)
+        .py(8.)
+        .gap(12.)
+        .center_y()
+        .child(icon(glyph_for(kind), 18.).color(p.t.text))
+        .child(
+            col()
+                .gap(2.)
+                .grow(1.)
+                .shrink()
+                .child(label(p, kind.name()))
+                .child(note(p, how)),
+        )
+        .child(button(p, "Add", move |s: &mut State| s.add_ai(kind)))
+}
+pub fn page(s: &State, p: Paint) -> Page {
+    let listed = s.listed();
+    let of = listed.len();
+    let rows: Vec<El> = listed
+        .iter()
+        .enumerate()
+        .map(|(at, k)| provider(s, p, *k, at, of))
+        .collect();
+    let mut page = Page::new()
+        .child(note(
+            p,
+            "WheelAI runs each action with the first AI on your list that can. Your text goes only to the one running the action.",
+        ))
+        .child(
+            col()
+                .key("providers")
+                .gap(8.)
+                .child(
+                    row()
+                        .justify_between()
+                        .center_y()
+                        .child(heading(p, "Your AIs"))
+                        .child(button(p, "Check again", State::refresh_all).h(24.)),
+                )
+                .child(group(p, "list", "", rows)),
+        )
+        .child(group(
+            p,
+            "order",
+            "",
+            [item(
+                p,
+                "Use free options first",
+                "Try AIs covered by your plan or free before ones charged per use.",
+                switch(
+                    p,
+                    "Use free options first",
+                    s.settings.free_first,
+                    |s: &mut State| s.change(|p| p.free_first = !p.free_first),
+                ),
+            )],
+        ));
+    let more: Vec<El> = Kind::ALL
+        .into_iter()
+        .filter(|k| !listed.contains(k))
+        .map(|k| addable(p, k))
+        .collect();
+    if !more.is_empty() {
+        page = page.child(group(p, "add", "Add an AI", more))
+    }
+    page
+}

@@ -1,0 +1,135 @@
+//! Every AI WheelAI can use, and what the app needs to know about each to list, label and order
+//! it. Adding an AI starts here.
+
+/// How someone reaches an AI.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Door {
+    /// The maker's own command-line app, signed in with the user's plan.
+    App,
+    /// A sign-in in the browser that hands WheelAI a key.
+    Account,
+    /// A key the user pastes.
+    Key,
+}
+/// What running an action costs the user.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Billing {
+    /// Covered by the user's plan, free or paid.
+    Plan,
+    /// Free, within the provider's allowance.
+    Free,
+    /// A free allowance on some accounts, pay per use on others.
+    Mixed,
+    /// Charged per use.
+    PerUse,
+}
+impl Billing {
+    /// Short words for the AI page.
+    pub fn words(self) -> &'static str {
+        match self {
+            Billing::Plan => "Your plan",
+            Billing::Free => "Free",
+            Billing::Mixed => "Free allowance or pay per use",
+            Billing::PerUse => "Pay per use",
+        }
+    }
+    /// The order "Use free options first" puts AIs in: plans and free ones first.
+    pub fn rank(self) -> u8 {
+        match self {
+            Billing::Plan | Billing::Free => 0,
+            Billing::Mixed => 1,
+            Billing::PerUse => 2,
+        }
+    }
+}
+
+/// An AI that runs actions.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Codex,
+    Copilot,
+}
+impl Kind {
+    /// Every AI, in the order the AI page offers them.
+    pub const ALL: [Kind; 2] = [Kind::Codex, Kind::Copilot];
+    /// Its place in [`Kind::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Codex => "codex",
+            Kind::Copilot => "copilot",
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Codex => "Codex",
+            Kind::Copilot => "GitHub Copilot",
+        }
+    }
+    /// The AI with this id; one this build doesn't know is never used.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Kind::ALL.into_iter().find(|k| k.id() == id)
+    }
+    pub fn door(self) -> Door {
+        match self {
+            Kind::Codex | Kind::Copilot => Door::App,
+        }
+    }
+    /// What an action costs with `model`.
+    pub fn billing(self, _model: &str) -> Billing {
+        match self {
+            Kind::Codex | Kind::Copilot => Billing::Plan,
+        }
+    }
+    /// Who sees the text: the company the request goes to.
+    pub fn company(self) -> &'static str {
+        match self {
+            Kind::Codex => "OpenAI",
+            Kind::Copilot => "GitHub",
+        }
+    }
+}
+
+/// Whether a failed AI never answered, so the next AI in the list should try: it's signed out,
+/// has no key, is out of allowance or credit, or can't be reached. A rejected answer is final.
+pub fn handover(e: &str) -> bool {
+    e.starts_with("Sign in")
+        || e.starts_with("Add ")
+        || e.contains("was refused")
+        || e.contains("limit reached")
+        || e.contains("out of credit")
+        || e.contains("unreachable")
+        || e.contains("is busy")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ids_round_trip() {
+        for (i, k) in Kind::ALL.into_iter().enumerate() {
+            assert_eq!(k.index(), i);
+            assert_eq!(Kind::from_id(k.id()), Some(k));
+        }
+        assert_eq!(Kind::from_id("future-ai"), None);
+    }
+    #[test]
+    fn handover_only_when_unanswered() {
+        for e in [
+            "Sign in to Copilot to continue",
+            "Copilot limit reached. Try again later.",
+            "Copilot is unreachable. Check your connection.",
+        ] {
+            assert!(handover(e), "{e}");
+        }
+        for e in [
+            "Important details changed. Original kept.",
+            "Invalid response format",
+            "Cancelled",
+        ] {
+            assert!(!handover(e), "{e}");
+        }
+    }
+}

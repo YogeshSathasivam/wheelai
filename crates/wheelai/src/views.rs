@@ -175,7 +175,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (title, body) = match s.tab {
         Tab::Home => ("Home", home(s, p)),
         Tab::Actions => ("Actions", pages::actions(s, p)),
-        Tab::Ai => ("AI", providers::page(s, p)),
+        Tab::Ai => ("AI", ai_page::page(s, p)),
         Tab::Shortcuts => ("Shortcuts", shortcuts::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
         Tab::About => ("About", about(s, p)),

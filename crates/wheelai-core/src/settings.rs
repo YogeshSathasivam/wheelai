@@ -61,17 +61,23 @@ pub struct Preferences {
     /// so files from before it load, and are written, unchanged.
     #[serde(default = "lively", skip_serializing_if = "is_lively")]
     pub personality: String,
-    /// Which AI runs the actions: `codex` or `copilot`.
-    #[serde(default = "codex")]
-    pub provider: String,
-    /// Model ids chosen per provider; empty means the cheapest available.
+    /// The AIs that run actions, in order: the first runs them and the others are backups,
+    /// used only when the ones above can't answer. Never empty once loaded.
     #[serde(default)]
-    pub codex_model: String,
-    #[serde(default)]
-    pub copilot_model: String,
-    /// Use the other linked AI when the chosen one is unavailable or out of usage.
-    #[serde(default = "yes")]
-    pub fallback: bool,
+    pub ais: Vec<Ai>,
+    /// Try the free AIs in the list before the ones that charge per use.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub free_first: bool,
+    /// Files from before the ordered list name one AI, a model for each of the two, and
+    /// whether the other is a backup. They're read into `ais` on load and not written again.
+    #[serde(default, skip_serializing)]
+    provider: Option<String>,
+    #[serde(default, skip_serializing)]
+    codex_model: Option<String>,
+    #[serde(default, skip_serializing)]
+    copilot_model: Option<String>,
+    #[serde(default, skip_serializing)]
+    fallback: Option<bool>,
     /// The last few languages translated into, most recent first.
     #[serde(default)]
     pub recent_languages: Vec<String>,
@@ -88,15 +94,45 @@ fn lively() -> String {
 fn is_lively(p: &String) -> bool {
     p == "Lively"
 }
-fn codex() -> String {
-    "codex".into()
+fn is_false(b: &bool) -> bool {
+    !b
 }
-/// A model id as the providers spell them: short, lowercase and punctuation-light.
-fn model_id(id: &str) -> bool {
-    id.len() <= 64
+/// One AI in the ordered list and the model chosen for it.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Ai {
+    /// The AI's id, such as `codex` or `openrouter`. One this build doesn't know is kept but
+    /// never used.
+    pub id: String,
+    /// The model id; empty means the cheapest available.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+}
+impl Ai {
+    pub fn new(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            model: String::new(),
+        }
+    }
+}
+/// The most AIs the list holds.
+pub const MOST_AIS: usize = 32;
+/// An AI id: short, lowercase letters, digits and dashes.
+fn ai_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
         && id
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.' | '_'))
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+/// A model id as the providers spell them, such as `gpt-6-luna` or
+/// `meta-llama/llama-4-scout:free`: short, lowercase and punctuation-light. Empty is allowed.
+pub fn model_id(id: &str) -> bool {
+    id.len() <= 128
+        && id.chars().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.' | '_' | '/' | ':')
+        })
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -124,10 +160,12 @@ impl Default for Preferences {
             personality: lively(),
             diagnostics: false,
             login: false,
-            provider: codex(),
-            codex_model: String::new(),
-            copilot_model: String::new(),
-            fallback: true,
+            ais: vec![Ai::new("codex"), Ai::new("copilot")],
+            free_first: false,
+            provider: None,
+            codex_model: None,
+            copilot_model: None,
+            fallback: None,
             recent_languages: vec![],
             auto_update: true,
         }
@@ -215,9 +253,6 @@ impl Preferences {
             || !matches!(self.appearance.as_str(), "System" | "Dark" | "Light")
             || !matches!(self.personality.as_str(), "Lively" | "Calm" | "Minimal")
             || (!self.language.is_empty() && !language(&self.language))
-            || !matches!(self.provider.as_str(), "codex" | "copilot")
-            || !model_id(&self.codex_model)
-            || !model_id(&self.copilot_model)
             || self.recent_languages.len() > 4
             || !self.recent_languages.iter().all(|l| language(l))
         {
@@ -232,6 +267,16 @@ impl Preferences {
                 .any(|e| e.is_empty() || e.len() > 256 || e.chars().any(char::is_control))
         {
             return Err("Check preference limits");
+        }
+        let mut seen = HashSet::new();
+        if self.ais.is_empty()
+            || self.ais.len() > MOST_AIS
+            || self
+                .ais
+                .iter()
+                .any(|a| !ai_id(&a.id) || !model_id(&a.model) || !seen.insert(&a.id))
+        {
+            return Err("Check the AI list");
         }
         let mut ids = HashSet::new();
         for a in &self.saved {
@@ -285,10 +330,50 @@ impl Preferences {
             return Err("Unsafe preferences file");
         }
         let data = fs::read(path).map_err(|_| "Cannot read preferences")?;
-        let value: Self = serde_json::from_slice(&data)
+        let mut value: Self = serde_json::from_slice(&data)
             .map_err(|_| "Invalid preferences. Original file preserved.")?;
+        value.upgrade()?;
         value.validate()?;
         Ok(value)
+    }
+    /// Reads the settings of files from before the ordered AI list into it: the chosen AI
+    /// first, then the other when it was the backup. Nothing is lost, and the next save writes
+    /// only the list.
+    fn upgrade(&mut self) -> Check<()> {
+        let provider = self.provider.take();
+        let codex = self.codex_model.take().unwrap_or_default();
+        let copilot = self.copilot_model.take().unwrap_or_default();
+        let fallback = self.fallback.take().unwrap_or(true);
+        if !self.ais.is_empty() {
+            return Ok(());
+        }
+        if !model_id(&codex) || !model_id(&copilot) {
+            return Err("Unsupported preferences");
+        }
+        let codex = Ai {
+            id: "codex".into(),
+            model: codex,
+        };
+        let copilot = Ai {
+            id: "copilot".into(),
+            model: copilot,
+        };
+        self.ais = match provider.as_deref() {
+            None | Some("codex") => vec![codex, copilot],
+            Some("copilot") => vec![copilot, codex],
+            Some(_) => return Err("Unsupported preferences"),
+        };
+        if !fallback {
+            self.ais.truncate(1)
+        }
+        Ok(())
+    }
+    /// The model chosen for an AI; empty means the cheapest available.
+    pub fn model(&self, id: &str) -> &str {
+        self.ais
+            .iter()
+            .find(|a| a.id == id)
+            .map_or("", |a| a.model.as_str())
     }
     pub fn save(&self, path: &Path) -> Check<()> {
         self.validate()?;

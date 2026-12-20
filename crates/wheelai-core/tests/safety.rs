@@ -168,6 +168,65 @@ fn catalog() {
     p.validate().unwrap()
 }
 #[test]
+fn ai_list() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("prefs");
+    let mut p = Preferences::default();
+    p.save(&file).unwrap();
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    saved.as_object_mut().unwrap().remove("ais");
+    let write = |extra: serde_json::Value| {
+        let mut v = saved.clone();
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        std::fs::write(&file, v.to_string()).unwrap();
+    };
+    // A file from before the list: Copilot first with a model, and no backup.
+    write(
+        serde_json::json!({"provider": "copilot", "copilot_model": "gpt-6-luna", "fallback": false}),
+    );
+    let back = Preferences::load(&file).unwrap();
+    assert_eq!(back.ais.len(), 1);
+    assert_eq!(
+        (back.ais[0].id.as_str(), back.model("copilot")),
+        ("copilot", "gpt-6-luna")
+    );
+    // The next save writes only the list.
+    back.save(&file).unwrap();
+    let json = std::fs::read_to_string(&file).unwrap();
+    assert!(json.contains(r#""ais""#) && !json.contains("provider") && !json.contains("fallback"));
+    assert_eq!(Preferences::load(&file).unwrap(), back);
+    // Old defaults: Codex first, Copilot as backup.
+    write(serde_json::json!({}));
+    let ids: Vec<_> = Preferences::load(&file)
+        .unwrap()
+        .ais
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(ids, ["codex", "copilot"]);
+    write(serde_json::json!({"provider": "gemini"}));
+    assert!(Preferences::load(&file).is_err());
+    // Router-style model ids are allowed; duplicates, odd ids and an empty list aren't.
+    p.ais[0].model = "meta-llama/llama-4-scout:free".into();
+    p.validate().unwrap();
+    for bad in ["Bad Model", "a\"b"] {
+        p.ais[0].model = bad.into();
+        assert!(p.validate().is_err());
+    }
+    p.ais[0].model.clear();
+    p.ais.push(Ai::new("codex"));
+    assert!(p.validate().is_err());
+    p.ais = vec![Ai::new("../x")];
+    assert!(p.validate().is_err());
+    p.ais.clear();
+    assert!(p.validate().is_err());
+    p.ais.push(Ai::new("future-ai"));
+    p.validate().unwrap();
+}
+#[test]
 fn personality() {
     let mut p = Preferences::default();
     assert_eq!(p.personality, "Lively");
