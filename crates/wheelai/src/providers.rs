@@ -30,12 +30,16 @@ impl State {
         if std::env::var("WHEELAI_PREVIEW").as_deref() == Ok("linked") {
             return preview(self);
         }
+        self.resting = Default::default();
         for kind in Kind::ALL {
             self.refresh(kind)
         }
     }
+    /// Reads where this AI stands. One that's ready stays usable while it's read again.
     pub fn refresh(&mut self, kind: Kind) {
-        self.links[kind.index()] = Link::Checking;
+        if !matches!(self.link(kind), Link::Ready(_)) {
+            self.links[kind.index()] = Link::Checking;
+        }
         let h = self.handle();
         std::thread::spawn(move || {
             let link = match ai::account(kind, &AtomicBool::new(false)) {
@@ -96,8 +100,13 @@ impl State {
     pub fn billing(&self, kind: Kind) -> Billing {
         kind.billing(&self.model(kind).map(|m| m.id).unwrap_or_default())
     }
-    /// Who runs an action, in order: the list's order, free ones first when asked, and any out
-    /// of usage last.
+    /// Whether this AI is out of usage, or resting after a limit or a busy reply.
+    pub fn tired(&self, kind: Kind) -> bool {
+        self.resting[kind.index()].is_some_and(|t| t > Instant::now())
+            || matches!(self.link(kind), Link::Ready(a) if a.usage.is_some_and(|u| u.spent()))
+    }
+    /// Who runs an action, in order: the list's order, free ones first when asked. Tired AIs
+    /// are skipped while another can run it, and tried last when none can.
     pub fn route(&self) -> Result<Vec<(Kind, Model)>, &'static str> {
         let mut kinds = self.listed();
         let Some(&first) = kinds.first() else {
@@ -106,12 +115,14 @@ impl State {
         if self.settings.free_first {
             kinds.sort_by_key(|k| self.billing(*k).rank());
         }
-        let spent = |k: &Kind| matches!(self.link(*k), Link::Ready(a) if a.usage.is_some_and(|u| u.used >= 100));
-        kinds.sort_by_key(spent);
-        let route: Vec<_> = kinds
+        kinds.sort_by_key(|k| self.tired(*k));
+        let mut route: Vec<_> = kinds
             .into_iter()
             .filter_map(|k| self.model(k).map(|m| (k, m)))
             .collect();
+        if route.iter().any(|(k, _)| !self.tired(*k)) {
+            route.retain(|(k, _)| !self.tired(*k))
+        }
         if route.is_empty() {
             return Err(match self.link(first) {
                 Link::Failed(e) => e,
@@ -119,6 +130,25 @@ impl State {
             });
         }
         Ok(route)
+    }
+    /// After an AI didn't take an action: a limit or empty credit rests it ten minutes, and a
+    /// busy or unreachable one a minute, so the others go first. Unless it was only busy, its
+    /// row is read again quietly, to show its usage or what to fix.
+    pub fn rest(&mut self, kind: Kind, e: &str) {
+        let passing = e.contains("is busy") || e.contains("unreachable");
+        let rest = if e.contains("limit reached") || e.contains("out of credit") {
+            600
+        } else if passing {
+            60
+        } else {
+            0
+        };
+        if rest > 0 {
+            self.resting[kind.index()] = Some(Instant::now() + Duration::from_secs(rest))
+        }
+        if !passing {
+            self.refresh(kind)
+        }
     }
     pub fn pick_model(&mut self, kind: Kind, tx: &mut Tx) {
         let Link::Ready(a) = self.link(kind) else {
@@ -232,6 +262,21 @@ impl State {
 }
 pub fn cost_word(cost: u8) -> &'static str {
     ["Low cost", "Medium cost", "High cost", "Very high cost"][cost.min(3) as usize]
+}
+/// What to say when no AI took the action. A refused answer is final; otherwise a passing
+/// problem, since trying again soon may work, or else the first AI's.
+pub fn last_word(errors: &[(Kind, &'static str)]) -> &'static str {
+    let Some(&(_, last)) = errors.last() else {
+        return "Choose a model";
+    };
+    if !ai::handover(last) {
+        return last;
+    }
+    errors
+        .iter()
+        .map(|(_, e)| *e)
+        .find(|e| e.contains("is busy") || e.contains("unreachable"))
+        .unwrap_or(errors[0].1)
 }
 
 /// Debug builds preview linked accounts headlessly: `WHEELAI_PREVIEW=linked wheelai --snap …`.

@@ -6,7 +6,11 @@
 //! short, fixed messages; nothing the provider says reaches the screen or a log.
 use crate::{Account, Check, Kind, Model, RULES, Usage, cost, keys, net, reply};
 use serde_json::{Value, json};
-use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, atomic::AtomicBool};
+
+/// OpenRouter's free models, from the last time its list was read: a free model that's busy
+/// hands the action to another free one, so the request stays free.
+static FREE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// What the user reads when this AI can't run an action. Fixed per AI, so no provider text is
 /// ever shown.
@@ -100,9 +104,22 @@ fn call(
         200..=299 => serde_json::from_slice(&r.body).map_err(|_| w.failed),
         401 | 403 => Err(w.refused),
         402 => Err(w.credit),
-        429 => Err(w.limit),
+        429 => Err(rate(&r.body, &w)),
         500..=599 => Err(w.busy),
         _ => Err(w.failed),
+    }
+}
+/// A 429 is a daily quota or used-up credit, which lasts, or a per-minute limit, which passes.
+/// The reply is only searched for these words; it's never shown or logged.
+fn rate(body: &[u8], w: &Words) -> &'static str {
+    let text = String::from_utf8_lossy(body).to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|x| text.contains(x));
+    if has(&["per-day", "per day", "per_day", "perday", "daily"]) {
+        w.limit
+    } else if has(&["insufficient_quota"]) {
+        w.credit
+    } else {
+        w.busy
     }
 }
 const LIST: (u64, usize) = (20, 8 << 20);
@@ -244,6 +261,17 @@ fn read(kind: Kind, key: &str, cancel: &AtomicBool) -> Check<Account> {
     if models.is_empty() {
         return Err(words(kind).failed);
     }
+    if kind == Kind::OpenRouter {
+        let free = models.iter().filter(|m| m.id.ends_with(":free"));
+        if let Ok(mut f) = FREE.lock() {
+            *f = free.map(|m| m.id.clone()).collect()
+        }
+        // The free uses come back at midnight UTC.
+        if let Some(u) = usage.as_mut() {
+            let now = crate::now();
+            u.resets_at = Some(now - now % 86_400 + 86_400)
+        }
+    }
     Ok(Account {
         label,
         models,
@@ -273,6 +301,17 @@ fn schema() -> Value {
         "additionalProperties": false
     })
 }
+/// A free OpenRouter model and up to two other free ones to try if it's busy. A paid model gets
+/// none, so a request never moves to a different price.
+fn fallbacks(model: &str, free: &[String]) -> Vec<String> {
+    if !model.ends_with(":free") {
+        return vec![];
+    }
+    let others = free.iter().filter(|m| *m != model && m.ends_with(":free"));
+    std::iter::once(model.to_string())
+        .chain(others.take(2).cloned())
+        .collect()
+}
 /// The request body for this AI.
 fn body(kind: Kind, model: &str, task: &str) -> Value {
     if kind == Kind::Anthropic {
@@ -301,7 +340,14 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
         // Don't keep a copy for the dashboard.
         Kind::OpenAi => b["store"] = json!(false),
         // A provider that would ignore the strict answer format is skipped, not used.
-        Kind::OpenRouter => b["provider"] = json!({"require_parameters": true}),
+        Kind::OpenRouter => {
+            b["provider"] = json!({"require_parameters": true});
+            let free = FREE.lock().map(|f| f.clone()).unwrap_or_default();
+            let models = fallbacks(model, &free);
+            if models.len() > 1 {
+                b["models"] = json!(models)
+            }
+        }
         _ => {}
     }
     b
@@ -423,6 +469,28 @@ mod tests {
         let b = body(Kind::Anthropic, "claude-haiku-5-5", "{}");
         assert_eq!(b["output_config"]["format"]["type"], "json_schema");
         assert_eq!(b["system"], RULES);
+    }
+    #[test]
+    fn free_models_fall_back_to_free_ones() {
+        let free: Vec<String> = ["a:free", "b:free", "c:free", "d:free"]
+            .map(Into::into)
+            .into();
+        assert_eq!(fallbacks("b:free", &free), ["b:free", "a:free", "c:free"]);
+        assert!(fallbacks("paid/model", &free).is_empty());
+        assert_eq!(fallbacks("x:free", &[]), ["x:free"]);
+    }
+    #[test]
+    fn rate_limits_pass_or_last() {
+        let w = words(Kind::OpenRouter);
+        let r = |b: &str| rate(b.as_bytes(), &w);
+        assert_eq!(
+            r(r#"{"error":{"message":"Rate limit exceeded: free-models-per-day"}}"#),
+            w.limit
+        );
+        assert_eq!(r(r#"{"error":{"message":"Rate limit exceeded"}}"#), w.busy);
+        assert_eq!(r(r#"{"error":{"code":"insufficient_quota"}}"#), w.credit);
+        assert_eq!(r("GenerateRequestsPerDayPerProjectPerModel"), w.limit);
+        assert_eq!(r(""), w.busy);
     }
     #[test]
     fn answers() {

@@ -271,16 +271,28 @@ impl State {
         let h = self.handle();
         let shrink = condense(id);
         std::thread::spawn(move || {
-            let mut answer = Err("Choose a model");
-            for (i, (kind, model)) in route.iter().enumerate() {
-                answer = ai::rewrite(*kind, model, &instruction, &text, shrink, &token);
-                // Only an AI that never answered hands over; a rejected answer is final.
-                let handover = matches!(answer, Err(e) if ai::handover(e));
-                if !handover || i + 1 == route.len() {
-                    break;
+            let mut answer = None;
+            let mut errors = vec![];
+            for (kind, model) in &route {
+                match ai::rewrite(*kind, model, &instruction, &text, shrink, &token) {
+                    Ok(a) => {
+                        answer = Some(a);
+                        break;
+                    }
+                    Err(e) => {
+                        errors.push((*kind, e));
+                        // Only an AI that never answered hands over; a rejected answer is final.
+                        if !ai::handover(e) {
+                            break;
+                        }
+                    }
                 }
             }
+            let answer = answer.ok_or_else(|| providers::last_word(&errors));
             h.update(move |s, _| {
+                for (kind, e) in errors.into_iter().filter(|(_, e)| ai::handover(e)) {
+                    s.rest(kind, e)
+                }
                 if !s.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &token)) {
                     return;
                 }

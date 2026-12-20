@@ -21,9 +21,20 @@ impl Fix {
             Some(Fix::Access)
         } else if msg == "WheelAI paused" {
             Some(Fix::Resume)
-        } else if ["Codex", "Copilot", "the AI", "Choose a model", "Provider"]
-            .iter()
-            .any(|w| msg.contains(w))
+        } else if [
+            "Codex",
+            "Copilot",
+            "OpenRouter",
+            "Groq",
+            "Gemini",
+            "OpenAI",
+            "Anthropic",
+            "the AI",
+            "Choose a model",
+            "Provider",
+        ]
+        .iter()
+        .any(|w| msg.contains(w))
         {
             Some(Fix::Ai)
         } else {
@@ -224,6 +235,7 @@ mod tests {
             Some(Fix::Ai)
         );
         assert_eq!(Fix::of("Cannot reach the AI"), Some(Fix::Ai));
+        assert_eq!(Fix::of("Add your Groq key"), Some(Fix::Ai));
         assert_eq!(
             Fix::of("Allow Accessibility for WheelAI in System Settings"),
             Some(Fix::Access)

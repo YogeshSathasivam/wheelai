@@ -83,3 +83,63 @@ fn window_never_shrinks_below_its_first_size_unless_the_screen_is_smaller() {
     assert_eq!(min_window(Some((1280., 672.))), (880., 624.));
     assert_eq!(min_window(Some((300., 200.))), (420., 400.));
 }
+
+fn ready(model: &str, usage: Option<ai::Usage>) -> providers::Link {
+    providers::Link::Ready(ai::Account {
+        label: String::new(),
+        models: vec![ai::Model {
+            id: model.into(),
+            name: model.into(),
+            detail: String::new(),
+            cost: 0,
+            efforts: vec![],
+        }],
+        usage,
+    })
+}
+#[test]
+fn tired_ais_wait_while_another_can_run() {
+    use ai::Kind::{Codex, OpenRouter};
+    let mut s = State::new();
+    s.settings.ais = vec![
+        wheelai_core::Ai::new(Codex.id()),
+        wheelai_core::Ai::new(OpenRouter.id()),
+    ];
+    s.settings.free_first = false;
+    let spent = ai::Usage {
+        used: 100,
+        resets_at: Some(ai::now() + 3600),
+    };
+    s.links[Codex.index()] = ready("gpt-6-luna", Some(spent));
+    s.links[OpenRouter.index()] = ready("a/b:free", None);
+    let kinds = |s: &State| {
+        s.route()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(&s), [OpenRouter]);
+    // When every AI is tired, all are tried in the list's order.
+    s.rest(OpenRouter, "OpenRouter is busy. Try again soon.");
+    assert_eq!(kinds(&s), [Codex, OpenRouter]);
+    // A window that has reset is usable again.
+    let reset = ai::Usage {
+        resets_at: Some(1),
+        ..spent
+    };
+    s.links[Codex.index()] = ready("gpt-6-luna", Some(reset));
+    assert_eq!(kinds(&s), [Codex]);
+}
+#[test]
+fn the_clearest_failure_is_shown() {
+    use ai::Kind::{Codex, OpenRouter};
+    use providers::last_word;
+    let busy = "OpenRouter is busy. Try again soon.";
+    let limit = "Codex usage limit reached. Try again later.";
+    assert_eq!(last_word(&[(Codex, limit), (OpenRouter, busy)]), busy);
+    let sign = "Sign in to OpenRouter";
+    assert_eq!(last_word(&[(OpenRouter, sign), (Codex, limit)]), sign);
+    let kept = "Important details changed. Original kept.";
+    assert_eq!(last_word(&[(OpenRouter, busy), (Codex, kept)]), kept);
+}

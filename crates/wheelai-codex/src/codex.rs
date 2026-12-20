@@ -186,11 +186,18 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
     if models.is_empty() {
         return Err("No Codex models available");
     }
-    let primary = &limits["result"]["rateLimits"]["primary"];
-    let usage = primary["usedPercent"].as_f64().map(|u| Usage {
-        used: u.clamp(0., 100.) as u8,
-        resets_at: primary["resetsAt"].as_u64(),
-    });
+    let rate = &limits["result"]["rateLimits"];
+    let window = |w: &Value| {
+        w["usedPercent"].as_f64().map(|u| Usage {
+            used: u.clamp(0., 100.) as u8,
+            resets_at: w["resetsAt"].as_u64(),
+        })
+    };
+    // The five-hour and weekly windows: whichever is closer to used up is what's left.
+    let usage = [window(&rate["primary"]), window(&rate["secondary"])]
+        .into_iter()
+        .flatten()
+        .max_by_key(|u| (u.used, u.resets_at));
     Ok(Account {
         label,
         models,
@@ -433,5 +440,17 @@ mod tests {
         );
         let out = json!({"result": {"account": null}});
         assert_eq!(catalog(&out, &models, &limits), Err("Sign in to Codex"));
+        let weekly = json!({"result": {"rateLimits": {
+            "primary": {"usedPercent": 20, "resetsAt": 100},
+            "secondary": {"usedPercent": 100, "resetsAt": 900}
+        }}});
+        let a = catalog(&who, &models, &weekly).unwrap();
+        assert_eq!(
+            a.usage,
+            Some(Usage {
+                used: 100,
+                resets_at: Some(900)
+            })
+        );
     }
 }

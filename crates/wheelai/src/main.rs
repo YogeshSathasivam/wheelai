@@ -58,6 +58,8 @@ struct State {
     tab: Tab,
     status: String,
     links: [providers::Link; ai::Kind::ALL.len()],
+    /// Until when each AI rests after a limit or a busy reply, so the others go first.
+    resting: [Option<Instant>; ai::Kind::ALL.len()],
     key: providers::KeyEntry,
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
@@ -116,6 +118,8 @@ struct State {
     cheer: (Option<usize>, Option<Instant>),
     /// When a missing AI app was last looked for.
     rechecked: Instant,
+    /// When AIs that couldn't be reached were last tried again.
+    retried: Instant,
     /// Whether Accessibility was asked for since launch: the guide's first step.
     asked_access: bool,
     /// Whether one of WheelAI's shortcuts has fired since launch: the first step on Windows.
@@ -148,6 +152,7 @@ impl State {
             tab: Tab::Home,
             status,
             links: std::array::from_fn(|_| providers::Link::Checking),
+            resting: [None; ai::Kind::ALL.len()],
             key: providers::KeyEntry::default(),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
@@ -172,6 +177,7 @@ impl State {
             tried: false,
             cheer: (None, None),
             rechecked: Instant::now(),
+            retried: Instant::now(),
             asked_access: false,
             heard_shortcut: false,
             scratch: TextEdit::new(SAMPLE),

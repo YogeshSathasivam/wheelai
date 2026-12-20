@@ -97,16 +97,30 @@ pub fn installable(link: &Link) -> bool {
         || e.ends_with("signature verification failed")
         || (cfg!(windows) && e.starts_with("Update Codex")))
 }
+/// Whether this failure may pass by itself, so it's worth trying again now and then.
+pub fn passing(link: &Link) -> bool {
+    matches!(link, Link::Failed(e) if e.contains("unreachable")
+        || e.contains("is busy")
+        || e.contains("Try again")
+        || e.contains("took too long"))
+}
 impl State {
-    /// While a provider is missing, looks for it every few seconds, quietly: the row only
-    /// changes once the result does, so it doesn't flicker through "Connecting…".
+    /// While a provider is missing, looks for it every few seconds, and every half minute tries
+    /// listed AIs that couldn't be reached. Quietly: the row only changes once the result does,
+    /// so it doesn't flicker through "Connecting…".
     pub fn watch_ai(&mut self) {
         if self.rechecked.elapsed() < Duration::from_secs(4) {
             return;
         }
         self.rechecked = Instant::now();
+        let retry = self.retried.elapsed() >= Duration::from_secs(30);
+        if retry {
+            self.retried = Instant::now();
+        }
+        let listed = self.listed();
         for kind in Kind::ALL {
-            if !installable(self.link(kind)) {
+            let link = self.link(kind);
+            if !installable(link) && !(retry && listed.contains(&kind) && passing(link)) {
                 continue;
             }
             let h = self.handle();

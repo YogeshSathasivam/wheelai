@@ -65,6 +65,19 @@ pub struct Usage {
     /// Unix seconds.
     pub resets_at: Option<u64>,
 }
+impl Usage {
+    /// Whether the window is used up and hasn't reset yet.
+    pub fn spent(&self) -> bool {
+        self.used >= 100 && self.resets_at.is_none_or(|r| r > now())
+    }
+}
+/// The time now in Unix seconds.
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
 /// What a linked provider offers this account.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Account {
