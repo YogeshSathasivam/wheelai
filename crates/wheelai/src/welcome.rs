@@ -150,14 +150,16 @@ pub fn steps(s: &State, p: Paint) -> El {
     let ai_detail = match s.route().ok().and_then(|r| r.into_iter().next()) {
         Some((kind, m)) => format!("Using {} with {}.", kind.name(), m.name),
         None if checking(s) => "Looking for your AIs…".to_string(),
-        None => {
-            "Your Codex or Copilot plan, a free OpenRouter account or your own key.".to_string()
-        }
+        None => "Free with an OpenRouter account, about 50 rewrites a day. Nothing to install."
+            .to_string(),
     };
     let ai_action = if !done[1] && checking(s) {
         spinner(p, 14.)
     } else {
-        ask(1, "Set up AI", |s| s.go(Tab::Ai))
+        line()
+            .gap(8.)
+            .child(button(p, "More ways", |s: &mut State| s.go(Tab::Ai)))
+            .child(ask(1, "Sign in free…", State::start_free))
     };
     let first = if cfg!(windows) {
         shortcut_step(s, p, done[0], next == Some(0))
@@ -214,6 +216,17 @@ fn cjk() -> bool {
     false
 }
 impl State {
+    /// The first run's way in for someone with no AI app: a free OpenRouter account, added
+    /// first on the list so it runs actions straight away.
+    fn start_free(&mut self) {
+        use ai::Kind::OpenRouter;
+        if !self.listed().contains(&OpenRouter) {
+            self.change(|p| p.ais.insert(0, wheelai_core::Ai::new(OpenRouter.id())));
+        }
+        if !matches!(self.link(OpenRouter), Link::Ready(_) | Link::SigningIn) {
+            self.sign_in(OpenRouter)
+        }
+    }
     /// Opens the shortcut tester, which says what it heard without running it. Hearing the
     /// shortcut there ticks the step.
     fn listen_for_shortcut(&mut self) {
