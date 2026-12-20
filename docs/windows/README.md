@@ -51,7 +51,9 @@ macOS.
 ## 1. Where things stand
 
 **Update, 19 December 2026:** phases W1–W5 are implemented in the working tree; what's left is
-by hand: W0's per-app matrix and arm64, the manual scenarios, signing secrets and the W6 beta.
+by hand: W0's per-app matrix and arm64, the manual scenarios, signing secrets and the W6 field
+checks. **20 December 2026:** Windows ships as a full release with macOS from 1.0.0, without a
+separate beta.
 [§17](#17-phases-and-exit-criteria) marks each item done or to do. What was built, what was checked and
 where it departs from this plan is in [compatibility.md](compatibility.md). The table below is
 how things stood when the plan was written, kept for the record.
@@ -265,7 +267,7 @@ in [compatibility.md](compatibility.md).
 | W3 Every app | Built (R2 left out by decision; VS Code guard instead of paging); per-app runs and the focus-race run to do |
 | W4 Shell polish | Built, contrast test included; scaling, Narrator and live contrast-theme checks to do |
 | W5 Packaging | Built (setup.exe, updater, `install.ps1`, release job); signing secrets and U1–U7 to do |
-| W6 Beta | Not started |
+| W6 Field checks | Windows ships from 1.0.0 without a separate beta; the checks below are still to run |
 
 Also done, outside the phases, on both systems:
 - the main window can't be resized below its first size (capped to the screen's work area);
@@ -390,23 +392,23 @@ arm64 (D3):
   changes the app now releases both systems.
 
 **Exit:**
-- [ ] U1–U7 pass on clean VMs (x64 and arm64), and a signed prerelease is published. Install,
+- [ ] U1–U7 pass on clean VMs (x64 and arm64), and a signed release is published. Install,
   reinstall over a running copy, uninstall and `install.ps1` were checked on x64.
 
-### W6: Beta, about 2 weeks
+### W6: Field checks, about 2 weeks
 
-**Status: not started.**
+**Status: decided on 20 December 2026 to ship Windows as a full release with macOS from 1.0.0
+instead of running a separate beta. These checks still matter and run against the release.**
 
-- 10–20 Windows testers (PRD §15).
+- Feedback from 10–20 Windows users (PRD §15).
 - Measure:
   - overlay open p95 ≤ 300 ms;
   - apply p95 ≤ 250 ms;
   - idle memory ≤ 100 MB, and idle CPU about 0.
 - Submit to Microsoft Defender for analysis if needed; the winget manifest.
 
-**Exit:** the PRD's release gates: no wrong-target edit or undo, no automatic submissions,
-blocked-field behaviour verified. Then the first public Windows release, with the README and
-release notes updated.
+**Exit:** the PRD's release gates hold on Windows: no wrong-target edit or undo, no automatic
+submissions, blocked-field behaviour verified.
 
 ## 18. Testing
 

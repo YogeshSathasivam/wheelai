@@ -382,8 +382,8 @@ lose the tray icon's place and leave a second Uninstall entry.
 
 The same app, built from the same views, with a Windows platform layer underneath. The plan and
 every decision are in [docs/windows](../windows/README.md); what has been checked against real
-apps is in [compatibility.md](../windows/compatibility.md). Windows is released with macOS as a
-preview: a `setup.exe` and zip for x64 and arm64, made by `rune bundle`, and `scripts/install.ps1`.
+apps is in [compatibility.md](../windows/compatibility.md). Windows is released with macOS: a
+`setup.exe` and zip for x64 and arm64, made by `rune bundle`, and `scripts/install.ps1`.
 The exe is its own installer and uninstaller (`setup.rs`).
 
 **Reading and writing text** (`wheelai-platform/src/windows/`):

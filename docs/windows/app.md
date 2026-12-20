@@ -380,8 +380,9 @@ existing self-updater:
   every release with the same identity carries it forward.
 - **Decision (D4):** SignPath Foundation. The owner applies with the repository; if SignPath
   declines, use an OV certificate with a cloud-held key.
-- Testers can run unsigned beta builds after a SmartScreen warning. **Don't ship to the public
-  unsigned.**
+- Unsigned builds run after a SmartScreen warning. The plan was not to ship to the public
+  unsigned; on 20 December 2026 the owner chose to ship 1.0.0 unsigned and sign as soon as the
+  certificate arrives.
 - Add `WINDOWS_SIGNING_*` secrets, and fail the release with a warning if they're missing, as
   macOS does.
 
@@ -403,10 +404,10 @@ Built. The same flow and the same fail-closed rules as macOS:
    - the new exe's `ProductVersion` must equal `<v>`;
    - `WinVerifyTrust`: **if the installed exe is signed**, the update must be signed by the same
      certificate subject (CN and O), the macOS designated-requirement rule;
-   - **if the installed exe is unsigned** (the preview until signing is set up), it accepts an
+   - **if the installed exe is unsigned** (until signing is set up), it accepts an
      unsigned or signed update and relies on HTTPS and the SHA-256, as an ad hoc Mac build does.
-     This departs from the first plan (which made unsigned installs `Unsupported`) so the preview
-     can update itself;
+     This departs from the first plan (which made unsigned installs `Unsupported`) so unsigned
+     installs can update themselves;
    - a signature that doesn't verify, or a revocation check that can't run, is always refused.
 7. Ready(v): the same "Restart to Update" in the tray, Home and Settings.
 8. **Install:** on Restart to Update, or on quit while an update is ready, the new exe runs

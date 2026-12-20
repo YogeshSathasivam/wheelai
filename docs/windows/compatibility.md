@@ -4,7 +4,7 @@ How the Windows app stands against [the plan](README.md): what was checked, wher
 departs from the plan, and the per-app table still to fill in by hand. Update it whenever a
 Windows test is run or a decision changes.
 
-Windows is a preview. W5 is built: a push to `main` that changes the app releases a setup.exe and zip for x64 and arm64 alongside macOS. They're unsigned until the signing secrets are set, so SmartScreen warns.
+Windows ships with macOS as a full release, from 1.0.0. A push to `main` that changes the app releases a setup.exe and zip for x64 and arm64 alongside macOS. They're unsigned until the signing secrets are set, so SmartScreen warns.
 
 ## Checked so far
 

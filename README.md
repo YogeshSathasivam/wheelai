@@ -16,7 +16,7 @@
   <a href="https://github.com/YogeshSathasivam/wheelai/actions/workflows/release.yml"><img alt="Release" src="https://github.com/YogeshSathasivam/wheelai/actions/workflows/release.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/YogeshSathasivam/wheelai"></a>
   <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-black">
-  <img alt="Windows 11 (preview)" src="https://img.shields.io/badge/Windows%2011-preview-0078D4">
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4">
 </p>
 
 WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
@@ -101,7 +101,7 @@ Security**. Either way you do it once; updates install without it.
 WheelAI lives in the menu bar. While its window is open it also shows in the Dock; close it
 with ⌘W whenever you like and the shortcuts keep working. ⌘Q quits WheelAI.
 
-### Windows (preview)
+### Windows
 
 Paste this into PowerShell:
 
@@ -196,7 +196,7 @@ Source builds are development builds: they don't update themselves. Each new bui
 signature, so macOS asks for Accessibility again after you reinstall. Remove WheelAI from the
 Accessibility list and click **Allow…** again.
 
-### Windows (preview)
+### Windows
 
 You need Windows 11, the Visual Studio Build Tools with the C++ workload and
 [rustup](https://rustup.rs):
