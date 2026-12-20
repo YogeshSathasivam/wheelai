@@ -66,8 +66,8 @@ Windows almost nothing worked when the app ran:
 | UIA probe | `verify_notepad_sample()` read one fixed sentence from Notepad (ignored test); now `fixture_round_trip` in `windows/mod.rs` | same |
 | Focus handback, drag check | `return_keys()` and `dragging()` are no-ops | same |
 | Installed apps | `installed_apps()` is empty; `app_icon()` is `None` | same |
-| Codex, Copilot | `binary()` returns "Provider blocked pending native signature verification", and no install help appears | `wheelai-codex/src/codex.rs`, `copilot.rs` |
-| Child processes | `PATH=/usr/bin:/bin`, needs `HOME`, sets `TMPDIR`; cancel kills only the direct child | `wheelai-codex/src/lib.rs` |
+| Codex, Copilot | `binary()` returns "Provider blocked pending native signature verification", and no install help appears | `wheelai-ai/src/codex.rs`, `copilot.rs` |
+| Child processes | `PATH=/usr/bin:/bin`, needs `HOME`, sets `TMPDIR`; cancel kills only the direct child | `wheelai-ai/src/lib.rs` |
 | Updates | `Unsupported`; the Updates row is hidden | `wheelai/src/update.rs` |
 | Open at login | Reports `NeedsApp`, because it looks for `.app/Contents/MacOS/` | `wheelai/src/login.rs` |
 | Packaging, release, installer | macOS only. `install.sh` refuses Windows | `scripts/`, `.github/workflows/release.yml` |
@@ -183,7 +183,7 @@ crates/wheelai-platform/src/
     write.rs             the write ladder: EM_REPLACESEL, ValuePattern, guarded paste
     clipboard.rs         save, mark and restore the clipboard (only for the paste rung)
     apps.rs              the Start menu apps folder and icons
-crates/wheelai-codex/src/
+crates/wheelai-ai/src/
   spawn.rs               per-OS environment, process tree, no console window (from lib.rs)
   trust.rs               per-OS signature check: codesign / Authenticode (from lib.rs)
 crates/wheelai/src/
@@ -329,7 +329,7 @@ arm64 (D3):
 **Status: built.** The orphan check is still to run.
 
 - [x] `spawn.rs`: environment, Job Objects, `CREATE_NO_WINDOW`. `trust.rs`: Authenticode. (Built
-  in `wheelai-codex/src/lib.rs` and `win.rs` instead.)
+  in `wheelai-ai/src/lib.rs` and `win.rs` instead.)
 - [x] Discovery paths, install help, sign-in.
 - [x] Copilot's warm process under a job.
 
@@ -500,7 +500,7 @@ Update these as each phase ships (AGENTS.md: keep docs current):
   setup.exe); Windows keycaps where shortcuts are mentioned; requirements.
 - **CONTRIBUTING.md:** Windows setup (rustup MSVC, Visual Studio Build Tools, Windows SDK),
   running the Windows ignored tests, the Codex live probe in PowerShell
-  (`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-codex live_probe -- --ignored --nocapture`),
+  (`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-ai live_probe -- --ignored --nocapture`),
   bug reports ask for the OS and version.
 - **docs/architecture/README.md:** the Windows section, rewritten from §4–§7; identifiers (§14.7);
   the `os.rs` table; the Windows tray and first-run notes.

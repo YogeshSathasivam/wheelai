@@ -14,7 +14,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use wheelai_codex::{Signer, signer};
+use wheelai_ai::{Signer, signer};
 
 const EXE: &str = "wheelai.exe";
 /// The verified update waiting to install itself: the new exe and the zip it installs.

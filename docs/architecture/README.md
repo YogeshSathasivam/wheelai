@@ -6,7 +6,7 @@ WheelAI is a Rust workspace with four crates. The app is drawn with
 ```
 wheelai ──► wheelai-core       preferences, actions, edit transactions
    │   └──► wheelai-platform   read and replace the selection (macOS AX / Windows UIA)
-   └──────► wheelai-codex      run the AIs (apps, OpenRouter, keys), isolated
+   └──────► wheelai-ai         run the AIs (apps, OpenRouter, keys), isolated
 ```
 
 ## The rewrite flow
@@ -18,7 +18,7 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions
    terminals and excluded apps are refused.
 2. **Choose.** The overlay (`panel.rs`) shows the wheel, a list or the instruction prompt. Quick
    Rephrase and per-action shortcuts skip this step.
-3. **Rewrite.** `wheelai-codex` sends only the selected text and the action's instruction to
+3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to
    the first AI in the person's list (`Settings::ais`), and moves down the list when one is
    missing, signed out, out of usage or offline. **Use free options first** (`free_first`) puts
    plans and free AIs ahead of paid keys without changing the saved order. An AI that hits a
@@ -50,7 +50,7 @@ how it's reached (`Door`: an installed app, an account to sign in to, or a paste
 costs (`Billing`), who sees the text and where to get a key. Adding an AI starts there; see
 [CONTRIBUTING](../../CONTRIBUTING.md#adding-an-ai).
 
-**Apps.** `wheelai-codex` runs the providers' own signed command-line tools and never touches
+**Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never touches
 their credentials:
 
 - **Codex:** OpenAI's signed `codex` CLI, any version, in a temporary folder. WheelAI reads its
@@ -355,7 +355,7 @@ The exe is its own installer and uninstaller (`setup.rs`).
 - `system.rs`: installed keyboard layouts (the CJK check), what a chord types on the current
   layout (the AltGr warning when recording) and opening `ms-settings:` pages.
 
-**Providers** (`wheelai-codex/src/win.rs`): each Codex or Copilot run, and Copilot's warm
+**Providers** (`wheelai-ai/src/win.rs`): each Codex or Copilot run, and Copilot's warm
 process, lives in a Job Object that kills everything it started when the run ends or WheelAI
 exits. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
 OpCo, LLC" or "GitHub, Inc."), checked with revocation; npm copies, signed by neither, are

@@ -7,7 +7,7 @@ use rune::{El, Tx, col, row, text};
 
 /// How to install a provider WheelAI can't find, from its makers' own instructions. Both
 /// installers put the command in `~/.local/bin`, and Homebrew in its own bin folder: places
-/// `wheelai-codex` looks. On Windows, OpenAI's installer and WinGet put it where it looks there.
+/// `wheelai-ai` looks. On Windows, OpenAI's installer and WinGet put it where it looks there.
 /// npm installs aren't the signed native builds, so they aren't offered.
 pub struct Setup {
     pub lead: &'static str,

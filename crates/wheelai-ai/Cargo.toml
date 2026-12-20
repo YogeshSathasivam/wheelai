@@ -1,5 +1,5 @@
 [package]
-name = "wheelai-codex"
+name = "wheelai-ai"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

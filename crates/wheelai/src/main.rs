@@ -34,7 +34,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
     time::{Duration, Instant},
 };
-use wheelai_codex as ai;
+use wheelai_ai as ai;
 use wheelai_core::{Preferences, Transaction, Undo};
 use wheelai_platform::{Marker, Snapshot};
 

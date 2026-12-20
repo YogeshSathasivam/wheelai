@@ -1339,13 +1339,13 @@ dependencies = [
  "rune-update",
  "serde_json",
  "tempfile",
- "wheelai-codex",
+ "wheelai-ai",
  "wheelai-core",
  "wheelai-platform",
 ]
 
 [[package]]
-name = "wheelai-codex"
+name = "wheelai-ai"
 version = "0.1.0"
 dependencies = [
  "getrandom",

@@ -20,7 +20,7 @@ On Windows, install the Visual Studio Build Tools with the C++ workload (it brin
 SDK) and rustup with the default MSVC toolchain, then `cargo run -p wheelai`. No permission is
 needed. Open at login works only for a copy at `%LOCALAPPDATA%\Programs\WheelAI\wheelai.exe`.
 The Codex live probe in PowerShell is
-`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-codex live_probe -- --ignored --nocapture`.
+`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-ai live_probe -- --ignored --nocapture`.
 To try the installer, install `rune-cli` at the Rune revision in `Cargo.lock`, then run
 `rune bundle --bin-path ..\..\target\release\wheelai.exe --format win-setup --out-dir <folder>`
 from `crates\wheelai` and open the setup.exe. `wheelai.exe --uninstall` removes it again.
@@ -59,11 +59,11 @@ some text, run an action and undo it.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
   Codex or Copilot is started, or how an API is called. WheelAI runs whatever Codex is
   installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
-  wheelai-codex live_probe -- --ignored --nocapture` against it.
+  wheelai-ai live_probe -- --ignored --nocapture` against it.
 
 ## Adding an AI
 
-1. Add it to `Kind` in `crates/wheelai-codex/src/kind.rs`: its id, name, how it's reached
+1. Add it to `Kind` in `crates/wheelai-ai/src/kind.rs`: its id, name, how it's reached
    (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a one-line note.
    The settings file stores only the id, so ids never change.
 2. An AI with an OpenAI-style chat API needs only its address, headers and model filter in
