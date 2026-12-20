@@ -69,7 +69,8 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
   or Credential Manager's `WheelAI/<id>` entries) and that the next AI takes over when the first
   is signed out, offline or out of uses. With two AIs, run several actions in a row while the
   first is out of uses: every one should go to the second, and the AI page should label it
-  **Standing in**. Use test keys you can revoke.
+  **Standing in**. For Azure, Cloudflare and Other, check that a wrong address or account ID says
+  so, and that an `http://` address is refused. Use test keys you can revoke.
 
 ### On Windows
 

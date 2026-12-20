@@ -82,7 +82,9 @@ starts when the wheel or prompt opens, and a fresh session is prepared after eac
 replaced after ten idle minutes or the recipe's number of actions: 25 for Copilot, one for
 Antigravity, whose replacement starts as soon as an answer arrives.
 
-**APIs.** OpenRouter, Groq, Gemini, OpenAI and Anthropic are called directly:
+**APIs.** OpenRouter, Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are called
+directly at their official addresses; Azure OpenAI, Cloudflare Workers AI and **Other** at the
+address the user gives:
 
 - `net.rs` sends HTTPS through the system's own curl (`/usr/bin/curl`, or `System32\curl.exe`),
   as the updater does, so WheelAI ships no TLS stack. The request, key and text included, goes
@@ -92,11 +94,21 @@ Antigravity, whose replacement starts as soon as an answer arrives.
 - `openrouter.rs` signs in with OpenRouter's PKCE flow: a random verifier and path, a one-time
   listener on `127.0.0.1` and `::1`, five minutes to finish in the browser, then the code is
   exchanged for a key that goes to the key store.
-- `api.rs` lists models (only those that support strict JSON answers, cheapest first; on
-  OpenRouter the free ones first), reads the account (OpenRouter's free uses left, or "Key ending
-  1234"), and sends one request with no tools and a strict JSON schema for the answer. OpenAI
-  requests set `store: false`. Errors become WheelAI's own fixed messages; provider text is
-  never shown or logged.
+- `place.rs` checks and keeps those addresses: `https://` only, with no name, password, query,
+  fragment or dot segments; Azure only at `*.openai.azure.com`, `*.services.ai.azure.com` or
+  `*.cognitiveservices.azure.com` (sent to its `/openai/v1` API with an `api-key` header);
+  Cloudflare as a 32-character account ID turned into its `api.cloudflare.com` address. Each
+  address is kept in the key store next to its key and checked again when read.
+- `api/catalog.rs` lists models: only those that can answer in JSON, cheapest first, and on
+  OpenRouter the free ones first. Cloudflare uses a fixed list of Workers AI models that support
+  JSON mode, narrowed to those its model search returns. Azure uses the deployment the user named,
+  and **Other** the model the user named or the service's own list.
+- `api.rs` reads the account (OpenRouter's free uses left, or "Key ending 1234") and sends one
+  request with no tools and a JSON schema for the answer where the API takes one (plain JSON mode
+  for Groq's other models, DeepSeek, Cloudflare and Other). xAI goes through its Responses API.
+  OpenAI and xAI requests set `store: false`; DeepSeek's thinking is off and it gets one retry if
+  it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
+  shown or logged. A missing address or model (404) hands the action to the next AI.
 
 **Looked at, not added yet** (checked December 2026). Each waits for the reason given:
 

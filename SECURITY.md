@@ -35,14 +35,20 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
   deny every file, command, web and MCP tool, its paid credits off, in a temporary folder deleted
   after each action; WheelAI also stops any app the moment it tries a tool. You sign in with the
   providers' own tools; WheelAI never handles their passwords or tokens. OpenRouter, Groq,
-  Gemini, OpenAI and Anthropic are reached only over
+  Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are reached only over
   HTTPS at their official API addresses, through the system's `curl` with redirects refused, and
-  get only the instruction and the selected text, never tools.
+  get only the instruction and the selected text, never tools. xAI is asked not to store the
+  request. Azure OpenAI, Cloudflare Workers AI and **Other** go to the address the user gives:
+  `https://` only, with no name, password, query or fragment in it; Azure only at Azure's own
+  host names, Cloudflare only at `api.cloudflare.com`. An **Other** service sees the text and the
+  key, so the AI page says to use only one you trust.
 - **Keys:** a pasted key is checked with its provider, then kept in the macOS Keychain or Windows
   Credential Manager, never in the preferences file or a log. The field that takes it is masked
   and wiped from memory; the key travels to `curl` on standard input, not the command line.
-  OpenRouter's sign-in uses its PKCE flow with a one-time listener on `localhost`. Removing an
-  AI or resetting WheelAI deletes its key. Provider error text is never shown or logged.
+  OpenRouter's sign-in uses its PKCE flow with a one-time listener on `localhost`. The address
+  and model given for Azure, Cloudflare or Other are kept next to the key and checked again each
+  time they're read. Removing an AI or resetting WheelAI deletes its key and address. Provider
+  error text is never shown or logged.
 - **Updates:** downloaded only from this repository's GitHub releases over HTTPS, checked
   against the release's SHA-256, bundle ID and version, and verified with `codesign`. When releases
   are signed with the project certificate, an update must be signed with the same certificate as

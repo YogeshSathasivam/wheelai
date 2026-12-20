@@ -66,8 +66,11 @@ some text, run an action and undo it.
 1. Add it to `Kind` in `crates/wheelai-ai/src/kind.rs`: its id, name, how it's reached
    (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a one-line note.
    The settings file stores only the id, so ids never change.
-2. An AI with an OpenAI-style chat API needs only its address, headers and model filter in
-   `api.rs`; it must support strict JSON answers. An app that speaks the Agent Client Protocol
+2. An AI with an OpenAI-style chat API needs only its address, headers and messages in `api.rs`
+   and its model filter in `api/catalog.rs`; it should support JSON answers. One whose address
+   differs per user returns the fields to ask for from `Kind::ask`, and `place.rs` checks what
+   the user types: `https://` only, and the provider's own host names where it has them. An app
+   that speaks the Agent Client Protocol
    is a `Recipe` for `acp.rs`, like `copilot.rs` or `antigravity.rs`: find the maker's signed
    executable, start it with every tool off or denied in a throwaway folder, word its failures,
    and give it a warm slot (raise `SLOTS`). Anything else gets its own module, like `codex.rs`.

@@ -22,7 +22,9 @@ WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Ma
 document, select it, and run an action without copying, switching apps or typing a prompt. It uses
 the AI you already have: your **ChatGPT** plan through Codex, your **GitHub Copilot** plan
 (Copilot Free included), a free **OpenRouter** account, or your own key for **Groq**, **Google
-Gemini**, **OpenAI** or **Anthropic**. There is no WheelAI account, server or subscription.
+Gemini**, **OpenAI**, **Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**,
+**Cloudflare Workers AI** or any OpenAI-compatible service. There is no WheelAI account, server or
+subscription.
 
 ## Features
 
@@ -68,8 +70,15 @@ Then:
      (`agy`, with a Google account and its free weekly allowance).
    - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
      [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
-     from [OpenAI](https://platform.openai.com/api-keys) or
-     [Anthropic](https://platform.claude.com/settings/keys), which charge per use.
+     from [OpenAI](https://platform.openai.com/api-keys),
+     [Anthropic](https://platform.claude.com/settings/keys),
+     [Mistral](https://console.mistral.ai/api-keys),
+     [DeepSeek](https://platform.deepseek.com/api_keys) or
+     [xAI](https://console.x.ai/team/default/api-keys), which charge per use.
+   - **Your own service:** [Azure OpenAI](https://ai.azure.com) (its endpoint, a deployment name
+     and a key), [Cloudflare Workers AI](https://dash.cloudflare.com/profile/api-tokens) (your
+     account ID and an API token for Workers AI, with a free daily allowance), or **Other**: any
+     service that speaks the OpenAI API, at an `https://` address you give.
 
 <details>
 <summary>Install by hand instead</summary>
@@ -215,6 +224,6 @@ Please report security issues privately, as [SECURITY.md](SECURITY.md) describes
 
 [MIT](LICENSE). WheelAI is built with [Rune](https://github.com/anomalyco/rune), and its icons
 are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI, GitHub,
-OpenRouter, Groq, Google or Anthropic.
+OpenRouter, Groq, Google, Anthropic, Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
 
 <p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></p>
