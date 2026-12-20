@@ -91,6 +91,7 @@ together with one version, and the commit messages decide the version (see [docs
 | `feat: add a Summarize action` | minor, 0.4.1 → 0.5.0 |
 | `feat!: new preferences format` | major (minor while the version is 0.x) |
 | `docs:`, `ci:`, `build:`, `refactor:`, `test:` | patch, if the app changed |
+| A `Release-As: 1.0.0` line in the body | exactly that version, for a deliberate jump |
 
 Write the subject in plain words for users; it becomes a line in the release notes. Keep each
 commit to one change, and squash fix-ups before merging. The full rules are in

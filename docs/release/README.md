@@ -7,7 +7,9 @@ Releases are automatic. Every push to `main` that changes the app runs
 2. **Version:** [`scripts/next-version.sh`](../../scripts/next-version.sh) reads the commits since
    the last `v*` tag. A breaking change (`feat!:` or `BREAKING CHANGE`) bumps the major version
    (the minor one while the version is 0.x), any `feat:` bumps the minor version, and anything
-   else bumps the patch. The first release uses the version in `Cargo.toml`.
+   else bumps the patch. The first release uses the version in `Cargo.toml`. A `Release-As: X.Y.Z`
+   line in a commit message picks that version instead, for a deliberate jump such as 1.0.0; it
+   must be newer than the last release, or the release stops.
 3. **Build:** [`scripts/bundle-macos.sh --universal`](../../scripts/bundle-macos.sh) builds one app
    for Apple silicon and Intel, with the version in `Info.plist` and in the binary
    (`WHEELAI_VERSION`), and signs it. At the same time the `build-windows` job builds `wheelai.exe`
@@ -24,8 +26,8 @@ Pushes that only touch Markdown, `docs/`, issue templates, Dependabot settings, 
 settings (`.vscode/`) or the installers (`install.sh`, `install.ps1`) don't release.
 
 **Both systems release together.** They share one version, so a change to either releases both,
-and if either build fails nothing is published. Windows is a preview: see
-[docs/windows](../windows/README.md#17-phases-and-exit-criteria) for what's still to test.
+and if either build fails nothing is published. What's still to check by hand on Windows is in
+[docs/windows](../windows/README.md#17-phases-and-exit-criteria).
 
 ## Installing
 
