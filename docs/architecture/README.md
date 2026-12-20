@@ -98,6 +98,25 @@ Antigravity, whose replacement starts as soon as an answer arrives.
   requests set `store: false`. Errors become WheelAI's own fixed messages; provider text is
   never shown or logged.
 
+**Looked at, not added yet** (checked December 2026). Each waits for the reason given:
+
+- **Claude Code:** Anthropic's terms are unclear on whether another app may drive a Claude plan
+  through it. WheelAI waits for Anthropic to say so in writing; until then Claude is reached with
+  an Anthropic key.
+- **Kiro CLI:** it speaks ACP, but its sign-in is interactive in a terminal, its signer hasn't
+  been checked, and the MCP servers Kiro ships start even in its untrusted mode. It needs a way
+  to start with none.
+- **A faster Codex:** Codex's `app-server` would keep a process warm like the ACP apps, but it
+  has no switch that turns every tool off, which `exec` gets from `features list`. Codex stays
+  on `exec` until one exists and can be tested.
+- **ChatGPT Free through Codex:** should work like any ChatGPT plan, but hasn't been tested with
+  a Free account.
+- **A stronger cage for the apps:** on Windows, see
+  [the trial](../windows/app.md#12-providers-the-ai-apps-on-windows). On macOS the only
+  per-process sandbox a non-App Store app can apply, `sandbox-exec`, is deprecated, and macOS
+  already asks before any app reads Desktop, Documents or Downloads; the tool lockdown and
+  throwaway folders stay the boundary.
+
 ## The app crate
 
 | File | Role |
