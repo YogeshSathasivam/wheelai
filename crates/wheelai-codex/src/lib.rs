@@ -1,12 +1,17 @@
-//! AI providers: the Codex CLI and the GitHub Copilot CLI, each a signed executable run with every
-//! tool switched off.
+//! AI providers. Apps: the Codex CLI and the GitHub Copilot CLI, each a signed executable run
+//! with every tool switched off. Keys: OpenRouter, Groq, Gemini, OpenAI and Anthropic over their
+//! official HTTPS APIs, with the user's key kept in the system's key safe.
 //!
-//! Selected text travels on stdin as JSON data, never as an argument. Each request runs in a fresh
-//! temporary directory with a cleared environment, and replies are checked before use: a reply
-//! that is malformed, uses a tool or changes protected details is rejected.
+//! Selected text travels on stdin as JSON data, never as an argument. Each request runs with a
+//! cleared environment, and replies are checked before use: a reply that is malformed, uses a
+//! tool or changes protected details is rejected.
+mod api;
 mod codex;
 mod copilot;
+mod keys;
 mod kind;
+mod net;
+mod openrouter;
 mod warm;
 #[cfg(windows)]
 mod win;
@@ -74,14 +79,36 @@ pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
     match kind {
         Kind::Codex => codex::account(cancel),
         Kind::Copilot => copilot::account(cancel),
+        _ => api::account(kind, cancel),
     }
 }
-/// Runs the provider's own browser sign-in, waiting up to five minutes. Tokens stay with the CLI.
-pub fn sign_in(kind: Kind, cancel: &AtomicBool) -> Check<()> {
+/// Runs the provider's own browser sign-in, waiting up to five minutes. App tokens stay with the
+/// CLI; OpenRouter's key goes to the key safe. `open` shows a web page in the browser.
+pub fn sign_in(kind: Kind, open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
     match kind {
         Kind::Codex => codex::sign_in(cancel),
         Kind::Copilot => copilot::sign_in(cancel),
+        Kind::OpenRouter => openrouter::sign_in(open, cancel),
+        _ => Err("Add a key instead"),
     }
+}
+/// Checks a pasted key with its provider, saves it to the key safe and returns the account.
+pub fn add_key(kind: Kind, key: &str, cancel: &AtomicBool) -> Check<Account> {
+    if kind.door() != Door::Key {
+        return Err("This AI doesn't use a key");
+    }
+    api::add_key(kind, key, cancel)
+}
+/// Deletes the saved key for this AI, if it has one. App sign-ins stay with their app.
+pub fn forget(kind: Kind) -> Check<()> {
+    match kind.door() {
+        Door::App => Ok(()),
+        _ => keys::forget(kind.id()),
+    }
+}
+/// Deletes every key WheelAI saved, as Reset does.
+pub fn forget_all() -> Check<()> {
+    Kind::ALL.iter().try_for_each(|k| forget(*k))
 }
 /// The cheapest model, preferring the Luna family among equals, then the provider's own order.
 pub fn cheapest(models: &[Model]) -> Option<&Model> {
@@ -152,7 +179,11 @@ pub fn rewrite(
     if instruction.trim().is_empty() || instruction.len() > 4096 {
         return Err("Enter a shorter, nonempty instruction");
     }
-    if !model_id(&model.id) {
+    let known = match kind.door() {
+        Door::App => model_id(&model.id),
+        _ => !model.id.is_empty() && wheelai_core::model_id(&model.id),
+    };
+    if !known {
         return Err("Choose a model");
     }
     // Cancelled before it started: don't look for or start a provider at all.
@@ -167,10 +198,11 @@ pub fn rewrite(
         }
         return Ok(fit(text, &format!("{} (edited)", text.trim())));
     }
-    let prompt = json!({"rules": RULES, "instruction": instruction, "text": text}).to_string();
+    let prompt = || json!({"rules": RULES, "instruction": instruction, "text": text}).to_string();
     let answer = match kind {
-        Kind::Codex => codex::rewrite(model, &prompt, cancel)?,
-        Kind::Copilot => copilot::rewrite(model, &prompt, cancel)?,
+        Kind::Codex => codex::rewrite(model, &prompt(), cancel)?,
+        Kind::Copilot => copilot::rewrite(model, &prompt(), cancel)?,
+        _ => api::rewrite(kind, &model.id, instruction, text, cancel)?,
     };
     let answer = fit(text, &answer);
     validate_output(text, &answer, condense)?;
@@ -276,12 +308,22 @@ impl<'a> Session<'a> {
     /// Sends `input`, closes stdin and waits for exit. Returns the exit status and at most
     /// 256 KiB of stdout.
     fn invoke(&self, dir: &Path, args: &[&str], input: &str) -> Check<(bool, Vec<u8>)> {
+        self.invoke_up_to(dir, args, input, 262144)
+    }
+    /// [`Session::invoke`], reading at most `limit` bytes of stdout.
+    fn invoke_up_to(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        input: &str,
+        limit: usize,
+    ) -> Check<(bool, Vec<u8>)> {
         let mut child = self.spawn(dir, args)?;
         let mut out = child
             .stdout
             .take()
             .ok_or("Cannot read the AI")?
-            .take(262145);
+            .take(limit as u64 + 1);
         let reader = thread::spawn(move || {
             let mut b = Vec::new();
             out.read_to_end(&mut b).map(|_| b)
@@ -318,7 +360,7 @@ impl<'a> Session<'a> {
             .join()
             .map_err(|_| "Read failed")?
             .map_err(|_| "Read failed")?;
-        if data.len() > 262144 {
+        if data.len() > limit {
             return Err("Response too long");
         }
         Ok((ok, data))

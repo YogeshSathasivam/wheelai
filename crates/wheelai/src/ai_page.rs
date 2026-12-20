@@ -4,14 +4,86 @@ use crate::install::{instructions, setup, version_note};
 use crate::providers::{Link, cost_word};
 use crate::ui::*;
 use ai::{Account, Door, Kind};
-use rune::{El, Tx, col, el, icon, row, text};
+use rune::{El, Tx, col, el, icon, row, secret_input, text};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
     match kind {
-        Kind::Codex => &CODEX,
+        Kind::Codex | Kind::OpenAi => &CODEX,
         Kind::Copilot => &COPILOT,
+        Kind::Gemini => &GOOGLE,
+        Kind::OpenRouter => &CLOUD,
+        Kind::Groq | Kind::Anthropic => &crate::icons::KEY,
     }
+}
+/// A link that opens a web page.
+fn web_link(p: Paint, words: &'static str, name: String, url: &'static str) -> El {
+    text(words)
+        .font(LABEL)
+        .color(p.accent_text)
+        .role("link")
+        .label(name)
+        .focusable(true)
+        .press_scale(0.97)
+        .on_press(move |_: &mut State, tx: &mut Tx| {
+            let _ = tx.open_url(url);
+        })
+}
+/// Under an AI that takes a key: a masked field to paste it into, and where to get one.
+fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
+    let save = |s: &mut State| s.save_ai_key();
+    let field = secret_input(&s.key.input, BODY)
+        .key("key-input")
+        .label(format!("{} key", kind.name()))
+        .placeholder("Paste your key", p.t.text_secondary)
+        .color(p.t.text)
+        .h(30.)
+        .px(10.)
+        .py(6.)
+        .radius(7.)
+        .grow(1.)
+        .fill(p.t.control_track)
+        .border(1., rune::Color::TRANSPARENT)
+        .focus_border(p.accent)
+        .on_secret_edit(|s: &mut State| &mut s.key.input)
+        .on_submit(move |s: &mut State, _: &mut Tx| save(s));
+    let act = if s.key.busy {
+        spinner(p, 14.)
+    } else {
+        button(p, "Save", save)
+    };
+    let mut c = col()
+        .key(format!("key-{}", kind.id()))
+        .transition(rise())
+        .gap(10.)
+        .pl(44.)
+        .pr(14.)
+        .pb(14.)
+        .child(note(
+            p,
+            "WheelAI checks the key, then keeps it in your system's password store. It's sent only to this AI.",
+        ))
+        .child(
+            line()
+                .gap(8.)
+                .child(field)
+                .child(act)
+                .child(quiet_tool(p, &CLOSE, "Cancel", |s: &mut State| {
+                    s.key = Default::default()
+                })),
+        );
+    if let Some(e) = s.key.error {
+        c = c.child(status(p, e, p.warn))
+    }
+    if let Some(url) = kind.key_page() {
+        c = c.child(web_link(
+            p,
+            "Get a key",
+            format!("Get a {} key", kind.name()),
+            url,
+        ))
+    }
+    c
 }
 /// How much of the current usage window is left, as ticks and a percentage.
 fn usage(p: Paint, a: &Account) -> El {
@@ -71,6 +143,12 @@ fn model_button(s: &State, p: Paint, kind: Kind) -> El {
 /// An AI on the list, with how to fix it when it can't run actions.
 fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     let row = provider_row(s, p, kind, at, of);
+    if s.key.kind == Some(kind) {
+        return col()
+            .key(format!("provider-{}", kind.id()))
+            .child(row)
+            .child(key_entry(s, p, kind));
+    }
     let Link::Failed(e) = s.link(kind) else {
         return row;
     };
@@ -113,6 +191,14 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
             "Not signed in".to_string(),
             button(p, "Sign in…", move |s: &mut State| s.sign_in(kind)),
         ),
+        Link::Failed(e) if e.starts_with("Add your") || e.ends_with("key was refused") => (
+            e.to_string(),
+            if s.key.kind == Some(kind) {
+                el()
+            } else {
+                button(p, "Add key…", move |s: &mut State| s.ask_key(kind))
+            },
+        ),
         Link::Failed(e) => (
             e.to_string(),
             tool(p, &REPHRASE, "Check again", move |s: &mut State| {
@@ -151,12 +237,17 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .child(trailing)
         .child(order(p, kind, at, of))
 }
-/// An AI not on the list yet.
+/// An AI not on the list yet: what it costs, who sees the text, and how it's added.
 fn addable(p: Paint, kind: Kind) -> El {
-    let how = match kind.door() {
-        Door::App => format!("Uses the {} app and your plan.", kind.name()),
-        Door::Account => format!("Sign in with your {} account.", kind.name()),
-        Door::Key => format!("Uses your own {} key.", kind.name()),
+    let add = match kind.door() {
+        Door::App => "Add",
+        Door::Account => "Sign in…",
+        Door::Key => "Add key…",
+    };
+    let title = if kind == Kind::OpenRouter {
+        format!("{} · Free to start", kind.name())
+    } else {
+        kind.name().to_string()
     };
     row()
         .key(format!("add-{}", kind.id()))
@@ -171,10 +262,11 @@ fn addable(p: Paint, kind: Kind) -> El {
                 .gap(2.)
                 .grow(1.)
                 .shrink()
-                .child(label(p, kind.name()))
-                .child(note(p, how)),
+                .child(label(p, title))
+                .child(note(p, kind.note()))
+                .help(format!("Your text goes to {}.", kind.company())),
         )
-        .child(button(p, "Add", move |s: &mut State| s.add_ai(kind)))
+        .child(button(p, add, move |s: &mut State| s.add_ai(kind)))
 }
 pub fn page(s: &State, p: Paint) -> Page {
     let listed = s.listed();

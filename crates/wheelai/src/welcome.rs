@@ -150,7 +150,9 @@ pub fn steps(s: &State, p: Paint) -> El {
     let ai_detail = match s.route().ok().and_then(|r| r.into_iter().next()) {
         Some((kind, m)) => format!("Using {} with {}.", kind.name(), m.name),
         None if checking(s) => "Looking for your AIs…".to_string(),
-        None => "Codex or GitHub Copilot, signed in with your own account.".to_string(),
+        None => {
+            "Your Codex or Copilot plan, a free OpenRouter account or your own key.".to_string()
+        }
     };
     let ai_action = if !done[1] && checking(s) {
         spinner(p, 14.)

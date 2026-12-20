@@ -1,8 +1,8 @@
 //! The AIs that run actions: linking them, choosing a model for each and the order they run in.
 use super::*;
 use crate::ui::*;
-use ai::{Account, Billing, Kind, Model};
-use rune::{El, PopupItem, PopupMenu, Tx};
+use ai::{Account, Billing, Door, Kind, Model};
+use rune::{El, PopupItem, PopupMenu, SecretInput, Tx};
 use wheelai_core::Ai;
 
 /// Where an AI stands with this account.
@@ -11,6 +11,14 @@ pub enum Link {
     SigningIn,
     Ready(Account),
     Failed(&'static str),
+}
+/// A key being pasted on the AI page. The field is masked, never copied and wiped when dropped.
+#[derive(Default)]
+pub struct KeyEntry {
+    pub kind: Option<Kind>,
+    pub input: SecretInput,
+    pub busy: bool,
+    pub error: Option<&'static str>,
 }
 
 impl State {
@@ -44,7 +52,13 @@ impl State {
         self.links[kind.index()] = Link::SigningIn;
         let h = self.handle();
         std::thread::spawn(move || {
-            let result = ai::sign_in(kind, &AtomicBool::new(false));
+            let browser = h.clone();
+            let open = move |url: String| {
+                browser.update(move |_, tx| {
+                    let _ = tx.open_url(&url);
+                })
+            };
+            let result = ai::sign_in(kind, &open, &AtomicBool::new(false));
             h.update(move |s, tx| {
                 tx.animated();
                 if let Err(e) = result {
@@ -131,22 +145,77 @@ impl State {
             })
         });
     }
-    /// Puts an AI at the end of the list, as a backup to those above it.
+    /// Puts an AI at the end of the list, as a backup to those above it, and starts its sign-in
+    /// or asks for its key when it needs one.
     pub fn add_ai(&mut self, kind: Kind) {
         if self.listed().contains(&kind) {
             return;
         }
         self.change(|p| p.ais.push(Ai::new(kind.id())));
-        if !matches!(self.link(kind), Link::Ready(_)) {
-            self.refresh(kind)
+        if matches!(self.link(kind), Link::Ready(_)) {
+            return;
+        }
+        match kind.door() {
+            Door::App => self.refresh(kind),
+            Door::Account => self.sign_in(kind),
+            Door::Key => {
+                self.refresh(kind);
+                self.ask_key(kind)
+            }
         }
     }
-    /// Takes an AI off the list. The last one stays, so actions always have somewhere to go.
+    /// Takes an AI off the list, and deletes its key if WheelAI saved one. The last one stays,
+    /// so actions always have somewhere to go.
     pub fn remove_ai(&mut self, kind: Kind) {
         if self.settings.ais.len() <= 1 {
             return;
         }
-        self.change(|p| p.ais.retain(|a| a.id != kind.id()))
+        self.change(|p| p.ais.retain(|a| a.id != kind.id()));
+        if kind.door() != Door::App {
+            if let Err(e) = ai::forget(kind) {
+                self.status = e.into()
+            }
+            self.links[kind.index()] = Link::Checking;
+            if self.key.kind == Some(kind) {
+                self.key = KeyEntry::default()
+            }
+        }
+    }
+    /// Opens the key field under this AI.
+    pub fn ask_key(&mut self, kind: Kind) {
+        self.key = KeyEntry {
+            kind: Some(kind),
+            ..KeyEntry::default()
+        }
+    }
+    /// Checks the pasted key with its provider and saves it when it works.
+    pub fn save_ai_key(&mut self) {
+        let Some(kind) = self.key.kind.filter(|_| !self.key.busy) else {
+            return;
+        };
+        if self.key.input.is_empty() {
+            self.key.error = Some("Paste your key first");
+            return;
+        }
+        let key = self.key.input.take_secret();
+        self.key.busy = true;
+        self.key.error = None;
+        let h = self.handle();
+        std::thread::spawn(move || {
+            let result = key.expose_secret(|k| ai::add_key(kind, k, &AtomicBool::new(false)));
+            drop(key);
+            h.update(move |s, tx| {
+                tx.animated();
+                s.key.busy = false;
+                match result {
+                    Ok(a) => {
+                        s.key = KeyEntry::default();
+                        s.links[kind.index()] = Link::Ready(a)
+                    }
+                    Err(e) => s.key.error = Some(e),
+                }
+            });
+        });
     }
     /// Moves an AI one place up or down the list.
     pub fn move_ai(&mut self, kind: Kind, up: bool) {
@@ -192,6 +261,15 @@ pub fn preview(s: &mut State) {
                 }),
             }),
             Kind::Copilot => Link::Failed("Sign in to Copilot"),
+            Kind::OpenRouter => Link::Ready(Account {
+                label: "42 free uses left today".into(),
+                models: vec![model("openai/gpt-oss-120b:free", "gpt-oss-120b (free)", 0)],
+                usage: Some(ai::Usage {
+                    used: 16,
+                    resets_at: None,
+                }),
+            }),
+            _ => Link::Failed("Add your key"),
         }
     }
 }

@@ -48,10 +48,23 @@ impl Billing {
 pub enum Kind {
     Codex,
     Copilot,
+    OpenRouter,
+    Groq,
+    Gemini,
+    OpenAi,
+    Anthropic,
 }
 impl Kind {
     /// Every AI, in the order the AI page offers them.
-    pub const ALL: [Kind; 2] = [Kind::Codex, Kind::Copilot];
+    pub const ALL: [Kind; 7] = [
+        Kind::Codex,
+        Kind::Copilot,
+        Kind::OpenRouter,
+        Kind::Groq,
+        Kind::Gemini,
+        Kind::OpenAi,
+        Kind::Anthropic,
+    ];
     /// Its place in [`Kind::ALL`].
     pub fn index(self) -> usize {
         self as usize
@@ -60,12 +73,22 @@ impl Kind {
         match self {
             Kind::Codex => "codex",
             Kind::Copilot => "copilot",
+            Kind::OpenRouter => "openrouter",
+            Kind::Groq => "groq",
+            Kind::Gemini => "gemini",
+            Kind::OpenAi => "openai",
+            Kind::Anthropic => "anthropic",
         }
     }
     pub fn name(self) -> &'static str {
         match self {
             Kind::Codex => "Codex",
             Kind::Copilot => "GitHub Copilot",
+            Kind::OpenRouter => "OpenRouter",
+            Kind::Groq => "Groq",
+            Kind::Gemini => "Google Gemini",
+            Kind::OpenAi => "OpenAI",
+            Kind::Anthropic => "Anthropic",
         }
     }
     /// The AI with this id; one this build doesn't know is never used.
@@ -75,23 +98,59 @@ impl Kind {
     pub fn door(self) -> Door {
         match self {
             Kind::Codex | Kind::Copilot => Door::App,
+            Kind::OpenRouter => Door::Account,
+            Kind::Groq | Kind::Gemini | Kind::OpenAi | Kind::Anthropic => Door::Key,
         }
     }
     /// What an action costs with `model`.
-    pub fn billing(self, _model: &str) -> Billing {
+    pub fn billing(self, model: &str) -> Billing {
         match self {
             Kind::Codex | Kind::Copilot => Billing::Plan,
+            Kind::OpenRouter if model.ends_with(":free") => Billing::Free,
+            Kind::Groq | Kind::Gemini => Billing::Mixed,
+            Kind::OpenRouter | Kind::OpenAi | Kind::Anthropic => Billing::PerUse,
         }
     }
     /// Who sees the text: the company the request goes to.
     pub fn company(self) -> &'static str {
         match self {
-            Kind::Codex => "OpenAI",
+            Kind::Codex | Kind::OpenAi => "OpenAI",
             Kind::Copilot => "GitHub",
+            Kind::OpenRouter => "OpenRouter and the model's maker",
+            Kind::Groq => "Groq",
+            Kind::Gemini => "Google",
+            Kind::Anthropic => "Anthropic",
+        }
+    }
+    /// Where to create a key, for AIs that take one.
+    pub fn key_page(self) -> Option<&'static str> {
+        match self {
+            Kind::Groq => Some("https://console.groq.com/keys"),
+            Kind::Gemini => Some("https://aistudio.google.com/apikey"),
+            Kind::OpenAi => Some("https://platform.openai.com/api-keys"),
+            Kind::Anthropic => Some("https://platform.claude.com/settings/keys"),
+            _ => None,
+        }
+    }
+    /// What to know before adding it: cost and privacy, in a sentence.
+    pub fn note(self) -> &'static str {
+        match self {
+            Kind::Codex => "Uses the Codex app and your ChatGPT plan.",
+            Kind::Copilot => "Uses the Copilot app and your GitHub plan, including Copilot Free.",
+            Kind::OpenRouter => {
+                "Free models with a free account, or hundreds of paid ones. Your OpenRouter privacy settings apply."
+            }
+            Kind::Groq => {
+                "Very fast, with a free daily allowance. Groq doesn't train on your text."
+            }
+            Kind::Gemini => {
+                "A free allowance on some models. On the free tier, Google may use your text to improve its products."
+            }
+            Kind::OpenAi => "Pay per use, billed apart from ChatGPT plans.",
+            Kind::Anthropic => "Claude, pay per use, billed apart from Claude plans.",
         }
     }
 }
-
 /// Whether a failed AI never answered, so the next AI in the list should try: it's signed out,
 /// has no key, is out of allowance or credit, or can't be reached. A rejected answer is final.
 pub fn handover(e: &str) -> bool {

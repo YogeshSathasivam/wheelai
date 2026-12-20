@@ -51,6 +51,7 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
             ],
             docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
         },
+        _ => return None,
     })
 }
 #[cfg(windows)]
@@ -87,6 +88,7 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
             ways: &[("WinGet", "winget install GitHub.Copilot")],
             docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
         },
+        _ => return None,
     })
 }
 /// Whether this failure clears up once the user installs something, so it's worth looking again.
@@ -226,7 +228,10 @@ mod tests {
         assert!(version_note(Kind::Copilot, "Copilot version outside the tested range").is_some());
         // Only the makers' installers and package managers: never npm, which isn't the signed build.
         for kind in Kind::ALL {
-            let s = setup(kind, "Install the CLI").unwrap();
+            let Some(s) = setup(kind, "Install the CLI") else {
+                assert_ne!(kind.door(), ai::Door::App, "{kind:?}");
+                continue;
+            };
             assert!(!s.ways.is_empty());
             assert!(s.ways.iter().all(|(_, line)| !line.contains("npm")));
         }

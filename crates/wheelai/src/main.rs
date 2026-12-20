@@ -58,6 +58,7 @@ struct State {
     tab: Tab,
     status: String,
     links: [providers::Link; ai::Kind::ALL.len()],
+    key: providers::KeyEntry,
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
@@ -147,6 +148,7 @@ impl State {
             tab: Tab::Home,
             status,
             links: std::array::from_fn(|_| providers::Link::Checking),
+            key: providers::KeyEntry::default(),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
             update: if update::RELEASED {
@@ -377,6 +379,16 @@ const SCENES: &[Scene] = &[
         s.tab = Tab::Ai;
         #[cfg(debug_assertions)]
         providers::preview(s)
+    }),
+    // A free OpenRouter account first, with a Groq key being pasted as its backup.
+    ("keys", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["openrouter", "codex", "groq"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        #[cfg(debug_assertions)]
+        providers::preview(s);
+        s.ask_key(ai::Kind::Groq)
     }),
     ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),

@@ -432,11 +432,16 @@ fn settings(s: &State, p: Paint) -> Page {
                 item(
                     p,
                     "Reset all settings",
-                    "Shortcuts, actions and preferences return to their defaults.",
+                    "Shortcuts, actions and preferences return to their defaults, and saved AI keys are deleted.",
                     danger(p, "Reset…", |s: &mut State| {
                         if s.status == "Click Reset again to confirm" {
                             s.cancel();
                             s.change(|p| *p = Preferences::default());
+                            s.key = Default::default();
+                            if let Err(e) = ai::forget_all() {
+                                s.status = e.into()
+                            }
+                            s.refresh_all();
                         } else {
                             s.status = "Click Reset again to confirm".into()
                         }
@@ -559,7 +564,7 @@ fn about(s: &State, p: Paint) -> Page {
                 item(
                     p,
                     "Locked-down AI",
-                    "Codex and Copilot run without tools, web search or access to your files.",
+                    "Every AI gets only the instruction and the selected text: no tools, web search or access to your files. Keys stay in your system's password store.",
                     el(),
                 ),
                 item(p, "Password fields", "Never read.", el()),
