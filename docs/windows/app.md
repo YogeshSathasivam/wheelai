@@ -110,7 +110,7 @@ lose:
 | Undo available for | Same |
 | Never use in | §13 |
 | Updates | Shown when `update::supported()` (§14.4) |
-| Reset | Same. Removes preferences only (the file in `%APPDATA%`) |
+| Reset | Same. Resets the preferences file in `%APPDATA%` and deletes WheelAI's saved keys and addresses from Credential Manager |
 | Quit | Same |
 
 ### 11.3 Where preferences live
@@ -122,7 +122,7 @@ lose:
   points as well (junctions and symlinks).
 - The same JSON loads on both systems, so moving between machines works.
 
-## 12. Providers: Codex and Copilot on Windows
+## 12. Providers: the AI apps on Windows
 
 ### 12.1 What upstream says (checked 18 Dec 2026)
 
@@ -186,7 +186,7 @@ lose:
 | --- | --- | --- |
 | Environment | `env_clear`, `PATH=/usr/bin:/bin`, `HOME`, `TMPDIR` | `env_clear`, then only these:<br>• `SystemRoot` and `windir` (Winsock, TLS and COM need them)<br>• `PATH=%SystemRoot%\System32;%SystemRoot%`<br>• `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`<br>• `TEMP` and `TMP` set to the throwaway folder<br>• `PATHEXT`<br>• `COMSPEC` only if a CLI needs it **(verify)**<br>• the provider's own variables. Nothing else is inherited |
 | No console flash | n/a | `CREATE_NO_WINDOW`. WheelAI is a GUI-subsystem app, and spawning a console program without this flag flashes a console window |
-| Process tree | `process_group(0)`, then `kill(-pid)` | A **Job Object** with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. The child is created suspended, assigned to the job, then resumed. Cancel uses `TerminateJobObject`. If WheelAI crashes, the job closes and the children die too |
+| Process tree | `process_group(0)`, then `kill(-pid)` | A **Job Object** with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. The child is created suspended, assigned to the job, then resumed. Cancel uses `TerminateJobObject`. If WheelAI crashes, the job closes and the children die too. Outside sign-in the job also has `JOB_OBJECT_LIMIT_ACTIVE_PROCESS` = 1, so the CLI can't start another program |
 | stdin/stdout | Pipes; stdin carries the JSON | Same. stderr is null |
 | Working folder | Fresh temp folder | Same, under `%TEMP%` |
 | Paths with non-ASCII names, OneDrive-redirected profiles | — | Use `OsString` everywhere; test a Tamil-named user profile |
@@ -223,21 +223,53 @@ lose:
   never copy tokens.
 - The warm `--acp` process, reaper and limits are the same, and it runs inside the Job Object.
 
-### 12.4 Install help on Windows (`providers.rs`)
+**Antigravity on Windows** (checked 20 Dec 2026 with `agy` 1.6.1)
+- Google's installer (`irm https://antigravity.google/cli/install.ps1 | iex`) puts `agy.exe` in
+  `%LOCALAPPDATA%\agy\bin`, the one place WheelAI looks. It must carry a valid Authenticode
+  signature from "Google LLC". The Antigravity IDE is a different program and isn't used.
+- Its sign-in lives in Windows Credential Manager, so the throwaway `--gemini-dir` still finds
+  it. Each process runs one action inside the one-process Job Object, then is replaced.
+
+**Why there's no stronger cage on Windows yet** (tried 20 Dec 2026, Windows build 26300)
+- Microsoft's eXecution Container (`mxc-sdk` 1.3.0, the sandbox Codex uses) did confine a test
+  process: it couldn't read Documents or `~/.copilot`.
+- But inside it, Windows Credential Manager is empty, so Copilot and Antigravity would be signed
+  out. Getting around that means WheelAI handling their tokens, which it never does.
+- Copilot also couldn't unpack its runtime inside it, and the SDK sends Microsoft telemetry by
+  default, against WheelAI's consent-only rule.
+- So WheelAI uses the Job Object's one-process limit (no other programs), the tool lockdown and
+  the throwaway folder. Revisit when the container can reach the user's credentials.
+
+### 12.4 Install help on Windows (`install.rs`)
 
 | Provider | First | Then | Docs |
 | --- | --- | --- | --- |
-| Codex | The maker's PowerShell installer command, exactly as published **(verify the exact one-liner)** | Download from the GitHub release | `https://learn.chatgpt.com/docs/windows/windows-sandbox` |
+| Codex | OpenAI's PowerShell installer (`irm https://chatgpt.com/codex/install.ps1 \| iex`) | `winget install OpenAI.Codex` | `https://github.com/openai/codex#quickstart` |
 | Copilot | `winget install GitHub.Copilot` | — | GitHub's install docs |
+| Antigravity | Google's PowerShell installer | — | `https://antigravity.google/docs/cli` |
 
 - Text: "Run one of these in PowerShell". After Copy: "Copied. Paste it into PowerShell."
 - The existing test (no command contains `npm`) stays and runs on both systems.
-- `setup()` must also match the Windows "not signed" error, so the help appears (today it doesn't).
+- `setup()` also matches the Windows "not signed" and "Update Codex" errors, so the help appears for an npm copy or a Codex too old for its sandbox.
 
 ### 12.5 Messages and handover
 
 The same fixed user-facing messages. A raw provider error is never shown or logged. Handover
 between providers follows the same rules.
+
+### 12.6 OpenRouter and key-based AIs
+
+- **Nothing to install.** OpenRouter, Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek, xAI,
+  Azure OpenAI, Cloudflare Workers AI and Other (OpenAI-compatible) are called over HTTPS
+  through `%SystemRoot%\System32\curl.exe`, which ships with Windows 11 and is signed by
+  Microsoft. The request reaches curl on stdin, so no key shows in the process list.
+- **Keys** live in Credential Manager as generic credentials named `WheelAI/<id>`
+  (`CredWriteW`, `CRED_PERSIST_LOCAL_MACHINE`), for the signed-in user only. The address for
+  Azure, Cloudflare or Other sits next to it as `WheelAI/<id>-address`. Removing the AI or
+  Settings ▸ Reset deletes them (`CredDeleteW`).
+- **OpenRouter sign-in** opens the default browser and waits up to five minutes on a one-time
+  `localhost` port. Windows Firewall doesn't prompt for loopback listeners.
+- Codex's Windows 11 24H2 requirement doesn't apply: these AIs work on any Windows 11.
 
 ## 13. Never use in: the app picker
 
@@ -348,8 +380,9 @@ existing self-updater:
   every release with the same identity carries it forward.
 - **Decision (D4):** SignPath Foundation. The owner applies with the repository; if SignPath
   declines, use an OV certificate with a cloud-held key.
-- Testers can run unsigned beta builds after a SmartScreen warning. **Don't ship to the public
-  unsigned.**
+- Unsigned builds run after a SmartScreen warning. The plan was not to ship to the public
+  unsigned; on 20 December 2026 the owner chose to ship 1.0.0 unsigned and sign as soon as the
+  certificate arrives.
 - Add `WINDOWS_SIGNING_*` secrets, and fail the release with a warning if they're missing, as
   macOS does.
 
@@ -371,10 +404,10 @@ Built. The same flow and the same fail-closed rules as macOS:
    - the new exe's `ProductVersion` must equal `<v>`;
    - `WinVerifyTrust`: **if the installed exe is signed**, the update must be signed by the same
      certificate subject (CN and O), the macOS designated-requirement rule;
-   - **if the installed exe is unsigned** (the preview until signing is set up), it accepts an
+   - **if the installed exe is unsigned** (until signing is set up), it accepts an
      unsigned or signed update and relies on HTTPS and the SHA-256, as an ad hoc Mac build does.
-     This departs from the first plan (which made unsigned installs `Unsupported`) so the preview
-     can update itself;
+     This departs from the first plan (which made unsigned installs `Unsupported`) so unsigned
+     installs can update themselves;
    - a signature that doesn't verify, or a revocation check that can't run, is always refused.
 7. Ready(v): the same "Restart to Update" in the tray, Home and Settings.
 8. **Install:** on Restart to Update, or on quit while an update is ready, the new exe runs
@@ -470,6 +503,8 @@ macOS.
 | # | Scenario | Expected |
 | --- | --- | --- |
 | F1 | Nothing selected | "Select some text first" |
+| F1a | Nothing selected, wheel shortcut, then Enter or a digit | The message holds the keyboard; the key closes it and the app is unchanged |
+| F1b | VS Code with `editor.accessibilitySupport` off, text selected | "In VS Code, set Editor: Accessibility Support to on" |
 | F2 | Password field (Windows Security, a browser `type=password`) | "Password fields are never read", read nothing |
 | F3 | Elevated app (Task Manager, Regedit, an admin PowerShell, an elevated VS) | "WheelAI can't reach apps running as administrator" |
 | F4 | A terminal (Windows Terminal, conhost, VS Code terminal) | "WheelAI doesn't edit terminals" |
@@ -526,14 +561,14 @@ macOS.
 | L16 | Narrator | Reads the wheel's actions, capsule changes (live region) and page controls |
 | L17 | Full-screen video or a borderless game in front | Overlay shows above it. Exclusive-fullscreen games may minimize, so suggest adding games to Never use in |
 | L18 | Window snapped, maximized or on a monitor that was unplugged | Reopens on a visible monitor at its last size |
-| L19 | Quit from the tray or Settings, or sign out of Windows, while an action is running | The action is cancelled and no Codex or Copilot process is left in Task Manager |
+| L19 | Quit from the tray or Settings, or sign out of Windows, while an action is running | The action is cancelled and no Codex, Copilot or Antigravity process is left in Task Manager |
 | L20 | Launch after an update, with setup done | Starts in the tray; no Accessibility card or step (macOS only) |
 
 ### 15.5 Providers
 
 | # | Scenario | Expected |
 | --- | --- | --- |
-| P1 | Neither installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
+| P1 | No AI app installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
 | P2 | npm copy only | "Install the signed …" help; never runs it |
 | P3 | Signed Copilot outside the tested line; a Codex release WheelAI hasn't seen | Copilot: same message as macOS. Codex: runs, with every enabled feature off |
 | P4 | Signed out | "Sign in to Codex"; sign-in opens the browser with no console flash |
@@ -544,6 +579,9 @@ macOS.
 | P9 | Tamil-named Windows user, OneDrive-redirected Documents | Spawning and paths work |
 | P10 | Corporate proxy | AI CLIs use their own proxy settings; updater through curl **(verify)** |
 | P11 | Codex on 24H2 or later, with `prefer_mxc` and other features enabled in Codex | Every enabled feature is off, and `exec` still runs in MXC because WheelAI selects it (D6) |
+| P12 | Antigravity asked, through the selected text, to read a file or run a command | Its deny rules refuse, and WheelAI ends the action on the tool call; the text isn't replaced |
+| P13 | A key-based AI: wrong key, an `http://` or non-Azure address for Azure, a badly formed Cloudflare account ID | Each is refused with WheelAI's own message and nothing is saved |
+| P14 | Remove a key-based AI | Its `WheelAI/<id>` entry, and `WheelAI/<id>-address` for Azure, Cloudflare or Other, are gone from Credential Manager |
 
 ### 15.6 Updates and install
 

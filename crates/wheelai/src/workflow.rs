@@ -45,6 +45,10 @@ fn condense(id: &str) -> bool {
 }
 impl State {
     pub fn display(&mut self, mode: Mode) {
+        self.present(mode, false)
+    }
+    /// Shows `mode`, taking the keyboard while the user picks, or when `hold`.
+    fn present(&mut self, mode: Mode, hold: bool) {
         let Some(overlay) = &self.overlay else { return };
         let stage = match mode {
             Mode::Floating => Stage::Floating,
@@ -55,7 +59,7 @@ impl State {
             Mode::Message(_, Some(_)) => Stage::Fix,
             _ => Stage::Note,
         };
-        let keys = stage == Stage::Picking;
+        let keys = stage == Stage::Picking || hold;
         let input = matches!(mode, Mode::Input(_));
         let actions = self
             .settings
@@ -133,13 +137,15 @@ impl State {
             own.map(|a| a.instruction.as_str()),
         )
     }
-    /// What changed and how Orbit celebrates it, from the text before and after.
-    fn done(&self, before: &str, after: &str) -> Mode {
+    /// What changed and how Orbit celebrates it, from the text before and after, and which AI
+    /// stood in when it wasn't the usual one.
+    fn done(&self, before: &str, after: &str, via: Option<ai::Kind>) -> Mode {
         let (id, language) = &self.doing;
-        Mode::Done(
-            crate::reaction::summary(id, language, before, after),
-            crate::reaction::cheer(id, crate::reaction::seed()),
-        )
+        let mut what = crate::reaction::summary(id, language, before, after);
+        if let Some(k) = via {
+            what = format!("{what} · via {}", k.name())
+        }
+        Mode::Done(what, crate::reaction::cheer(id, crate::reaction::seed()))
     }
     pub fn wheel(&mut self) {
         self.display(Mode::Wheel)
@@ -157,6 +163,11 @@ impl State {
     }
     pub fn message(&mut self, msg: &str) {
         self.display(Mode::Message(msg.into(), crate::status::Fix::of(msg)))
+    }
+    /// Says why the wheel can't open, holding the keyboard: the user expects the wheel and may
+    /// already be pressing Return or a digit, which would otherwise type over their selection.
+    fn refuse(&mut self, msg: &str) {
+        self.present(Mode::Message(msg.into(), crate::status::Fix::of(msg)), true)
     }
     /// Takes the step a message offered.
     pub fn fix(&mut self, fix: crate::status::Fix) {
@@ -207,13 +218,22 @@ impl State {
         } else {
             match wheelai_platform::capture(&self.settings.excluded).and_then(Transaction::begin) {
                 Ok(tx) => self.pending = Some(tx),
+                Err(e) if id == "wheel" => return self.refuse(e),
                 Err(e) => return self.message(e),
             }
         }
         if id == "wheel" {
+            self.prewarm();
             self.wheel()
         } else {
             self.run(id, "")
+        }
+    }
+    /// While the user picks an action or types an instruction, the AI that will run it gets
+    /// ready.
+    fn prewarm(&self) {
+        if let Some((kind, _)) = self.route().ok().and_then(|r| r.into_iter().next()) {
+            ai::prewarm(kind)
         }
     }
     fn selection(&self) -> Option<String> {
@@ -232,6 +252,7 @@ impl State {
         if input.is_empty()
             && (id == "custom" || id == "translate" && self.settings.language.is_empty())
         {
+            self.prewarm();
             return self.display(Mode::Input(id.into()));
         }
         let instruction = match self.settings.instruction(id, input) {
@@ -271,24 +292,38 @@ impl State {
         let h = self.handle();
         let shrink = condense(id);
         std::thread::spawn(move || {
-            let mut answer = Err("Choose a model");
-            for (i, (kind, model)) in route.iter().enumerate() {
-                answer = ai::rewrite(*kind, model, &instruction, &text, shrink, &token);
-                // Only an AI that never answered hands over; a rejected answer is final.
-                let handover = matches!(answer, Err(e) if e.contains("limit reached")
-                    || e.contains("unreachable")
-                    || e.starts_with("Sign in"));
-                if !handover || i + 1 == route.len() {
-                    break;
+            let mut answer = None;
+            let mut errors = vec![];
+            for (kind, model) in &route {
+                match ai::rewrite(*kind, model, &instruction, &text, shrink, &token) {
+                    Ok(a) => {
+                        answer = Some((a, *kind));
+                        break;
+                    }
+                    Err(e) => {
+                        errors.push((*kind, e));
+                        // Only an AI that never answered hands over; a rejected answer is final.
+                        if !ai::handover(e) {
+                            break;
+                        }
+                    }
                 }
             }
+            let answer = answer.ok_or_else(|| providers::last_word(&errors));
             h.update(move |s, _| {
+                for (kind, e) in errors.into_iter().filter(|(_, e)| ai::handover(e)) {
+                    s.rest(kind, e)
+                }
                 if !s.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &token)) {
                     return;
                 }
                 s.job = None;
                 match answer {
-                    Ok(a) => s.finish(a),
+                    // Say which AI stood in, so a backup at work is never a surprise.
+                    Ok((a, by)) => {
+                        let via = (s.preferred() != Some(by)).then_some(by);
+                        s.finish(a, via)
+                    }
                     Err(e) => {
                         s.pending = None;
                         s.local = None;
@@ -298,7 +333,7 @@ impl State {
             });
         });
     }
-    fn finish(&mut self, answer: String) {
+    fn finish(&mut self, answer: String, via: Option<ai::Kind>) {
         let seconds = self.settings.undo_seconds;
         let expiry = Instant::now() + Duration::from_secs(seconds);
         if let Some(Local { start, original }) = self.local.take() {
@@ -309,7 +344,7 @@ impl State {
             self.scratch.set_selection(start, end);
             self.scratch.insert(&answer);
             self.scratch.set_selection(start, start + answer.len());
-            let done = self.done(&original, &answer);
+            let done = self.done(&original, &answer, via);
             self.local_undo = Some(LocalUndo {
                 start,
                 answer,
@@ -324,7 +359,7 @@ impl State {
         if !tx.writable() {
             return self.display(Mode::Copy(answer));
         }
-        let done = self.done(tx.text(), &answer);
+        let done = self.done(tx.text(), &answer, via);
         match tx.apply(&answer, seconds) {
             Ok(u) => {
                 self.undo = Some(u);
@@ -335,7 +370,7 @@ impl State {
     }
     #[cfg(test)]
     pub fn finish_for_test(&mut self, answer: &str) {
-        self.finish(answer.into())
+        self.finish(answer.into(), None)
     }
     /// After Copy result: the result now lives only on the clipboard.
     pub fn copied(&mut self, ok: bool) {

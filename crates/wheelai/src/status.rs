@@ -21,9 +21,27 @@ impl Fix {
             Some(Fix::Access)
         } else if msg == "WheelAI paused" {
             Some(Fix::Resume)
-        } else if ["Codex", "Copilot", "the AI", "Choose a model", "Provider"]
-            .iter()
-            .any(|w| msg.contains(w))
+        } else if [
+            "Codex",
+            "Copilot",
+            "Antigravity",
+            "OpenRouter",
+            "Groq",
+            "Gemini",
+            "OpenAI",
+            "Anthropic",
+            "Mistral",
+            "DeepSeek",
+            "xAI",
+            "Cloudflare",
+            "Your service",
+            "your service's",
+            "the AI",
+            "Choose a model",
+            "Provider",
+        ]
+        .iter()
+        .any(|w| msg.contains(w))
         {
             Some(Fix::Ai)
         } else {
@@ -117,7 +135,7 @@ fn words(p: Paint, s: &str) -> El {
     label(p, s.to_string())
         .key(format!("words-{s}"))
         .max_w(260.)
-        .truncate()
+        .max_lines(2)
         .transition(
             Transition::asymmetric(
                 Transition::offset(0., 8.).combined(Transition::opacity()),
@@ -224,6 +242,20 @@ mod tests {
             Some(Fix::Ai)
         );
         assert_eq!(Fix::of("Cannot reach the AI"), Some(Fix::Ai));
+        assert_eq!(Fix::of("Add your Groq key"), Some(Fix::Ai));
+        // Every AI's own messages lead to the AI page, the newer ones included.
+        for msg in [
+            "Sign in to Antigravity",
+            "Add your Mistral key",
+            "DeepSeek is busy. Try again soon.",
+            "xAI limit reached. Try again later.",
+            "Add your Azure OpenAI details",
+            "Your Cloudflare key was refused",
+            "Add your service's details",
+            "Your service is unreachable. Check your connection.",
+        ] {
+            assert_eq!(Fix::of(msg), Some(Fix::Ai), "{msg}");
+        }
         assert_eq!(
             Fix::of("Allow Accessibility for WheelAI in System Settings"),
             Some(Fix::Access)

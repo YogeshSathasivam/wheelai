@@ -113,6 +113,14 @@ impl Panel {
                 "Sample result".into(),
             ),
             "message" => Mode::Message("Select some text first".into(), None),
+            "hint" => Mode::Message(
+                "In VS Code, set Editor: Accessibility Support to on".into(),
+                None,
+            ),
+            "access" => Mode::Message(
+                "Allow Accessibility for WheelAI in System Settings".into(),
+                Fix::of("Allow Accessibility"),
+            ),
             "fix" => Mode::Message("Install the Codex CLI".into(), Fix::of("Install the Codex")),
             _ => Mode::Floating,
         };
@@ -214,7 +222,27 @@ fn step_toward(at: usize, side: usize) -> usize {
         _ => (at + 7) % 8,
     }
 }
+/// Whether a key closes a message the wheel shortcut opened. It holds the keyboard so Return or
+/// a digit can't reach the app behind it and type over the selection, so any key closes it,
+/// except the shortcut itself repeating while held and Tab, which reaches its button.
+fn closes_note(e: &KeyEvent) -> bool {
+    let held = e.mods.cmd || e.mods.ctrl || e.mods.alt || e.mods.logo;
+    match &e.key {
+        Key::Modifier { .. } | Key::Command(_) | Key::Function(_) | Key::Tab => false,
+        Key::Text(t) => !held && !t.trim().is_empty(),
+        _ => !held,
+    }
+}
 pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
+    if matches!(p.mode, Mode::Message(..)) {
+        if e.key == Key::Tab {
+            return false;
+        }
+        if e.key == Key::Escape || closes_note(e) {
+            p.cancel()
+        }
+        return true;
+    }
     let wheel = matches!(p.mode, Mode::Wheel);
     let (list, radial) = (wheel && p.list, wheel && !p.list);
     let picking = matches!(&p.mode, Mode::Input(id) if id == "translate");
@@ -644,6 +672,7 @@ fn languages(panel: &Panel, p: Paint) -> El {
         )
 }
 pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
+    crate::mascot::settle(cx);
     let p = ui::for_system(ui::paint(&panel.appearance, cx.system_dark()), cx);
     let content = match &panel.mode {
         Mode::Wheel if panel.list => list(panel, p),
@@ -689,5 +718,31 @@ mod tests {
         // From the opposite side it goes clockwise.
         assert_eq!(step_toward(0, 4), 1);
         assert_eq!(step_toward(6, 2), 7);
+    }
+    #[test]
+    fn any_deliberate_key_closes_a_wheel_message() {
+        let plain = |key| KeyEvent {
+            key,
+            mods: rune::Mods::NONE,
+        };
+        let ctrl = rune::Mods {
+            ctrl: true,
+            cmd: true,
+            ..rune::Mods::NONE
+        };
+        assert!(closes_note(&plain(Key::Enter)));
+        assert!(closes_note(&plain(Key::Text("1".into()))));
+        assert!(closes_note(&plain(Key::Down)));
+        // The shortcut repeating while held, or its Space after the modifier is let go.
+        assert!(!closes_note(&KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: ctrl
+        }));
+        assert!(!closes_note(&plain(Key::Text(" ".into()))));
+        assert!(!closes_note(&plain(Key::Command('r'))));
+        assert!(!closes_note(&KeyEvent {
+            key: Key::Enter,
+            mods: ctrl
+        }));
     }
 }

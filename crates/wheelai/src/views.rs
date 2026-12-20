@@ -169,13 +169,14 @@ fn toast(s: &State, p: Paint) -> El {
     )
 }
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    crate::mascot::settle(cx);
     let p = paint(s, cx);
     // macOS draws the window buttons over the top of the sidebar; start below them.
     let top = if cx.titlebar_inset() > 0. { 46. } else { 18. };
     let (title, body) = match s.tab {
         Tab::Home => ("Home", home(s, p)),
         Tab::Actions => ("Actions", pages::actions(s, p)),
-        Tab::Ai => ("AI", providers::page(s, p)),
+        Tab::Ai => ("AI", ai_page::page(s, p)),
         Tab::Shortcuts => ("Shortcuts", shortcuts::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
         Tab::About => ("About", about(s, p)),
@@ -326,27 +327,44 @@ fn home(s: &State, p: Paint) -> Page {
             )],
         ))
     }
+    // A short walkthrough: select, act, undo, and what happens with nothing selected.
+    let steps = col()
+        .gap(4.)
+        .child(note(p, "1. Select some of the text above."))
+        .child(
+            line()
+                .gap(6.)
+                .child(note(p, "2. Press"))
+                .child(keycaps(p, &binding(s, "wheel")))
+                .child(note(p, "and pick an action, or press"))
+                .child(keycaps(p, &binding(s, "rephrase")))
+                .child(note(p, "to rephrase.")),
+        )
+        .child(note(
+            p,
+            format!(
+                "3. Not what you wanted? Press Undo within {} seconds.",
+                s.settings.undo_seconds
+            ),
+        ))
+        .child(note(
+            p,
+            "Nothing selected? WheelAI tells you and changes nothing.",
+        ));
     let try_it = col()
         .gap(8.)
-        .child(heading(p, "Try it here"))
-        .child(scratch)
         .child(
             row()
                 .justify_between()
                 .center_y()
-                .child(
-                    line()
-                        .gap(6.)
-                        .child(note(p, "Select some of it, then press"))
-                        .child(keycaps(p, &binding(s, "wheel")))
-                        .child(note(p, "or"))
-                        .child(keycaps(p, &binding(s, "rephrase"))),
-                )
+                .child(heading(p, "Try it here"))
                 .child(button(p, "Reset", |s: &mut State| {
                     s.cancel();
                     s.scratch = TextEdit::new(SAMPLE)
                 })),
-        );
+        )
+        .child(scratch)
+        .child(steps);
     // The first run walks through setup; after it, Home shows how WheelAI is doing.
     if !s.settings.onboarding_done {
         return view
@@ -379,7 +397,7 @@ fn settings(s: &State, p: Paint) -> Page {
     let how = [
         "Celebrates each action and answers taps.",
         "A gentle nod when an action lands.",
-        "Holds still, but its face still reacts.",
+        "Holds still and pages appear without sliding. Its face still reacts.",
     ][mood];
     Page::new()
         .child(group(
@@ -400,7 +418,9 @@ fn settings(s: &State, p: Paint) -> Page {
                     "Orbit",
                     how,
                     segmented(p, "personality", &moods, mood, |s: &mut State, v| {
-                        s.change(|p| p.personality = v.into())
+                        // The sidebar's Orbit shows off the new personality straight away.
+                        s.change(|p| p.personality = v.into());
+                        tips::show_off(s)
                     }),
                 ),
                 login::item_view(s, p),
@@ -432,11 +452,16 @@ fn settings(s: &State, p: Paint) -> Page {
                 item(
                     p,
                     "Reset all settings",
-                    "Shortcuts, actions and preferences return to their defaults.",
+                    "Shortcuts, actions and preferences return to their defaults, and saved AI keys are deleted.",
                     danger(p, "Reset…", |s: &mut State| {
                         if s.status == "Click Reset again to confirm" {
                             s.cancel();
                             s.change(|p| *p = Preferences::default());
+                            s.key = Default::default();
+                            if let Err(e) = ai::forget_all() {
+                                s.status = e.into()
+                            }
+                            s.refresh_all();
                         } else {
                             s.status = "Click Reset again to confirm".into()
                         }
@@ -484,21 +509,39 @@ fn updates(s: &State, p: Paint) -> El {
 }
 /// Who made WheelAI, with a link to the website.
 const AUTHOR: (&str, &str) = ("Yogesh", "https://yogeshdesign.com/");
+fn link(p: Paint, words: &str, url: &'static str, label: String) -> El {
+    text(words.to_string())
+        .font(SMALL)
+        .color(p.accent_text)
+        .href(url)
+        .label(label)
+        .help(url)
+}
 fn credit(p: Paint) -> El {
-    let link = |words: &str, label: String| {
-        text(words.to_string())
-            .font(SMALL)
-            .color(p.accent_text)
-            .href(AUTHOR.1)
-            .label(label)
-            .help(AUTHOR.1)
-    };
     line()
         .key("credit")
         .gap(4.)
         .mt(2.)
         .child(note(p, "Written with ❤️ by"))
-        .child(link(AUTHOR.0, format!("{}, {}", AUTHOR.0, AUTHOR.1)))
+        .child(link(
+            p,
+            AUTHOR.0,
+            AUTHOR.1,
+            format!("{}, {}", AUTHOR.0, AUTHOR.1),
+        ))
+}
+/// WheelAI's own website, shown by its address.
+fn website(p: Paint) -> El {
+    let shown = update::WEBSITE
+        .trim_start_matches("https://")
+        .trim_end_matches('/');
+    link(
+        p,
+        shown,
+        update::WEBSITE,
+        format!("WheelAI website, {shown}"),
+    )
+    .key("website")
 }
 fn about(s: &State, p: Paint) -> Page {
     let (mood, cheer) = tips::boop(s.boops);
@@ -518,7 +561,8 @@ fn about(s: &State, p: Paint) -> Page {
                 }
             ),
         ))
-        .child(credit(p));
+        .child(credit(p))
+        .child(website(p));
     // A tapping milestone gets a word from Orbit.
     if let Some(words) = said {
         who = who.child(
@@ -559,7 +603,7 @@ fn about(s: &State, p: Paint) -> Page {
                 item(
                     p,
                     "Locked-down AI",
-                    "Codex and Copilot run without tools, web search or access to your files.",
+                    "Every AI gets only the instruction and the selected text: no tools, web search or access to your files. Keys stay in your system's password store.",
                     el(),
                 ),
                 item(p, "Password fields", "Never read.", el()),

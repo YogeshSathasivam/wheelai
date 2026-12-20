@@ -7,6 +7,7 @@
 <p align="center">
   <strong>Your AI, one action away.</strong><br>
   Select text in any app, pick an action, and WheelAI rewrites it in place. Undo if you change your mind.<br>
+  <a href="https://wheelai.yogeshdesign.com/"><strong>wheelai.yogeshdesign.com</strong></a><br>
   <sub>Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></sub>
 </p>
 
@@ -15,13 +16,16 @@
   <a href="https://github.com/YogeshSathasivam/wheelai/actions/workflows/release.yml"><img alt="Release" src="https://github.com/YogeshSathasivam/wheelai/actions/workflows/release.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/YogeshSathasivam/wheelai"></a>
   <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-black">
-  <img alt="Windows 11 (preview)" src="https://img.shields.io/badge/Windows%2011-preview-0078D4">
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4">
 </p>
 
 WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
 document, select it, and run an action without copying, switching apps or typing a prompt. It uses
-the AI you already have: **OpenAI Codex** or **GitHub Copilot**. There is no WheelAI account,
-server or subscription.
+the AI you already have: your **ChatGPT** plan through Codex, your **GitHub Copilot** plan
+(Copilot Free included), a free **OpenRouter** account, or your own key for **Groq**, **Google
+Gemini**, **OpenAI**, **Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**,
+**Cloudflare Workers AI** or any OpenAI-compatible service. There is no WheelAI account, server or
+subscription.
 
 ## Features
 
@@ -36,8 +40,10 @@ server or subscription.
 - **Translate.** Pick a language each time or always use one.
 - **Works where you write.** Native text fields, browsers and Electron apps such as Teams and
   Slack.
-- **Choose your AI and model.** Codex or Copilot, the cheapest model by default, and the other
-  as a backup when one is offline or out of usage.
+- **Choose your AIs and models.** List the AIs you have in the order to try them (drag a row by its
+  handle, or use the arrow keys), each with the cheapest model by default. When the first is
+  offline, signed out, busy or out of usage, the next one runs the action. **Use free options
+  first** tries plans and free AIs before paid ones.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
 
 ## Install
@@ -56,9 +62,24 @@ Then:
 
 1. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
    needs it to read and replace the text you select.
-2. Link an AI on the **AI** page. You need one of these, signed in:
-   - [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a ChatGPT plan), or
-   - [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`, with a Copilot plan).
+2. Add an AI on the **AI** page. Any one of these works:
+   - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
+     account and use its free models (about 50 uses a day).
+   - **Your plan:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
+     ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
+     Copilot Free included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
+     (`agy`, with a Google account and its free weekly allowance).
+   - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
+     [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
+     from [OpenAI](https://platform.openai.com/api-keys),
+     [Anthropic](https://platform.claude.com/settings/keys),
+     [Mistral](https://console.mistral.ai/api-keys),
+     [DeepSeek](https://platform.deepseek.com/api_keys) or
+     [xAI](https://console.x.ai/team/default/api-keys), which charge per use.
+   - **Your own service:** [Azure OpenAI](https://ai.azure.com) (its endpoint, a deployment name
+     and a key), [Cloudflare Workers AI](https://dash.cloudflare.com/profile/api-tokens) (your
+     account ID and an API token for Workers AI, with a free daily allowance), or **Other**: any
+     service that speaks the OpenAI API, at an `https://` address you give.
 
 <details>
 <summary>Install by hand instead</summary>
@@ -80,7 +101,7 @@ Security**. Either way you do it once; updates install without it.
 WheelAI lives in the menu bar. While its window is open it also shows in the Dock; close it
 with ⌘W whenever you like and the shortcuts keep working. ⌘Q quits WheelAI.
 
-### Windows (preview)
+### Windows
 
 Paste this into PowerShell:
 
@@ -97,9 +118,11 @@ choose **More info ▸ Run anyway**. Remove it in **Settings ▸ Apps ▸ Instal
 It works as on the Mac, with Windows keys: <kbd>Ctrl</kbd> <kbd>Space</kbd> opens the wheel,
 double-tap <kbd>Right Shift</kbd> to rephrase, and WheelAI lives in the taskbar corner. No
 permission is needed, but WheelAI can't edit apps running as administrator, or terminals. Install
-Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later) or Copilot with
-`winget install GitHub.Copilot`; copies installed with npm aren't signed by their makers and are
-refused. [docs/windows](docs/windows/README.md) has the plan and what's been tested.
+Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later), Copilot with
+`winget install GitHub.Copilot`, or Antigravity with Google's installer
+(`irm https://antigravity.google/cli/install.ps1 | iex`); copies installed with npm aren't signed
+by their makers and are refused. OpenRouter and the key-based AIs need nothing installed.
+[docs/windows](docs/windows/README.md) has the plan and what's been tested.
 
 ## Use
 
@@ -110,17 +133,26 @@ refused. [docs/windows](docs/windows/README.md) has the plan and what's been tes
 | On the wheel: arrows, <kbd>1</kbd>–<kbd>8</kbd>, <kbd>Return</kbd> | Move towards a side, pick by number, run the picked action |
 | Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
-| **Actions** page | Arrange the wheel, show it as a list, pick a translation language and save your own actions, each with its own icon |
-| **Settings ▸ General ▸ Orbit** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still) |
+| **Actions** page | Arrange the wheel (click a position or move round it with the arrow keys), show it as a list, pick a translation language and save your own actions, each with its own icon |
+| **Settings ▸ General ▸ Orbit** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
-AI, and try a first rewrite in the **Try it here** box. If Codex or Copilot isn't installed,
-the AI page shows the install command to copy and picks the app up as soon as it's there.
+AI, and try a first rewrite in the **Try it here** box. If no AI app is found, the Connect step
+offers **Sign in free…** with OpenRouter, so you can start without a plan or installing
+anything. If Codex, Copilot or Antigravity isn't installed,
+the AI page shows the install command to copy and picks the app up as soon as it's there. Under
+**Add an AI**, each AI says what it costs and who sees your text before you add it. An AI that
+is out of uses says when it's back, and the one running actions in its place reads
+**Standing in**.
 After that, Home greets you and shows a new tip each time you open it.
 
 The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
 appears when the text is replaced, and Orbit's eyes close while it's paused.
+
+If the shortcut can't open the wheel, a short message says why, and any key closes it without
+touching your text. In VS Code, set **Editor: Accessibility Support** to **on** in Settings so
+WheelAI can read your selection; WheelAI tells you when it's off.
 
 ## Updates
 
@@ -133,9 +165,13 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
 
 ## Privacy
 
-- WheelAI reads text only when you run an action, and sends only that text to the AI you chose.
+- WheelAI reads text only when you run an action, and sends only that text and the action's
+  instruction to the AI running it.
 - It keeps no history and does no clipboard monitoring, keystroke logging or analytics.
-- Codex and Copilot run without tools, web search or access to your files.
+- Every AI runs without tools, web search or access to your files.
+- Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
+  in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when
+  you remove that AI or reset WheelAI.
 - Password fields are never read.
 - Update checks ask GitHub for the latest release; nothing about you or your text is sent.
 
@@ -160,7 +196,7 @@ Source builds are development builds: they don't update themselves. Each new bui
 signature, so macOS asks for Accessibility again after you reinstall. Remove WheelAI from the
 Accessibility list and click **Allow…** again.
 
-### Windows (preview)
+### Windows
 
 You need Windows 11, the Visual Studio Build Tools with the C++ workload and
 [rustup](https://rustup.rs):
@@ -180,7 +216,7 @@ As on the Mac, source builds don't update themselves.
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
 | `crates/wheelai-core` | Preferences, actions and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
-| `crates/wheelai-codex` | The Codex and Copilot providers, isolated from tools and your files |
+| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, OpenRouter and the key-based APIs, isolated from tools and your files |
 | `docs/` | [Architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md) and the [product requirements](docs/product/WheelAI_PRD_v0.4.md) |
 
 ## Contributing
@@ -193,6 +229,7 @@ Please report security issues privately, as [SECURITY.md](SECURITY.md) describes
 ## License
 
 [MIT](LICENSE). WheelAI is built with [Rune](https://github.com/anomalyco/rune), and its icons
-are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI or GitHub.
+are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI, GitHub,
+OpenRouter, Groq, Google, Anthropic, Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
 
-<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></p>
+<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a> · <a href="https://wheelai.yogeshdesign.com/">wheelai.yogeshdesign.com</a></p>

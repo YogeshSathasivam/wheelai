@@ -1,0 +1,277 @@
+//! Every AI WheelAI can use, and what the app needs to know about each to list, label and order
+//! it. Adding an AI starts here.
+
+/// How someone reaches an AI.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Door {
+    /// The maker's own command-line app, signed in with the user's plan.
+    App,
+    /// A sign-in in the browser that hands WheelAI a key.
+    Account,
+    /// A key the user pastes.
+    Key,
+}
+/// What running an action costs the user.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Billing {
+    /// Covered by the user's plan, free or paid.
+    Plan,
+    /// Free, within the provider's allowance.
+    Free,
+    /// A free allowance on some accounts, pay per use on others.
+    Mixed,
+    /// Charged per use.
+    PerUse,
+}
+impl Billing {
+    /// Short words for the AI page.
+    pub fn words(self) -> &'static str {
+        match self {
+            Billing::Plan => "Your plan",
+            Billing::Free => "Free",
+            Billing::Mixed => "Free allowance or pay per use",
+            Billing::PerUse => "Pay per use",
+        }
+    }
+    /// The order "Use free options first" puts AIs in: plans and free ones first.
+    pub fn rank(self) -> u8 {
+        match self {
+            Billing::Plan | Billing::Free => 0,
+            Billing::Mixed => 1,
+            Billing::PerUse => 2,
+        }
+    }
+}
+
+/// What an AI without a fixed address asks for besides its key, as the hints of its fields.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Ask {
+    /// Where the AI lives.
+    pub address: &'static str,
+    /// The model to use, for services that can't list their own or that name them per user.
+    pub model: Option<&'static str>,
+}
+
+/// An AI that runs actions.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Codex,
+    Copilot,
+    Antigravity,
+    OpenRouter,
+    Groq,
+    Gemini,
+    OpenAi,
+    Anthropic,
+    Mistral,
+    DeepSeek,
+    Xai,
+    Azure,
+    Cloudflare,
+    Compatible,
+}
+impl Kind {
+    /// Every AI, in the order the AI page offers them.
+    pub const ALL: [Kind; 14] = [
+        Kind::Codex,
+        Kind::Copilot,
+        Kind::Antigravity,
+        Kind::OpenRouter,
+        Kind::Groq,
+        Kind::Gemini,
+        Kind::OpenAi,
+        Kind::Anthropic,
+        Kind::Mistral,
+        Kind::DeepSeek,
+        Kind::Xai,
+        Kind::Azure,
+        Kind::Cloudflare,
+        Kind::Compatible,
+    ];
+    /// Its place in [`Kind::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Codex => "codex",
+            Kind::Copilot => "copilot",
+            Kind::Antigravity => "antigravity",
+            Kind::OpenRouter => "openrouter",
+            Kind::Groq => "groq",
+            Kind::Gemini => "gemini",
+            Kind::OpenAi => "openai",
+            Kind::Anthropic => "anthropic",
+            Kind::Mistral => "mistral",
+            Kind::DeepSeek => "deepseek",
+            Kind::Xai => "xai",
+            Kind::Azure => "azure",
+            Kind::Cloudflare => "cloudflare",
+            Kind::Compatible => "openai-compatible",
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Codex => "Codex",
+            Kind::Copilot => "GitHub Copilot",
+            Kind::Antigravity => "Google Antigravity",
+            Kind::OpenRouter => "OpenRouter",
+            Kind::Groq => "Groq",
+            Kind::Gemini => "Google Gemini",
+            Kind::OpenAi => "OpenAI",
+            Kind::Anthropic => "Anthropic",
+            Kind::Mistral => "Mistral",
+            Kind::DeepSeek => "DeepSeek",
+            Kind::Xai => "xAI Grok",
+            Kind::Azure => "Azure OpenAI",
+            Kind::Cloudflare => "Cloudflare Workers AI",
+            Kind::Compatible => "Other (OpenAI-compatible)",
+        }
+    }
+    /// The AI with this id; one this build doesn't know is never used.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Kind::ALL.into_iter().find(|k| k.id() == id)
+    }
+    pub fn door(self) -> Door {
+        match self {
+            Kind::Codex | Kind::Copilot | Kind::Antigravity => Door::App,
+            Kind::OpenRouter => Door::Account,
+            _ => Door::Key,
+        }
+    }
+    /// What an action costs with `model`.
+    pub fn billing(self, model: &str) -> Billing {
+        match self {
+            Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
+            Kind::OpenRouter if model.ends_with(":free") => Billing::Free,
+            Kind::Groq | Kind::Gemini | Kind::Cloudflare => Billing::Mixed,
+            _ => Billing::PerUse,
+        }
+    }
+    /// Who sees the text: the company the request goes to.
+    pub fn company(self) -> &'static str {
+        match self {
+            Kind::Codex | Kind::OpenAi => "OpenAI",
+            Kind::Copilot => "GitHub",
+            Kind::OpenRouter => "OpenRouter and the model's maker",
+            Kind::Groq => "Groq",
+            Kind::Gemini | Kind::Antigravity => "Google",
+            Kind::Anthropic => "Anthropic",
+            Kind::Mistral => "Mistral AI",
+            Kind::DeepSeek => "DeepSeek, in China",
+            Kind::Xai => "xAI",
+            Kind::Azure => "Microsoft, in your Azure resource",
+            Kind::Cloudflare => "Cloudflare",
+            Kind::Compatible => "the service at the address you gave",
+        }
+    }
+    /// Where to create a key, for AIs that take one.
+    pub fn key_page(self) -> Option<&'static str> {
+        match self {
+            Kind::Groq => Some("https://console.groq.com/keys"),
+            Kind::Gemini => Some("https://aistudio.google.com/apikey"),
+            Kind::OpenAi => Some("https://platform.openai.com/api-keys"),
+            Kind::Anthropic => Some("https://platform.claude.com/settings/keys"),
+            Kind::Mistral => Some("https://console.mistral.ai/api-keys"),
+            Kind::DeepSeek => Some("https://platform.deepseek.com/api_keys"),
+            Kind::Xai => Some("https://console.x.ai/team/default/api-keys"),
+            Kind::Azure => Some("https://ai.azure.com"),
+            Kind::Cloudflare => Some("https://dash.cloudflare.com/profile/api-tokens"),
+            _ => None,
+        }
+    }
+    /// What an AI needs besides its key, when it has no fixed address.
+    pub fn ask(self) -> Option<Ask> {
+        match self {
+            Kind::Azure => Some(Ask {
+                address: "Endpoint, such as https://name.openai.azure.com",
+                model: Some("Deployment name"),
+            }),
+            Kind::Cloudflare => Some(Ask {
+                address: "Account ID",
+                model: None,
+            }),
+            Kind::Compatible => Some(Ask {
+                address: "Address, such as https://api.example.com/v1",
+                model: Some("Model, if the service doesn't list its own"),
+            }),
+            _ => None,
+        }
+    }
+    /// What to know before adding it: cost and privacy, in a sentence.
+    pub fn note(self) -> &'static str {
+        match self {
+            Kind::Codex => "Uses the Codex app and your ChatGPT plan.",
+            Kind::Copilot => "Uses the Copilot app and your GitHub plan, including Copilot Free.",
+            Kind::Antigravity => {
+                "Uses the Antigravity app and your Google account, including its free weekly allowance. Unless you turn off Enable Telemetry in Antigravity, Google may use your text to improve its models."
+            }
+            Kind::OpenRouter => {
+                "Free models with a free account, or hundreds of paid ones. Your OpenRouter privacy settings apply."
+            }
+            Kind::Groq => {
+                "Very fast, with a free daily allowance. Groq doesn't train on your text."
+            }
+            Kind::Gemini => {
+                "A free allowance on some models. On the free tier, Google may use your text to improve its products."
+            }
+            Kind::OpenAi => "Pay per use, billed apart from ChatGPT plans.",
+            Kind::Anthropic => "Claude, pay per use, billed apart from Claude plans.",
+            Kind::Mistral => "Pay per use, from Mistral AI in France.",
+            Kind::DeepSeek => {
+                "Low prices, pay per use. DeepSeek keeps your text on its servers in China."
+            }
+            Kind::Xai => "Grok, pay per use, billed apart from X and SuperGrok plans.",
+            Kind::Azure => {
+                "Your organization's own Azure OpenAI, pay per use. Needs its endpoint and a deployment name."
+            }
+            Kind::Cloudflare => {
+                "A free daily allowance, then pay per use. Needs your Cloudflare account ID and an API token for Workers AI."
+            }
+            Kind::Compatible => {
+                "Any service that speaks the OpenAI API. It sees your text and key, so use one you trust."
+            }
+        }
+    }
+}
+/// Whether a failed AI never answered, so the next AI in the list should try: it's signed out,
+/// has no key, is out of allowance or credit, or can't be reached. A rejected answer is final.
+pub fn handover(e: &str) -> bool {
+    e.starts_with("Sign in")
+        || e.starts_with("Add ")
+        || e.contains("was refused")
+        || e.contains("limit reached")
+        || e.contains("out of credit")
+        || e.contains("unreachable")
+        || e.contains("is busy")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ids_round_trip() {
+        for (i, k) in Kind::ALL.into_iter().enumerate() {
+            assert_eq!(k.index(), i);
+            assert_eq!(Kind::from_id(k.id()), Some(k));
+        }
+        assert_eq!(Kind::from_id("future-ai"), None);
+    }
+    #[test]
+    fn handover_only_when_unanswered() {
+        for e in [
+            "Sign in to Copilot to continue",
+            "Copilot limit reached. Try again later.",
+            "Copilot is unreachable. Check your connection.",
+        ] {
+            assert!(handover(e), "{e}");
+        }
+        for e in [
+            "Important details changed. Original kept.",
+            "Invalid response format",
+            "Cancelled",
+        ] {
+            assert!(!handover(e), "{e}");
+        }
+    }
+}

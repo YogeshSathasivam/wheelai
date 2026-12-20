@@ -18,7 +18,7 @@ fn product() -> ProductSpec {
         // No URL scheme and no file types: WheelAI opens nothing but itself.
         .with_scheme("")
         .with_publisher("WheelAI")
-        .with_homepage(format!("https://github.com/{}", update::REPO))
+        .with_homepage(update::WEBSITE)
         .with_protected_data_dirs(data_dir().into_iter().collect());
     p.notification_icon = String::new();
     p
@@ -41,7 +41,7 @@ pub fn run() {
             .as_ref()
             .is_some_and(|e| matches!(read_overlay_from_path(e), Ok(Some(_))));
     if (setup || first == Some("--install-windows"))
-        && !wheelai_codex::windows_build().is_some_and(|(build, _)| build >= 22000)
+        && !wheelai_ai::windows_build().is_some_and(|(build, _)| build >= 22000)
     {
         wheelai_platform::alert(TITLE, "WheelAI needs Windows 11.");
         std::process::exit(1);

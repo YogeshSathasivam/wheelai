@@ -20,7 +20,7 @@ On Windows, install the Visual Studio Build Tools with the C++ workload (it brin
 SDK) and rustup with the default MSVC toolchain, then `cargo run -p wheelai`. No permission is
 needed. Open at login works only for a copy at `%LOCALAPPDATA%\Programs\WheelAI\wheelai.exe`.
 The Codex live probe in PowerShell is
-`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-codex live_probe -- --ignored --nocapture`.
+`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-ai live_probe -- --ignored --nocapture`.
 To try the installer, install `rune-cli` at the Rune revision in `Cargo.lock`, then run
 `rune bundle --bin-path ..\..\target\release\wheelai.exe --format win-setup --out-dir <folder>`
 from `crates\wheelai` and open the setup.exe. `wheelai.exe --uninstall` removes it again.
@@ -57,9 +57,27 @@ some text, run an action and undo it.
   say why. Never send messages or press Enter in another app.
 - **Rune stays pinned.** Move the Rune revision on purpose and test both platforms.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
-  Codex or Copilot is started. WheelAI runs whatever Codex is installed; when a release changes
-  its output, run `WHEELAI_PROBE=codex cargo test -p wheelai-codex live_probe -- --ignored
-  --nocapture` against it.
+  Codex, Copilot or Antigravity is started, or how an API is called. WheelAI runs whatever Codex
+  is installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
+  wheelai-ai live_probe -- --ignored --nocapture` against it.
+
+## Adding an AI
+
+1. Add it to `Kind` in `crates/wheelai-ai/src/kind.rs`: its id, name, how it's reached
+   (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a one-line note.
+   The settings file stores only the id, so ids never change.
+2. An AI with an OpenAI-style chat API needs only its address, headers and messages in `api.rs`
+   and its model filter in `api/catalog.rs`; it should support JSON answers. One whose address
+   differs per user returns the fields to ask for from `Kind::ask`, and `place.rs` checks what
+   the user types: `https://` only, and the provider's own host names where it has them. An app
+   that speaks the Agent Client Protocol
+   is a `Recipe` for `acp.rs`, like `copilot.rs` or `antigravity.rs`: find the maker's signed
+   executable, start it with every tool off or denied in a throwaway folder, word its failures,
+   and give it a warm slot (raise `SLOTS`). Anything else gets its own module, like `codex.rs`.
+   Add the app's install commands to `install.rs`.
+3. Give it an icon in `ai_page.rs` and a preview row in `providers::preview`.
+4. Test model filtering and reply parsing on recorded JSON, never with a real key in the
+   repository, then try it by hand with your own key.
 
 ## Commit messages and releases
 
@@ -73,6 +91,7 @@ together with one version, and the commit messages decide the version (see [docs
 | `feat: add a Summarize action` | minor, 0.4.1 → 0.5.0 |
 | `feat!: new preferences format` | major (minor while the version is 0.x) |
 | `docs:`, `ci:`, `build:`, `refactor:`, `test:` | patch, if the app changed |
+| A `Release-As: 1.0.0` line in the body | exactly that version, for a deliberate jump |
 
 Write the subject in plain words for users; it becomes a line in the release notes. Keep each
 commit to one change, and squash fix-ups before merging. The full rules are in

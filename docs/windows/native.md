@@ -81,14 +81,17 @@ Teams, Slack, new Outlook, VS Code, Chrome and Edge are most of the target matri
     `AXManualAccessibility`;
   - remember woken process IDs (at most 64);
   - the floating-button path never waits (as on macOS).
-- **If a query alone doesn't wake it (verify),** the fallback is to say "Turn on accessibility
-  support in this app", with a per-app hint: VS Code `editor.accessibilitySupport`, Chrome
-  `chrome://accessibility`. WheelAI never launches apps with `--force-renderer-accessibility`.
+- **If a query alone doesn't wake it,** WheelAI says how to turn on the app's accessibility
+  support. Built for VS Code, whose editor shows nothing with `editor.accessibilitySupport` off:
+  "In VS Code, set Editor: Accessibility Support to on" (`monaco.rs`, both systems). Chrome's
+  `chrome://accessibility` hint isn't built. WheelAI never launches apps with
+  `--force-renderer-accessibility`.
 - VS Code exposes the editor text in pages, so the selection may only be partly exposed: past two
   pages, or past 1,000 characters until it detects a screen reader, the middle becomes "…".
   Built as a guard (`wheelai-platform/src/monaco.rs`, both systems): if the field has Monaco's DOM
-  class (`inputarea` or `native-edit-context`) and the read contains "…" or is
-  `vscode-placeholder`, refuse with "Select a shorter passage".
+  class (`inputarea` or `native-edit-context`) and the read contains "…", refuse with "Select a
+  shorter passage". If it shows no text, only its own label or only `vscode-placeholder`, say
+  how to turn on accessibility support, as above.
 
 ### 5.6 The floating button without polling another process every 125 ms
 
@@ -224,6 +227,7 @@ The plan for Windows:
 | --- | --- | --- |
 | Floating button, busy, Done, Copy and message capsules | `KeyPolicy::None` (non-activating) | Clicking Undo, Cancel, Copy or the button mustn't take the user's caret away |
 | Wheel and list (Picking) | Takes keys (`request_keys`) | Arrows, 1–8, Tab, Enter and Esc must reach the wheel |
+| A message the wheel shortcut opened instead of the wheel ("Select some text first") | Takes keys until any key closes it | The person expects the wheel: Enter or a digit must not reach the app and replace the selection |
 | Custom instruction and Translate prompts | Takes keys | The person types into the overlay |
 
 The flow:

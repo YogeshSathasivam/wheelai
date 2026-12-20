@@ -1,54 +1,67 @@
-//! The AIs that run actions: linking Codex and Copilot, choosing a model, and the AI page.
+//! The AIs that run actions: linking them, choosing a model for each and the order they run in.
 use super::*;
 use crate::ui::*;
-use ai::{Account, Kind, Model};
-use rune::{El, PopupItem, PopupMenu, Tx, col, el, icon, row, text};
-use std::time::{SystemTime, UNIX_EPOCH};
+use ai::{Account, Billing, Door, Kind, Model};
+use rune::{El, PopupItem, PopupMenu, SecretInput, TextEdit, Tx};
+use wheelai_core::Ai;
 
-/// Where a provider stands with this account.
+/// Where an AI stands with this account.
 pub enum Link {
     Checking,
     SigningIn,
     Ready(Account),
     Failed(&'static str),
 }
-fn slot(kind: Kind) -> usize {
-    match kind {
-        Kind::Codex => 0,
-        Kind::Copilot => 1,
-    }
+/// A key being pasted on the AI page. The field is masked, never copied and wiped when dropped.
+/// An AI without a fixed address also takes its address and, for some, a model.
+#[derive(Default)]
+pub struct KeyEntry {
+    pub kind: Option<Kind>,
+    pub input: SecretInput,
+    pub address: TextEdit,
+    pub model: TextEdit,
+    pub busy: bool,
+    pub error: Option<&'static str>,
 }
-fn chosen(p: &Preferences, kind: Kind) -> &str {
-    match kind {
-        Kind::Codex => &p.codex_model,
-        Kind::Copilot => &p.copilot_model,
-    }
+/// An AI being dragged by its handle: where it was, where it would land and how far it moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reorder {
+    pub kind: Kind,
+    pub from: usize,
+    pub to: usize,
+    pub dy: f32,
 }
-fn cost_word(cost: u8) -> &'static str {
-    ["Low cost", "Medium cost", "High cost", "Very high cost"][cost.min(3) as usize]
-}
-fn glyph_for(kind: Kind) -> &'static rune::Icon {
-    match kind {
-        Kind::Codex => &CODEX,
-        Kind::Copilot => &COPILOT,
+/// About one AI row with its hairline, the distance a drag travels to pass one place.
+pub const ROW: f32 = 57.;
+impl Reorder {
+    /// The list as it would be if the AI landed now.
+    pub fn apply(&self, listed: &mut Vec<Kind>) {
+        if let Some(i) = listed.iter().position(|k| *k == self.kind) {
+            let k = listed.remove(i);
+            listed.insert(self.to.min(listed.len()), k)
+        }
     }
 }
 
 impl State {
     pub fn link(&self, kind: Kind) -> &Link {
-        &self.links[slot(kind)]
+        &self.links[kind.index()]
     }
     pub fn refresh_all(&mut self) {
         #[cfg(debug_assertions)]
         if std::env::var("WHEELAI_PREVIEW").as_deref() == Ok("linked") {
             return preview(self);
         }
+        self.resting = Default::default();
         for kind in Kind::ALL {
             self.refresh(kind)
         }
     }
+    /// Reads where this AI stands. One that's ready stays usable while it's read again.
     pub fn refresh(&mut self, kind: Kind) {
-        self.links[slot(kind)] = Link::Checking;
+        if !matches!(self.link(kind), Link::Ready(_)) {
+            self.links[kind.index()] = Link::Checking;
+        }
         let h = self.handle();
         std::thread::spawn(move || {
             let link = match ai::account(kind, &AtomicBool::new(false)) {
@@ -57,15 +70,21 @@ impl State {
             };
             h.update(move |s, tx| {
                 tx.animated();
-                s.links[slot(kind)] = link
+                s.links[kind.index()] = link
             });
         });
     }
-    fn sign_in(&mut self, kind: Kind) {
-        self.links[slot(kind)] = Link::SigningIn;
+    pub fn sign_in(&mut self, kind: Kind) {
+        self.links[kind.index()] = Link::SigningIn;
         let h = self.handle();
         std::thread::spawn(move || {
-            let result = ai::sign_in(kind, &AtomicBool::new(false));
+            let browser = h.clone();
+            let open = move |url: String| {
+                browser.update(move |_, tx| {
+                    let _ = tx.open_url(&url);
+                })
+            };
+            let result = ai::sign_in(kind, &open, &AtomicBool::new(false));
             h.update(move |s, tx| {
                 tx.animated();
                 if let Err(e) = result {
@@ -75,46 +94,100 @@ impl State {
             });
         });
     }
-    /// The model this provider would use: the one chosen, or else the cheapest offered.
+    /// The AIs in the user's order. One this build doesn't know is skipped.
+    pub fn listed(&self) -> Vec<Kind> {
+        self.settings
+            .ais
+            .iter()
+            .filter_map(|a| Kind::from_id(&a.id))
+            .collect()
+    }
+    /// The AI that runs actions while it can.
+    pub fn first(&self) -> Option<Kind> {
+        self.listed().first().copied()
+    }
+    /// The model this AI would use: the one chosen, or else the cheapest offered.
     pub fn model(&self, kind: Kind) -> Option<Model> {
         let Link::Ready(a) = self.link(kind) else {
             return None;
         };
-        let id = chosen(&self.settings, kind);
+        let id = self.settings.model(kind.id());
         a.models
             .iter()
             .find(|m| m.id == id)
             .or_else(|| ai::cheapest(&a.models))
             .cloned()
     }
-    /// Who runs an action, in order: the chosen AI, then the backup. One out of usage goes last.
+    /// What an action costs with this AI's model.
+    pub fn billing(&self, kind: Kind) -> Billing {
+        kind.billing(&self.model(kind).map(|m| m.id).unwrap_or_default())
+    }
+    /// Whether this AI is out of usage, or resting after a limit or a busy reply.
+    pub fn tired(&self, kind: Kind) -> bool {
+        self.resting[kind.index()].is_some_and(|t| t > Instant::now())
+            || matches!(self.link(kind), Link::Ready(a) if a.usage.is_some_and(|u| u.spent()))
+    }
+    /// Who runs an action, in order: the list's order, free ones first when asked. Tired AIs
+    /// are skipped while another can run it, and tried last when none can.
     pub fn route(&self) -> Result<Vec<(Kind, Model)>, &'static str> {
-        let primary = Kind::from_id(&self.settings.provider);
-        let mut kinds = vec![primary];
-        if self.settings.fallback {
-            kinds.push(primary.other())
+        let mut kinds = self.listed();
+        let Some(&first) = kinds.first() else {
+            return Err("Add an AI on the AI page");
+        };
+        if self.settings.free_first {
+            kinds.sort_by_key(|k| self.billing(*k).rank());
         }
-        let spent = |k: &Kind| matches!(self.link(*k), Link::Ready(a) if a.usage.is_some_and(|u| u.used >= 100));
-        kinds.sort_by_key(spent);
-        let route: Vec<_> = kinds
+        kinds.sort_by_key(|k| self.tired(*k));
+        let mut route: Vec<_> = kinds
             .into_iter()
             .filter_map(|k| self.model(k).map(|m| (k, m)))
             .collect();
+        if route.iter().any(|(k, _)| !self.tired(*k)) {
+            route.retain(|(k, _)| !self.tired(*k))
+        }
         if route.is_empty() {
-            return Err(match self.link(primary) {
+            return Err(match self.link(first) {
                 Link::Failed(e) => e,
                 _ => "Still connecting to the AI. Try again in a moment.",
             });
         }
         Ok(route)
     }
-    fn pick_model(&mut self, kind: Kind, tx: &mut Tx) {
+    /// The AI that runs actions while all is well: the first on the list, or the first free one
+    /// when free options go first.
+    pub fn preferred(&self) -> Option<Kind> {
+        let mut kinds = self.listed();
+        if self.settings.free_first {
+            kinds.sort_by_key(|k| self.billing(*k).rank());
+        }
+        kinds.first().copied()
+    }
+    /// After an AI didn't take an action: a limit or empty credit rests it ten minutes, and a
+    /// busy or unreachable one a minute, so the others go first. Unless it was only busy, its
+    /// row is read again quietly, to show its usage or what to fix.
+    pub fn rest(&mut self, kind: Kind, e: &str) {
+        let passing = e.contains("is busy") || e.contains("unreachable");
+        let rest = if e.contains("limit reached") || e.contains("out of credit") {
+            600
+        } else if passing {
+            60
+        } else {
+            0
+        };
+        if rest > 0 {
+            self.resting[kind.index()] = Some(Instant::now() + Duration::from_secs(rest))
+        }
+        if !passing {
+            self.refresh(kind)
+        }
+    }
+    pub fn pick_model(&mut self, kind: Kind, tx: &mut Tx) {
         let Link::Ready(a) = self.link(kind) else {
             return;
         };
-        let current = chosen(&self.settings, kind).to_string();
+        let current = self.settings.model(kind.id()).to_string();
         let mut menu = PopupMenu::new()
-            .item(PopupItem::new("auto", "Cheapest available").checked(current.is_empty()))
+            .item(PopupItem::new("*cheapest", "Cheapest available").checked(current.is_empty()))
             .separator();
         for m in &a.models {
             menu = menu.item(
@@ -125,13 +198,185 @@ impl State {
         let anchor = format!("model-{}", kind.id());
         tx.popup_menu(menu, anchor, move |s: &mut State, picked, _| {
             let Some(id) = picked else { return };
-            let id = if id == "auto" { "" } else { id }.to_string();
-            s.change(|p| match kind {
-                Kind::Codex => p.codex_model = id,
-                Kind::Copilot => p.copilot_model = id,
+            let id = if id == "*cheapest" { "" } else { id }.to_string();
+            s.change(|p| {
+                if let Some(a) = p.ais.iter_mut().find(|a| a.id == kind.id()) {
+                    a.model = id
+                }
             })
         });
     }
+    /// Puts an AI at the end of the list, as a backup to those above it, and starts its sign-in
+    /// or asks for its key when it needs one.
+    pub fn add_ai(&mut self, kind: Kind) {
+        if self.listed().contains(&kind) {
+            return;
+        }
+        self.change(|p| p.ais.push(Ai::new(kind.id())));
+        if matches!(self.link(kind), Link::Ready(_)) {
+            return;
+        }
+        match kind.door() {
+            Door::App => self.refresh(kind),
+            Door::Account => self.sign_in(kind),
+            Door::Key => {
+                self.refresh(kind);
+                self.ask_key(kind)
+            }
+        }
+    }
+    /// Takes an AI off the list, and deletes its key if WheelAI saved one. The last one stays,
+    /// so actions always have somewhere to go.
+    pub fn remove_ai(&mut self, kind: Kind) {
+        if self.settings.ais.len() <= 1 {
+            return;
+        }
+        self.change(|p| p.ais.retain(|a| a.id != kind.id()));
+        if kind.door() != Door::App {
+            if let Err(e) = ai::forget(kind) {
+                self.status = e.into()
+            }
+            self.links[kind.index()] = Link::Checking;
+            if self.key.kind == Some(kind) {
+                self.key = KeyEntry::default()
+            }
+        }
+    }
+    /// Opens the key field under this AI.
+    pub fn ask_key(&mut self, kind: Kind) {
+        self.key = KeyEntry {
+            kind: Some(kind),
+            ..KeyEntry::default()
+        }
+    }
+    /// Checks the pasted key with its provider and saves it when it works.
+    pub fn save_ai_key(&mut self) {
+        let Some(kind) = self.key.kind.filter(|_| !self.key.busy) else {
+            return;
+        };
+        if self.key.input.is_empty() {
+            self.key.error = Some("Paste your key first");
+            return;
+        }
+        if kind.ask().is_some() && self.key.address.text.trim().is_empty() {
+            self.key.error = Some(match kind {
+                Kind::Cloudflare => "Enter your account ID first",
+                _ => "Enter the address first",
+            });
+            return;
+        }
+        let key = self.key.input.take_secret();
+        let address = self.key.address.text.clone();
+        let model = self.key.model.text.clone();
+        self.key.busy = true;
+        self.key.error = None;
+        let h = self.handle();
+        std::thread::spawn(move || {
+            let result = key
+                .expose_secret(|k| ai::add_key(kind, k, &address, &model, &AtomicBool::new(false)));
+            drop(key);
+            h.update(move |s, tx| {
+                tx.animated();
+                s.key.busy = false;
+                match result {
+                    Ok(a) => {
+                        s.key = KeyEntry::default();
+                        s.links[kind.index()] = Link::Ready(a)
+                    }
+                    Err(e) => s.key.error = Some(e),
+                }
+            });
+        });
+    }
+    /// Moves an AI one place up or down the list.
+    pub fn move_ai(&mut self, kind: Kind, up: bool) {
+        self.change(|p| {
+            let Some(i) = p.ais.iter().position(|a| a.id == kind.id()) else {
+                return;
+            };
+            let j = if up { i.checked_sub(1) } else { Some(i + 1) };
+            if let Some(j) = j.filter(|j| *j < p.ais.len()) {
+                p.ais.swap(i, j)
+            }
+        })
+    }
+    /// Moves an AI to place `to` on the list.
+    pub fn move_ai_to(&mut self, kind: Kind, to: usize) {
+        let listed = self.listed();
+        let Some(target) = listed.get(to.min(listed.len().saturating_sub(1))) else {
+            return;
+        };
+        if *target == kind {
+            return;
+        }
+        self.change(|p| {
+            let (Some(i), Some(j)) = (
+                p.ais.iter().position(|a| a.id == kind.id()),
+                p.ais.iter().position(|a| a.id == target.id()),
+            ) else {
+                return;
+            };
+            let a = p.ais.remove(i);
+            p.ais.insert(j, a)
+        })
+    }
+    /// Follows a drag on an AI's handle: the list makes way as it passes, and it lands on
+    /// release. A cancelled drag (Esc, or the window losing the pointer) leaves the order alone.
+    /// Says whether the list changed shape, so the rows slide rather than jump.
+    pub fn drag_ai(&mut self, kind: Kind, d: &rune::Drag) -> bool {
+        let of = self.listed().len();
+        match d.phase {
+            rune::Phase::Down => {
+                self.reorder = self
+                    .listed()
+                    .iter()
+                    .position(|k| *k == kind)
+                    .map(|from| Reorder {
+                        kind,
+                        from,
+                        to: from,
+                        dy: 0.,
+                    });
+                false
+            }
+            rune::Phase::Move => {
+                let Some(r) = self.reorder.as_mut().filter(|r| r.kind == kind) else {
+                    return false;
+                };
+                let to =
+                    (r.from as f32 + (d.dy / ROW).round()).clamp(0., of.saturating_sub(1) as f32);
+                let moved = to as usize != r.to;
+                r.to = to as usize;
+                r.dy = d.dy;
+                moved
+            }
+            rune::Phase::Up => {
+                let r = self.reorder.take().filter(|r| r.kind == kind);
+                if let Some(r) = r.filter(|r| !d.cancelled() && r.to != r.from) {
+                    self.move_ai_to(kind, r.to)
+                }
+                true
+            }
+        }
+    }
+}
+pub fn cost_word(cost: u8) -> &'static str {
+    ["Low cost", "Medium cost", "High cost", "Very high cost"][cost.min(3) as usize]
+}
+/// What to say when no AI took the action. A refused answer is final; otherwise a passing
+/// problem, since trying again soon may work, or else the first AI's.
+pub fn last_word(errors: &[(Kind, &'static str)]) -> &'static str {
+    let Some(&(_, last)) = errors.last() else {
+        return "Choose a model";
+    };
+    if !ai::handover(last) {
+        return last;
+    }
+    errors
+        .iter()
+        .map(|(_, e)| *e)
+        .find(|e| e.contains("is busy") || e.contains("unreachable"))
+        .unwrap_or(errors[0].1)
 }
 
 /// Debug builds preview linked accounts headlessly: `WHEELAI_PREVIEW=linked wheelai --snap …`.
@@ -147,422 +392,51 @@ pub fn preview(s: &mut State) {
         cost,
         efforts: vec![],
     };
-    s.links = [
-        Link::Ready(Account {
-            label: "ChatGPT Plus".into(),
-            models: vec![
-                model("gpt-6.3-astra", "GPT-6.3-Astra", 3),
-                model("gpt-6-luna", "GPT-6-Luna", 0),
-            ],
-            usage: Some(ai::Usage {
-                used: 66,
-                resets_at: None,
+    for kind in Kind::ALL {
+        // A scene may have set an AI already; the startup refresh keeps it.
+        if !matches!(s.link(kind), Link::Checking) {
+            continue;
+        }
+        s.links[kind.index()] = match kind {
+            Kind::Codex => Link::Ready(Account {
+                label: "ChatGPT Plus".into(),
+                models: vec![
+                    model("gpt-6.3-astra", "GPT-6.3-Astra", 3),
+                    model("gpt-6-luna", "GPT-6-Luna", 0),
+                ],
+                usage: Some(ai::Usage {
+                    used: 66,
+                    resets_at: None,
+                }),
             }),
-        }),
-        Link::Failed("Sign in to Copilot"),
-    ];
-}
-/// How much of the current usage window is left, as ticks and a percentage.
-fn usage(p: Paint, a: &Account) -> El {
-    let Some(u) = a.usage else { return el() };
-    let left = 100 - u.used.min(100);
-    let mut ticks = row().gap(2.);
-    for i in 0..8u8 {
-        let on = (i as u32 * 100) < (left as u32 * 8);
-        ticks = ticks.child(el().size(2., 11.).radius(1.).fill(if on {
-            p.t.text_secondary
-        } else {
-            p.t.control_off
-        }))
-    }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default();
-    let reset = u.resets_at.filter(|r| *r > now).map(|r| {
-        let m = (r - now).div_ceil(60);
-        if m >= 60 {
-            format!("Resets in {} h {} min", m / 60, m % 60)
-        } else {
-            format!("Resets in {m} min")
-        }
-    });
-    let mut r = line().gap(7.).child(ticks).child(
-        text(format!("{left}% left"))
-            .font(SMALL)
-            .color(p.t.text_secondary),
-    );
-    if let Some(reset) = reset {
-        r = r.help(reset)
-    }
-    r
-}
-fn model_button(s: &State, p: Paint, kind: Kind) -> El {
-    let Some(m) = s.model(kind) else { return el() };
-    row()
-        .key(format!("model-{}", kind.id()))
-        .role("button")
-        .label(format!("{} model: {}", kind.name(), m.name))
-        .focusable(true)
-        .h(28.)
-        .pl(10.)
-        .pr(8.)
-        .gap(6.)
-        .radius(7.)
-        .center_y()
-        .hover_fill(p.t.control_track)
-        .press_scale(0.97)
-        .help(m.detail.clone())
-        .on_press(move |s: &mut State, tx: &mut Tx| s.pick_model(kind, tx))
-        .child(text(m.name).font(MEDIUM).color(p.t.text).a11y_hidden())
-        .child(icon(&CHEVRON, 12.).color(p.t.text_secondary))
-}
-/// How to install a provider WheelAI can't find, from its makers' own instructions. Both
-/// installers put the command in `~/.local/bin`, and Homebrew in its own bin folder: places
-/// `wheelai-codex` looks. On Windows, OpenAI's installer and WinGet put it where it looks there.
-/// npm installs aren't the signed native builds, so they aren't offered.
-struct Setup {
-    lead: &'static str,
-    ways: &'static [(&'static str, &'static str)],
-    docs: &'static str,
-}
-#[cfg(not(windows))]
-fn setup(kind: Kind, e: &str) -> Option<Setup> {
-    let unsigned = e.ends_with("signature verification failed");
-    if !unsigned && !e.starts_with("Install the") {
-        return None;
-    }
-    Some(match kind {
-        Kind::Codex => Setup {
-            lead: if unsigned {
-                "This copy of Codex isn't OpenAI's signed build, as an npm install isn't. Install it one of these ways instead."
-            } else {
-                "Run one of these in Terminal. WheelAI notices Codex by itself, then you can sign in here."
-            },
-            ways: &[
-                (
-                    "OpenAI's installer",
-                    "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
-                ),
-                ("Homebrew", "brew install --cask codex"),
-            ],
-            docs: "https://github.com/openai/codex#quickstart",
-        },
-        Kind::Copilot => Setup {
-            lead: if unsigned {
-                "This copy of Copilot isn't GitHub's signed build, as an npm install isn't. Install it one of these ways instead."
-            } else {
-                "Run one of these in Terminal. WheelAI notices Copilot by itself, then you can sign in here."
-            },
-            ways: &[
-                (
-                    "GitHub's installer",
-                    "curl -fsSL https://gh.io/copilot-install | bash",
-                ),
-                ("Homebrew", "brew install --cask copilot-cli"),
-            ],
-            docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
-        },
-    })
-}
-#[cfg(windows)]
-fn setup(kind: Kind, e: &str) -> Option<Setup> {
-    let unsigned = e.ends_with("signature verification failed");
-    let old = e.starts_with("Update Codex");
-    if !unsigned && !old && !e.starts_with("Install the") {
-        return None;
-    }
-    Some(match kind {
-        Kind::Codex => Setup {
-            lead: if unsigned {
-                "This copy of Codex isn't OpenAI's signed build. Install it one of these ways instead."
-            } else if old {
-                "This Codex is too old for its Windows sandbox. Update it one of these ways."
-            } else {
-                "Run one of these in PowerShell. WheelAI notices Codex by itself, then you can sign in here."
-            },
-            ways: &[
-                (
-                    "OpenAI's installer",
-                    "powershell -ExecutionPolicy ByPass -c \"irm https://chatgpt.com/codex/install.ps1 | iex\"",
-                ),
-                ("WinGet", "winget install OpenAI.Codex"),
-            ],
-            docs: "https://github.com/openai/codex#quickstart",
-        },
-        Kind::Copilot => Setup {
-            lead: if unsigned {
-                "This copy of Copilot isn't GitHub's signed build. Install it this way instead."
-            } else {
-                "Run this in PowerShell. WheelAI notices Copilot by itself, then you can sign in here."
-            },
-            ways: &[("WinGet", "winget install GitHub.Copilot")],
-            docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
-        },
-    })
-}
-/// Whether this failure clears up once the user installs something, so it's worth looking again.
-fn installable(link: &Link) -> bool {
-    matches!(link, Link::Failed(e) if e.starts_with("Install the")
-        || e.ends_with("signature verification failed")
-        || (cfg!(windows) && e.starts_with("Update Codex")))
-}
-impl State {
-    /// While a provider is missing, looks for it every few seconds, quietly: the row only
-    /// changes once the result does, so it doesn't flicker through "Connecting…".
-    pub fn watch_ai(&mut self) {
-        if self.rechecked.elapsed() < Duration::from_secs(4) {
-            return;
-        }
-        self.rechecked = Instant::now();
-        for kind in Kind::ALL {
-            if !installable(self.link(kind)) {
-                continue;
-            }
-            let h = self.handle();
-            std::thread::spawn(move || {
-                let link = match ai::account(kind, &AtomicBool::new(false)) {
-                    Ok(a) => Link::Ready(a),
-                    Err(e) => Link::Failed(e),
-                };
-                h.update_if(move |s, tx| {
-                    let same = matches!((&link, s.link(kind)), (Link::Failed(a), Link::Failed(b)) if a == b);
-                    if !same {
-                        tx.animated();
-                        s.links[slot(kind)] = link
-                    }
-                    !same
-                });
-            });
-        }
-    }
-}
-/// One way to install, with a button that copies its command.
-fn command(p: Paint, way: &str, line: &'static str) -> El {
-    row()
-        .key(line)
-        .gap(10.)
-        .center_y()
-        .child(
-            col()
-                .gap(3.)
-                .grow(1.)
-                .shrink()
-                .child(text(way.to_string()).font(LABEL).color(p.t.text_secondary))
-                .child(
-                    text(line)
-                        .font(SMALL)
-                        .color(p.t.text)
-                        .selectable(true)
-                        .px(10.)
-                        .py(7.)
-                        .radius(7.)
-                        .fill(p.t.control_track)
-                        .wrap(),
-                ),
-        )
-        .child(
-            button(p, "Copy", move |s: &mut State, tx: &mut Tx| {
-                tx.copy(line);
-                s.status = format!("Copied. Paste it into {}.", crate::os::SHELL)
-            })
-            .mt(18.),
-        )
-}
-/// Under a provider WheelAI can't find: how to install it, and that WheelAI is watching for it.
-fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
-    let docs = setup.docs;
-    let mut c = col()
-        .key(format!("setup-{}", kind.id()))
-        .transition(rise())
-        .gap(10.)
-        .pl(44.)
-        .pr(14.)
-        .pb(14.)
-        .child(note(p, setup.lead));
-    for &(way, line) in setup.ways {
-        c = c.child(command(p, way, line))
-    }
-    c.child(
-        row()
-            .gap(8.)
-            .center_y()
-            .child(spinner(p, 12.))
-            .child(
-                note(p, format!("Watching for {}…", kind.name()))
-                    .grow(1.)
-                    .shrink(),
-            )
-            .child(
-                text("Other ways to install")
-                    .font(LABEL)
-                    .color(p.accent_text)
-                    .role("link")
-                    .label(format!("Other ways to install {}", kind.name()))
-                    .focusable(true)
-                    .press_scale(0.97)
-                    .on_press(move |_: &mut State, tx: &mut Tx| {
-                        let _ = tx.open_url(docs);
-                    }),
-            ),
-    )
-}
-/// A Copilot release outside the tested line; say so plainly. Codex runs any release.
-fn version_note(kind: Kind, e: &str) -> Option<String> {
-    e.ends_with("version outside the tested range").then(|| {
-        format!(
-            "This {} version hasn't been tested with WheelAI yet. An update to WheelAI will support it.",
-            kind.name()
-        )
-    })
-}
-fn provider(s: &State, p: Paint, kind: Kind) -> El {
-    let row = provider_row(s, p, kind);
-    let Link::Failed(e) = s.link(kind) else {
-        return row;
-    };
-    let mut c = col().key(format!("provider-{}", kind.id())).child(row);
-    if let Some(setup) = setup(kind, e) {
-        c = c.child(instructions(p, kind, setup))
-    } else if let Some(n) = version_note(kind, e) {
-        c = c.child(note(p, n).pl(44.).pr(14.).pb(14.))
-    }
-    c
-}
-fn provider_row(s: &State, p: Paint, kind: Kind) -> El {
-    let (detail, trailing) = match s.link(kind) {
-        Link::Checking => ("Connecting…".to_string(), spinner(p, 14.)),
-        Link::SigningIn => (
-            "Finish signing in in your browser…".to_string(),
-            spinner(p, 14.),
-        ),
-        Link::Failed(e) if e.starts_with("Sign in") => (
-            "Not signed in".to_string(),
-            button(p, "Sign in…", move |s: &mut State| s.sign_in(kind)),
-        ),
-        Link::Failed(e) => (
-            e.to_string(),
-            tool(p, &REPHRASE, "Check again", move |s: &mut State| {
-                s.refresh(kind)
+            Kind::Copilot => Link::Failed("Sign in to Copilot"),
+            Kind::Antigravity => Link::Failed("Install the Antigravity CLI"),
+            Kind::OpenRouter => Link::Ready(Account {
+                label: "42 free uses left today".into(),
+                models: vec![model("openai/gpt-oss-120b:free", "gpt-oss-120b (free)", 0)],
+                usage: Some(ai::Usage {
+                    used: 16,
+                    resets_at: None,
+                }),
             }),
-        ),
-        Link::Ready(a) => (
-            a.label.clone(),
-            line()
-                .gap(14.)
-                .child(usage(p, a))
-                .child(model_button(s, p, kind)),
-        ),
-    };
-    row()
-        .key(kind.id())
-        .min_h(56.)
-        .px(14.)
-        .py(10.)
-        .gap(12.)
-        .center_y()
-        .child(icon(glyph_for(kind), 18.).color(p.t.text))
-        .child(
-            col()
-                .gap(2.)
-                .grow(1.)
-                .shrink()
-                .child(label(p, kind.name()))
-                .child(note(p, detail)),
-        )
-        .child(trailing)
+            _ => Link::Failed("Add your key"),
+        }
+    }
 }
-/// The primary AI and its model, for the Home page.
-/// Whether the chosen AI can't run actions until something is fixed on the AI page.
+/// Whether the first AI can't run actions until something is fixed on the AI page.
 pub fn stuck(s: &State) -> bool {
-    matches!(s.link(Kind::from_id(&s.settings.provider)), Link::Failed(_))
+    s.first()
+        .is_none_or(|k| matches!(s.link(k), Link::Failed(_)))
 }
+/// The first AI's model, for the Home page.
 pub fn summary(s: &State, p: Paint) -> El {
-    let kind = Kind::from_id(&s.settings.provider);
+    let Some(kind) = s.first() else {
+        return status(p, "Add an AI", p.warn);
+    };
     let (words, c) = match s.link(kind) {
         Link::Ready(_) => (s.model(kind).map(|m| m.name).unwrap_or_default(), p.good),
         Link::Checking | Link::SigningIn => ("Connecting…".into(), p.t.text_secondary),
         Link::Failed(e) => ((*e).into(), p.warn),
     };
     status(p, words, c)
-}
-pub fn page(s: &State, p: Paint) -> Page {
-    let ps = &s.settings;
-    let names = ["Codex", "Copilot"];
-    let at = usize::from(ps.provider == "copilot");
-    Page::new()
-        .child(note(
-            p,
-            "WheelAI uses the AI apps you're already signed in to. Your text goes only to the one running the action.",
-        ))
-        .child(group(
-            p,
-            "defaults",
-            "Defaults",
-            [
-                item(
-                    p,
-                    "Run actions with",
-                    "",
-                    segmented(p, "provider", &names, at, |s: &mut State, v| {
-                        s.change(|p| p.provider = v.to_lowercase())
-                    }),
-                ),
-                item(
-                    p,
-                    "Use the other as backup",
-                    "When the first is out of usage or offline.",
-                    switch(p, "Use the other as backup", ps.fallback, |s: &mut State| {
-                        s.change(|p| p.fallback = !p.fallback)
-                    }),
-                ),
-            ],
-        ))
-        .child(
-            col()
-                .key("providers")
-                .gap(8.)
-                .child(
-                    row()
-                        .justify_between()
-                        .center_y()
-                        .child(heading(p, "Providers"))
-                        .child(button(p, "Check again", State::refresh_all).h(24.)),
-                )
-                .child(group(p, "list", "", Kind::ALL.map(|k| provider(s, p, k)))),
-        )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn install_help_only_for_what_installing_fixes() {
-        for (kind, e) in [
-            (Kind::Codex, "Install the Codex CLI"),
-            (Kind::Codex, "Codex signature verification failed"),
-            (Kind::Copilot, "Install the GitHub Copilot CLI"),
-            (Kind::Copilot, "Copilot signature verification failed"),
-        ] {
-            assert!(setup(kind, e).is_some(), "{e}");
-            assert!(installable(&Link::Failed(e)));
-        }
-        for e in ["Sign in to Codex", "Cannot reach the AI"] {
-            assert!(setup(Kind::Codex, e).is_none(), "{e}");
-            assert!(!installable(&Link::Failed(e)));
-        }
-        assert!(setup(Kind::Copilot, "Copilot version outside the tested range").is_none());
-        assert!(version_note(Kind::Copilot, "Copilot version outside the tested range").is_some());
-        // Only the makers' installers and package managers: never npm, which isn't the signed build.
-        for kind in Kind::ALL {
-            let s = setup(kind, "Install the CLI").unwrap();
-            assert!(!s.ways.is_empty());
-            assert!(s.ways.iter().all(|(_, line)| !line.contains("npm")));
-        }
-        // An old Codex is updated the same ways it is installed, on Windows only.
-        assert_eq!(
-            setup(Kind::Codex, "Update Codex to use its Windows sandbox").is_some(),
-            cfg!(windows)
-        );
-    }
 }

@@ -34,7 +34,7 @@ macOS.
 9. [Tray, window and app lifecycle](native.md#9-tray-window-and-app-lifecycle)
 10. [Design and animation on Windows](app.md#10-design-and-animation-on-windows)
 11. [First run and settings](app.md#11-first-run-and-settings)
-12. [Providers: Codex and Copilot on Windows](app.md#12-providers-codex-and-copilot-on-windows)
+12. [Providers: the AI apps on Windows](app.md#12-providers-the-ai-apps-on-windows)
 13. [Never use in: the app picker](app.md#13-never-use-in-the-app-picker)
 14. [Packaging, signing, updates and releases](app.md#14-packaging-signing-updates-and-releases)
 15. [Scenarios](app.md#15-scenarios)
@@ -51,7 +51,9 @@ macOS.
 ## 1. Where things stand
 
 **Update, 19 December 2026:** phases W1–W5 are implemented in the working tree; what's left is
-by hand: W0's per-app matrix and arm64, the manual scenarios, signing secrets and the W6 beta.
+by hand: W0's per-app matrix and arm64, the manual scenarios, signing secrets and the W6 field
+checks. **20 December 2026:** Windows ships as a full release with macOS from 1.0.0, without a
+separate beta.
 [§17](#17-phases-and-exit-criteria) marks each item done or to do. What was built, what was checked and
 where it departs from this plan is in [compatibility.md](compatibility.md). The table below is
 how things stood when the plan was written, kept for the record.
@@ -66,8 +68,8 @@ Windows almost nothing worked when the app ran:
 | UIA probe | `verify_notepad_sample()` read one fixed sentence from Notepad (ignored test); now `fixture_round_trip` in `windows/mod.rs` | same |
 | Focus handback, drag check | `return_keys()` and `dragging()` are no-ops | same |
 | Installed apps | `installed_apps()` is empty; `app_icon()` is `None` | same |
-| Codex, Copilot | `binary()` returns "Provider blocked pending native signature verification", and no install help appears | `wheelai-codex/src/codex.rs`, `copilot.rs` |
-| Child processes | `PATH=/usr/bin:/bin`, needs `HOME`, sets `TMPDIR`; cancel kills only the direct child | `wheelai-codex/src/lib.rs` |
+| Codex, Copilot | `binary()` returns "Provider blocked pending native signature verification", and no install help appears | `wheelai-ai/src/codex.rs`, `copilot.rs` |
+| Child processes | `PATH=/usr/bin:/bin`, needs `HOME`, sets `TMPDIR`; cancel kills only the direct child | `wheelai-ai/src/lib.rs` |
 | Updates | `Unsupported`; the Updates row is hidden | `wheelai/src/update.rs` |
 | Open at login | Reports `NeedsApp`, because it looks for `.app/Contents/MacOS/` | `wheelai/src/login.rs` |
 | Packaging, release, installer | macOS only. `install.sh` refuses Windows | `scripts/`, `.github/workflows/release.yml` |
@@ -95,7 +97,7 @@ match:
 | The open window shows a Dock icon and the app menu (`set_dock_icon(true)` in `State::show`); closing it or finishing the first run goes back to the menu bar only. `standard_menus()` adds ⌘W and the Edit keys | `cecb493` | All three Rune calls (`accessory`, `set_dock_icon`, `standard_menus`) are macOS only and do nothing on Windows. The window's own taskbar button is the Windows equivalent; Alt+F4 and the close button go through the same `on_close` | [§9.2](native.md#92-the-main-window) |
 | Every quit (⌘Q, the Dock, the tray, Settings, Restart to Update) runs `State::wind_down`: cancel the action, then `ai::shutdown`, through `on_quit` | `cecb493` | Rune's `on_quit` also fires on a Windows sign-out or shutdown (`WM_QUERYENDSESSION`/`WM_ENDSESSION`), and Windows may end the process as soon as it returns, so `wind_down` must stay synchronous and quick. The Job Object (§12.3) is the backstop if it doesn't finish | [§9.2](native.md#92-the-main-window), [§12.3](app.md#123-running-them-spawnrs), [§14.4](app.md#144-the-updater-on-windows-updatewindowsrs) |
 | After an update macOS stops trusting the new build: WheelAI opens its window at launch and Home shows **Allow Accessibility again** (`welcome::regrant`, the `access` scene). First-run step 1 tells people to remove the old entry once they've clicked Allow… (`asked_access`) | `cecb493`, `16d6789` | No Accessibility switch on Windows. `needs_access()` is already `cfg!(target_os = "macos") && !trusted`, so Windows always starts quietly in the tray after setup and never shows the card. The step 1 hint goes with the macOS step 1 when W1 swaps in "Check your shortcut" | [§11.1](app.md#111-first-run-welcomers) |
-| Codex: any signed version runs. The `--version` pin is gone; WheelAI switches off every feature the installed Codex lists as enabled, accepts dotted feature names, and its `exec --json` reader skips notices, reasoning, streamed updates and commentary, takes one final answer and refuses any tool | `16d6789` | One rule on both systems, so there's no Codex pin to keep in step. But switching off every enabled feature would also switch off `prefer_mxc`, Codex's Windows sandbox preference, which is a feature flag. D6 settles it: on Windows WheelAI requests MXC itself with a config override, which no feature flag decides. Both parsers already accept CRLF output | [§12.1–12.3](app.md#12-providers-codex-and-copilot-on-windows) |
+| Codex: any signed version runs. The `--version` pin is gone; WheelAI switches off every feature the installed Codex lists as enabled, accepts dotted feature names, and its `exec --json` reader skips notices, reasoning, streamed updates and commentary, takes one final answer and refuses any tool | `16d6789` | One rule on both systems, so there's no Codex pin to keep in step. But switching off every enabled feature would also switch off `prefer_mxc`, Codex's Windows sandbox preference, which is a feature flag. D6 settles it: on Windows WheelAI requests MXC itself with a config override, which no feature flag decides. Both parsers already accept CRLF output | [§12.1–12.3](app.md#12-providers-the-ai-apps-on-windows) |
 | Copilot keeps its tested-version check; `version_note` now applies to Copilot only | `16d6789` | Unchanged for Windows | [§12.2](app.md#122-finding-and-trusting-the-binary) |
 
 ## 2. Principles
@@ -183,7 +185,7 @@ crates/wheelai-platform/src/
     write.rs             the write ladder: EM_REPLACESEL, ValuePattern, guarded paste
     clipboard.rs         save, mark and restore the clipboard (only for the paste rung)
     apps.rs              the Start menu apps folder and icons
-crates/wheelai-codex/src/
+crates/wheelai-ai/src/
   spawn.rs               per-OS environment, process tree, no console window (from lib.rs)
   trust.rs               per-OS signature check: codesign / Authenticode (from lib.rs)
 crates/wheelai/src/
@@ -265,7 +267,7 @@ in [compatibility.md](compatibility.md).
 | W3 Every app | Built (R2 left out by decision; VS Code guard instead of paging); per-app runs and the focus-race run to do |
 | W4 Shell polish | Built, contrast test included; scaling, Narrator and live contrast-theme checks to do |
 | W5 Packaging | Built (setup.exe, updater, `install.ps1`, release job); signing secrets and U1–U7 to do |
-| W6 Beta | Not started |
+| W6 Field checks | Windows ships from 1.0.0 without a separate beta; the checks below are still to run |
 
 Also done, outside the phases, on both systems:
 - the main window can't be resized below its first size (capped to the screen's work area);
@@ -329,12 +331,15 @@ arm64 (D3):
 **Status: built.** The orphan check is still to run.
 
 - [x] `spawn.rs`: environment, Job Objects, `CREATE_NO_WINDOW`. `trust.rs`: Authenticode. (Built
-  in `wheelai-codex/src/lib.rs` and `win.rs` instead.)
+  in `wheelai-ai/src/lib.rs` and `win.rs` instead.)
 - [x] Discovery paths, install help, sign-in.
 - [x] Copilot's warm process under a job.
+- [x] Antigravity (`agy` 1.6.1) as a second ACP app, signed by Google LLC, under the same job.
+- [x] OpenRouter and the key-based AIs (§12.6) through `System32\curl.exe`, with keys and
+  addresses in Credential Manager. OpenRouter and Groq tested live; the rest need keys to test.
 
 **Exit:**
-- [ ] P1–P11 pass (by hand).
+- [ ] P1–P14 pass (by hand).
 - [x] The live provider tests (`WHEELAI_PROBE`) pass with Codex 0.179.0 and Copilot 1.0.129.
 - [ ] Task Manager shows no orphans after 100 cancels, or after quitting or signing out
   mid-request.
@@ -349,7 +354,8 @@ arm64 (D3):
 - [x] R3 (D1) with clipboard staging.
 - [x] The Chromium wake-up; terminal refusal on macOS (D10).
 - [x] VS Code paging rule. Built as a guard instead: VS Code shows assistive apps only part of a long
-  selection, so a read that may be elided is refused with "Select a shorter passage" (both
+  selection, so a read that may be elided is refused with "Select a shorter passage", and an
+  editor showing nothing asks to turn on its accessibility support (both
   systems, `monaco.rs`).
 - [x] The floating button, polled every 250 ms on the UIA worker instead of through events.
 
@@ -386,23 +392,23 @@ arm64 (D3):
   changes the app now releases both systems.
 
 **Exit:**
-- [ ] U1–U7 pass on clean VMs (x64 and arm64), and a signed prerelease is published. Install,
+- [ ] U1–U7 pass on clean VMs (x64 and arm64), and a signed release is published. Install,
   reinstall over a running copy, uninstall and `install.ps1` were checked on x64.
 
-### W6: Beta, about 2 weeks
+### W6: Field checks, about 2 weeks
 
-**Status: not started.**
+**Status: decided on 20 December 2026 to ship Windows as a full release with macOS from 1.0.0
+instead of running a separate beta. These checks still matter and run against the release.**
 
-- 10–20 Windows testers (PRD §15).
+- Feedback from 10–20 Windows users (PRD §15).
 - Measure:
   - overlay open p95 ≤ 300 ms;
   - apply p95 ≤ 250 ms;
   - idle memory ≤ 100 MB, and idle CPU about 0.
 - Submit to Microsoft Defender for analysis if needed; the winget manifest.
 
-**Exit:** the PRD's release gates: no wrong-target edit or undo, no automatic submissions,
-blocked-field behaviour verified. Then the first public Windows release, with the README and
-release notes updated.
+**Exit:** the PRD's release gates hold on Windows: no wrong-target edit or undo, no automatic
+submissions, blocked-field behaviour verified.
 
 ## 18. Testing
 
@@ -500,7 +506,7 @@ Update these as each phase ships (AGENTS.md: keep docs current):
   setup.exe); Windows keycaps where shortcuts are mentioned; requirements.
 - **CONTRIBUTING.md:** Windows setup (rustup MSVC, Visual Studio Build Tools, Windows SDK),
   running the Windows ignored tests, the Codex live probe in PowerShell
-  (`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-codex live_probe -- --ignored --nocapture`),
+  (`$env:WHEELAI_PROBE='codex'; cargo test -p wheelai-ai live_probe -- --ignored --nocapture`),
   bug reports ask for the OS and version.
 - **docs/architecture/README.md:** the Windows section, rewritten from §4–§7; identifiers (§14.7);
   the `os.rs` table; the Windows tray and first-run notes.
@@ -571,6 +577,7 @@ All checked on 18 December 2026.
 - [Install Copilot CLI](https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli)
 - [Run Copilot CLI programmatically](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically)
 - [Copilot CLI README](https://raw.githubusercontent.com/github/copilot-cli/main/README.md)
+- [Antigravity CLI](https://antigravity.google/docs/cli)
 
 **Haptics and OS lifecycle**
 - [Windows haptics](https://learn.microsoft.com/en-us/windows/apps/develop/input/haptics)

@@ -32,6 +32,8 @@ A push to `main` releases only when it changes the app; pushes that touch only d
 files or editor settings don't release whatever the type says. One release takes the biggest
 bump among its commits.
 - Mark a breaking change with `!` and explain it in a `BREAKING CHANGE:` footer.
+- Add a `Release-As: X.Y.Z` footer only when the owner asks for a specific version, such as
+  1.0.0; it overrides the bump and must be newer than the last release.
 - When the staged changes mix types, use the one that matters most to users (`feat` over `fix`
   over the rest).
 

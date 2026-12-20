@@ -4,7 +4,7 @@ How the Windows app stands against [the plan](README.md): what was checked, wher
 departs from the plan, and the per-app table still to fill in by hand. Update it whenever a
 Windows test is run or a decision changes.
 
-Windows is a preview. W5 is built: a push to `main` that changes the app releases a setup.exe and zip for x64 and arm64 alongside macOS. They're unsigned until the signing secrets are set, so SmartScreen warns.
+Windows ships with macOS as a full release, from 1.0.0. A push to `main` that changes the app releases a setup.exe and zip for x64 and arm64 alongside macOS. They're unsigned until the signing secrets are set, so SmartScreen warns.
 
 ## Checked so far
 
@@ -49,14 +49,16 @@ Checked on Windows 11 build 26300, x64, on 19 December 2026.
 - **Document length:** there's no whole-document length check; only the selection's size is
   limited.
 - **VS Code:** instead of a paging rule, a guard. VS Code's editor (and Monaco in web apps) shows
-  assistive apps a long selection with "…" in place of the middle, or the word
-  `vscode-placeholder` with its accessibility support off. If the field is Monaco's (DOM class
-  `inputarea` or `native-edit-context`) and the read has either, WheelAI refuses with "Select a
-  shorter passage". A real "…" in a VS Code selection is refused too. The same guard runs on
+  assistive apps a long selection with "…" in place of the middle. If the field is Monaco's (DOM
+  class `inputarea` or `native-edit-context`) and the read has "…", WheelAI refuses with "Select
+  a shorter passage". A real "…" in a VS Code selection is refused too. The same guard runs on
   macOS, which had the same gap.
   - Checked on VS Code 1.151: with `editor.accessibilitySupport` "off", or "auto" with no screen
-    reader, the editor and chat inputs show only a placeholder sentence and no selection, so
-    WheelAI says "Select some text first". With "on" a rewrite works end to end. In extension
+    reader, the editor shows assistive apps none of its text and no selection: an empty field,
+    which Chromium fills with the field's own label ("The editor is not accessible at this
+    time…"), or in Safari the word `vscode-placeholder`. When Monaco's field shows only that,
+    WheelAI says "In VS Code, set Editor: Accessibility Support to on" instead of "Select some
+    text first". With "on" a rewrite works end to end. In extension
     webviews, a `textarea` and a `contenteditable` with `role="textbox"` (as chat boxes use) are
     rewritten through paste; a bare `contenteditable` with no role shows as a Group and is
     refused.
@@ -104,7 +106,7 @@ by hand.
 | Slack | Not yet | Not yet | Not yet | Not yet | |
 | Chrome | Not yet | Not yet | Not yet | Not yet | |
 | Edge | Not yet | Not yet | Not yet | Not yet | |
-| VS Code 1.151 | Yes with `editor.accessibilitySupport` "on"; "off" refuses (placeholder only) | R3, read again after 250 ms | Not yet | Not yet | Editor, webview `textarea` and `role="textbox"` checked with a real Rephrase; terminal refused; elided long selections refused (`monaco.rs`) |
+| VS Code 1.151 | Yes with `editor.accessibilitySupport` "on"; "off" says to turn it on | R3, read again after 250 ms | Not yet | Not yet | Editor, webview `textarea` and `role="textbox"` checked with a real Rephrase; terminal refused; elided long selections refused (`monaco.rs`) |
 | Windows Terminal, PowerShell, cmd | Refused | n/a | n/a | n/a | Terminals are always refused |
 | An elevated app | Refused | n/a | n/a | n/a | Unless WheelAI runs elevated, which it shouldn't |
 

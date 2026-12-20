@@ -6,7 +6,7 @@ WheelAI is a Rust workspace with four crates. The app is drawn with
 ```
 wheelai ──► wheelai-core       preferences, actions, edit transactions
    │   └──► wheelai-platform   read and replace the selection (macOS AX / Windows UIA)
-   └──────► wheelai-codex      run Codex or Copilot, isolated
+   └──────► wheelai-ai         run the AIs (apps, OpenRouter, keys), isolated
 ```
 
 ## The rewrite flow
@@ -18,8 +18,14 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions
    terminals and excluded apps are refused.
 2. **Choose.** The overlay (`panel.rs`) shows the wheel, a list or the instruction prompt. Quick
    Rephrase and per-action shortcuts skip this step.
-3. **Rewrite.** `wheelai-codex` sends only the selected text and the action's instruction to
-   the chosen provider, and falls back to the other one if allowed.
+3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to
+   the first AI in the person's list (`Settings::ais`), and moves down the list when one is
+   missing, signed out, out of usage or offline. **Use free options first** (`free_first`) puts
+   plans and free AIs ahead of paid keys without changing the saved order. An AI that hits a
+   limit rests ten minutes, and a busy or unreachable one a minute (`State::rest`); `route`
+   tries resting or spent AIs last, so the next action goes straight to one that can run it.
+   Only one AI ever gets the text at a time. When a backup answers, the done capsule names it
+   ("· via OpenRouter").
 4. **Replace.** A `Transaction` (`wheelai-core/src/transaction.rs`) checks that the field
    still holds the captured text, writes the result and confirms it landed. Apps that ignore
    Accessibility edits get a paste fallback (`wheelai-platform/src/paste.rs`) that restores the
@@ -39,26 +45,101 @@ Any step that sees something unexpected stops without editing and says why.
 
 ## Providers
 
-`wheelai-codex` runs the providers' own signed command-line tools, never their APIs or
-credentials:
+`kind.rs` lists every AI WheelAI knows: its settings id (never changed once shipped), name,
+how it's reached (`Door`: an installed app, an account to sign in to, or a pasted key), what it
+costs (`Billing`), who sees the text and where to get a key. Adding an AI starts there; see
+[CONTRIBUTING](../../CONTRIBUTING.md#adding-an-ai).
+
+**Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never touches
+their credentials:
 
 - **Codex:** OpenAI's signed `codex` CLI, any version, in a temporary folder. WheelAI reads its
   `features list` and switches off everything enabled, so features a later release adds are off
   too; tools and web search are off. Of `exec --json`'s events it skips notices, reasoning,
   streamed updates and commentary, takes one final answer, and refuses any tool.
-- **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions. A warm
-  `copilot --acp` process (`warm.rs`) keeps replies to about three seconds.
+- **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions, run as a
+  recipe on the shared ACP engine (below). On Copilot Free, which lists no models, actions run
+  with Auto.
+- **Antigravity:** Google's `agy acp`, also a recipe on the engine. It has no switch that
+  removes its tools, so each process gets a throwaway `--gemini-dir` whose `settings.json` denies
+  every action Antigravity's permission engine knows (`read_file`, `write_file`, `command`,
+  `read_url`, `execute_url`, `download_url`, `mcp`), asks before any other tool
+  (`toolPermission: strict`) and turns paid AI credits off; telemetry and Google's default
+  customizations are off by flag. The user's own Antigravity settings, hooks, MCP servers,
+  plug-ins and history stay out; the CLI reads its sign-in from the system credential store.
+  Antigravity records each conversation and titles it, so a process runs one action and is
+  replaced, its folder deleted. It also serves a local HTTP port guarded by a token kept in that
+  folder. Signatures: Authenticode "Google LLC" on Windows; Developer ID team `EQHXZ8M8AV`,
+  identifier `cli` on macOS.
+
+**The ACP engine** (`acp.rs`). Apps that speak the
+[Agent Client Protocol](https://agentclientprotocol.com) share one client. Each app is a short
+`Recipe`: how to find the signed app and start it locked down, how to word its failures, and
+what it keeps of a session. WheelAI offers the app no capabilities (no files, no terminal), and
+any tool call, plan, permission request, request from the app or unknown update ends the action
+and the process. One process per app stays warm, which keeps replies to about three seconds: it
+starts when the wheel or prompt opens, and a fresh session is prepared after each answer. It is
+replaced after ten idle minutes or the recipe's number of actions: 25 for Copilot, one for
+Antigravity, whose replacement starts as soon as an answer arrives.
+
+**APIs.** OpenRouter, Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are called
+directly at their official addresses; Azure OpenAI, Cloudflare Workers AI and **Other** at the
+address the user gives:
+
+- `net.rs` sends HTTPS through the system's own curl (`/usr/bin/curl`, or `System32\curl.exe`),
+  as the updater does, so WheelAI ships no TLS stack. The request, key and text included, goes
+  to curl on stdin as a config file. Only `https://`, no redirects, a deadline and a size cap.
+- `keys.rs` keeps each key in the macOS Keychain (service `WheelAI`, account = the AI's id) or
+  Windows Credential Manager (`WheelAI/<id>`). Keys are never written to settings or logs.
+- `openrouter.rs` signs in with OpenRouter's PKCE flow: a random verifier and path, a one-time
+  listener on `127.0.0.1` and `::1`, five minutes to finish in the browser, then the code is
+  exchanged for a key that goes to the key store.
+- `place.rs` checks and keeps those addresses: `https://` only, with no name, password, query,
+  fragment or dot segments; Azure only at `*.openai.azure.com`, `*.services.ai.azure.com` or
+  `*.cognitiveservices.azure.com` (sent to its `/openai/v1` API with an `api-key` header);
+  Cloudflare as a 32-character account ID turned into its `api.cloudflare.com` address. Each
+  address is kept in the key store next to its key and checked again when read.
+- `api/catalog.rs` lists models: only those that can answer in JSON, cheapest first, and on
+  OpenRouter the free ones first. Cloudflare uses a fixed list of Workers AI models that support
+  JSON mode, narrowed to those its model search returns. Azure uses the deployment the user named,
+  and **Other** the model the user named or the service's own list.
+- `api.rs` reads the account (OpenRouter's free uses left, or "Key ending 1234") and sends one
+  request with no tools and a JSON schema for the answer where the API takes one (plain JSON mode
+  for Groq's other models, DeepSeek, Cloudflare and Other). xAI goes through its Responses API.
+  OpenAI and xAI requests set `store: false`; DeepSeek's thinking is off and it gets one retry if
+  it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
+  shown or logged. A missing address or model (404) hands the action to the next AI.
+
+**Looked at, not added** (checked December 2026). The list of AIs above is complete: by the
+owner's decision, no more providers are planned. These were looked at and left out, or wait
+for the reason given:
+
+- **Claude Code:** Anthropic's terms are unclear on whether another app may drive a Claude plan
+  through it. Claude is reached with an Anthropic key instead.
+- **Kiro CLI:** it speaks ACP, but its sign-in is interactive in a terminal, its signer hasn't
+  been checked, and the MCP servers Kiro ships start even in its untrusted mode.
+- **A faster Codex:** Codex's `app-server` would keep a process warm like the ACP apps, but it
+  has no switch that turns every tool off, which `exec` gets from `features list`. Codex stays
+  on `exec` until one exists and can be tested.
+- **ChatGPT Free through Codex:** should work like any ChatGPT plan, but hasn't been tested with
+  a Free account.
+- **A stronger cage for the apps:** on Windows, see
+  [the trial](../windows/app.md#12-providers-the-ai-apps-on-windows). On macOS the only
+  per-process sandbox a non-App Store app can apply, `sandbox-exec`, is deprecated, and macOS
+  already asks before any app reads Desktop, Documents or Downloads; the tool lockdown and
+  throwaway folders stay the boundary.
 
 ## The app crate
 
 | File | Role |
 | --- | --- |
 | `main.rs` | App state, the menu-bar menu, startup and timers |
-| `views.rs`, `pages.rs`, `providers.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
+| `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
 | `panel.rs` | The overlay: wheel, list and prompts, and its keys |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
 | `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
+| `install.rs` | The install and update commands the AI page offers for Codex, Copilot and Antigravity |
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
 | `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
 | `glyph.rs` | The menu-bar and tray glyph and its states: ready, working, done and paused |
@@ -89,7 +170,9 @@ it. The wedges bloom open one after another, and the picked action's name shows 
 the wheel, so the pointer stays at the wheel's centre. The arrow keys pull the pick one wedge
 towards their side of the wheel (Tab steps clockwise), and each wedge shows its number by its
 icon, so a pick by key needs no pointer. The Actions page uses the same Orbit to arrange the
-wheel, and the list view and prompts show a small Orbit looking at them.
+wheel, and the list view and prompts show a small Orbit looking at them. When the shortcut can't
+open the wheel (nothing selected, say), the message that says why holds the keyboard until any
+key closes it, so a Return or digit meant for the wheel never reaches the app.
 
 `mascot.rs` draws Orbit from vector shapes (plate, wedges, face, eyes) so each part moves on its
 own, at any size. Its moods:
@@ -119,6 +202,8 @@ a process-wide atomic that `State::commit` updates, so each Orbit needn't be tol
 | Lively (default) | Everything above |
 | Calm | Happy is a gentle nod whatever the action: no spins, sparkles or hearts. Oops and Puzzled show their marks without the shake or tilt |
 | Minimal | Faces change but nothing moves except the thinking hop: no blinking, celebrations, bloom or loops. Taps get no reply, so Orbit isn't a button |
+
+Minimal also asks both windows for reduced motion (`mascot::settle` calls `Cx::reduced_motion`), so pages and capsules appear in place instead of sliding. The system's Reduce Motion setting (macOS) or animation setting (Windows) already reaches Rune, which then stops Orbit's loops and transitions except the essential thinking hop. Picking a personality in Settings plays one tap reply on the sidebar's Orbit as a preview (`tips::show_off`).
 
 `Preferences::personality` is left out of the file while Lively, so files from before it load
 and are written unchanged.
@@ -226,12 +311,14 @@ which AppKit allows off the main thread) twelve at a time, so the list shows at 
 fill in; they're kept for the run. Settings reads the list once per launch when there are
 exclusions, so they show with their names and icons.
 
-When Codex or Copilot isn't installed, or isn't the signed build, the AI page shows the makers'
+When Codex, Copilot or Antigravity isn't installed, or isn't the signed build, the AI page shows the makers'
 own install commands to copy: their installer scripts first, which put the command in
-`~/.local/bin`, then Homebrew. On Windows they're OpenAI's PowerShell installer and WinGet
+`~/.local/bin`, then Homebrew. On Windows they're the makers' PowerShell installers and WinGet
 (`OpenAI.Codex`, `GitHub.Copilot`); a Codex too old for its Windows sandbox gets the same
 commands under "Update Codex". `watch_ai` looks again every four seconds and only changes the
-row when the result does.
+row when the result does. AIs that need nothing installed have no install help: OpenRouter
+offers **Sign in**, and the key-based AIs a masked field (Rune's `SecretInput`) and a link to
+their key page.
 
 ## Window motion
 
@@ -295,8 +382,8 @@ lose the tray icon's place and leave a second Uninstall entry.
 
 The same app, built from the same views, with a Windows platform layer underneath. The plan and
 every decision are in [docs/windows](../windows/README.md); what has been checked against real
-apps is in [compatibility.md](../windows/compatibility.md). Windows is released with macOS as a
-preview: a `setup.exe` and zip for x64 and arm64, made by `rune bundle`, and `scripts/install.ps1`.
+apps is in [compatibility.md](../windows/compatibility.md). Windows is released with macOS: a
+`setup.exe` and zip for x64 and arm64, made by `rune bundle`, and `scripts/install.ps1`.
 The exe is its own installer and uninstaller (`setup.rs`).
 
 **Reading and writing text** (`wheelai-platform/src/windows/`):
@@ -308,7 +395,8 @@ The exe is its own installer and uninstaller (`setup.rs`).
   name, before any text is read.
 - `text.rs`: the focused element's `TextPattern` selection, after checking that it belongs to the
   window in front and isn't a password. Only the selected range is read. A read from VS Code's
-  editor that may be cut short (`monaco.rs`, shared with macOS) is refused.
+  editor that may be cut short (`monaco.rs`, shared with macOS) is refused, and one that shows
+  nothing because VS Code's accessibility support is off says how to turn it on.
 - `write.rs`: rung R1 sends `EM_REPLACESEL` to classic edit windows, an undoable edit; anything
   else gets rung R3, a paste. Before writing, the selection must still be the captured one; after,
   the field is read back, and for a paste read again a moment later to make sure it stayed.
@@ -323,12 +411,15 @@ The exe is its own installer and uninstaller (`setup.rs`).
 - `system.rs`: installed keyboard layouts (the CJK check), what a chord types on the current
   layout (the AltGr warning when recording) and opening `ms-settings:` pages.
 
-**Providers** (`wheelai-codex/src/win.rs`): each Codex or Copilot run, and Copilot's warm
-process, lives in a Job Object that kills everything it started when the run ends or WheelAI
-exits. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
-OpCo, LLC" or "GitHub, Inc."), checked with revocation; npm copies, signed by neither, are
+**Providers** (`wheelai-ai/src/win.rs`): each Codex, Copilot or Antigravity run, and the warm
+ACP processes, lives in a Job Object that kills everything it started when the run ends or WheelAI
+exits. The job holds one process, so an AI app can't start any other program; only sign-in,
+which opens the browser, may. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
+OpCo, LLC", "GitHub, Inc." or "Google LLC"), checked with revocation; npm copies, signed by none of them, are
 refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11
-24H2 and a recent Codex; otherwise Codex shows why and Copilot stays available.
+24H2 and a recent Codex; otherwise Codex shows why and Copilot stays available. The API AIs use
+the signed `curl.exe` in System32 and keep keys in Credential Manager as generic credentials
+named `WheelAI/<id>`, readable only by the signed-in user.
 
 **The app** keeps one copy running (`rune::single_instance`; a second launch opens the window
 through `on_reopen`), re-registers shortcuts every 60 s, after sleep and on a keyboard-layout

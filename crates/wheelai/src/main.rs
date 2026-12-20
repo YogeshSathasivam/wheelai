@@ -1,7 +1,9 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod ai_page;
 mod apps;
 mod glyph;
 mod icons;
+mod install;
 mod login;
 mod mascot;
 #[cfg(test)]
@@ -32,7 +34,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
     time::{Duration, Instant},
 };
-use wheelai_codex as ai;
+use wheelai_ai as ai;
 use wheelai_core::{Preferences, Transaction, Undo};
 use wheelai_platform::{Marker, Snapshot};
 
@@ -55,7 +57,12 @@ struct State {
     location: Option<PathBuf>,
     tab: Tab,
     status: String,
-    links: [providers::Link; 2],
+    links: [providers::Link; ai::Kind::ALL.len()],
+    /// Until when each AI rests after a limit or a busy reply, so the others go first.
+    resting: [Option<Instant>; ai::Kind::ALL.len()],
+    key: providers::KeyEntry,
+    /// The AI being dragged to a new place on the list.
+    reorder: Option<providers::Reorder>,
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
@@ -113,6 +120,8 @@ struct State {
     cheer: (Option<usize>, Option<Instant>),
     /// When a missing AI app was last looked for.
     rechecked: Instant,
+    /// When AIs that couldn't be reached were last tried again.
+    retried: Instant,
     /// Whether Accessibility was asked for since launch: the guide's first step.
     asked_access: bool,
     /// Whether one of WheelAI's shortcuts has fired since launch: the first step on Windows.
@@ -144,7 +153,10 @@ impl State {
             location: path,
             tab: Tab::Home,
             status,
-            links: [providers::Link::Checking, providers::Link::Checking],
+            links: std::array::from_fn(|_| providers::Link::Checking),
+            resting: [None; ai::Kind::ALL.len()],
+            reorder: None,
+            key: providers::KeyEntry::default(),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
             update: if update::RELEASED {
@@ -168,6 +180,7 @@ impl State {
             tried: false,
             cheer: (None, None),
             rechecked: Instant::now(),
+            retried: Instant::now(),
             asked_access: false,
             heard_shortcut: false,
             scratch: TextEdit::new(SAMPLE),
@@ -373,8 +386,58 @@ const SCENES: &[Scene] = &[
     ("actions", |s| s.tab = Tab::Actions),
     ("ai", |s| {
         s.tab = Tab::Ai;
+        s.settings.ais = ["codex", "openrouter", "copilot"]
+            .map(wheelai_core::Ai::new)
+            .into();
         #[cfg(debug_assertions)]
         providers::preview(s)
+    }),
+    // Codex dragged partway down past OpenRouter.
+    ("drag", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["codex", "openrouter", "copilot"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        #[cfg(debug_assertions)]
+        providers::preview(s);
+        s.reorder = Some(providers::Reorder {
+            kind: ai::Kind::Codex,
+            from: 0,
+            to: 1,
+            dy: 70.,
+        })
+    }),
+    // Codex out of uses until later, with OpenRouter standing in.
+    ("spent", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["codex", "openrouter"].map(wheelai_core::Ai::new).into();
+        #[cfg(debug_assertions)]
+        providers::preview(s);
+        if let providers::Link::Ready(a) = &mut s.links[ai::Kind::Codex.index()] {
+            a.usage = Some(ai::Usage {
+                used: 100,
+                resets_at: Some(ai::now() + 12_000),
+            })
+        }
+    }),
+    // The first run on a computer with no AI app: the free way in comes first.
+    ("start", |s| {
+        s.tab = Tab::Home;
+        s.settings.onboarding_done = false;
+        s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
+        for k in [ai::Kind::Codex, ai::Kind::Copilot] {
+            s.links[k.index()] = providers::Link::Failed("Install Codex")
+        }
+    }),
+    // A free OpenRouter account first, with a Groq key being pasted as its backup.
+    ("keys", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["openrouter", "codex", "groq"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        #[cfg(debug_assertions)]
+        providers::preview(s);
+        s.ask_key(ai::Kind::Groq)
     }),
     ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),

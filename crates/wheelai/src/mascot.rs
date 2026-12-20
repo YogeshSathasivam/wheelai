@@ -70,6 +70,13 @@ pub fn personality() -> Personality {
         _ => Personality::Lively,
     }
 }
+/// Minimal asks the whole window for reduced motion, as the system's own setting does: pages
+/// and panels appear in place instead of sliding. Rune already follows the system setting.
+pub fn settle<S>(cx: &mut rune::Cx<S>) {
+    if personality() == Personality::Minimal {
+        cx.reduced_motion(true)
+    }
+}
 /// How Orbit acts out a finished action while [`Mood::Happy`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cheer {

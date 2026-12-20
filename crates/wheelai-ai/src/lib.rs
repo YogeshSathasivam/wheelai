@@ -1,14 +1,26 @@
-//! AI providers: the Codex CLI and the GitHub Copilot CLI, each a signed executable run with every
-//! tool switched off.
+//! AI providers. Apps: the Codex CLI, the GitHub Copilot CLI and the Google Antigravity CLI, each a
+//! signed executable run with every tool switched off or denied. Keys: OpenRouter, Groq, Gemini,
+//! OpenAI, Anthropic, Mistral, DeepSeek and xAI over their official HTTPS APIs. Addresses as well
+//! as keys: Azure OpenAI, Cloudflare Workers AI and any OpenAI-compatible service, HTTPS only.
+//! Keys and addresses are kept in the system's key safe.
 //!
-//! Selected text travels on stdin as JSON data, never as an argument. Each request runs in a fresh
-//! temporary directory with a cleared environment, and replies are checked before use: a reply
-//! that is malformed, uses a tool or changes protected details is rejected.
+//! Selected text travels on stdin as JSON data, never as an argument. Each request runs with a
+//! cleared environment, and replies are checked before use: a reply that is malformed, uses a
+//! tool or changes protected details is rejected.
+mod acp;
+mod antigravity;
+mod api;
 mod codex;
 mod copilot;
-mod warm;
+mod keys;
+mod kind;
+mod net;
+mod openrouter;
+mod place;
 #[cfg(windows)]
 mod win;
+pub use acp::shutdown;
+pub use kind::{Ask, Billing, Door, Kind, handover};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -24,7 +36,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-pub use warm::shutdown;
 use wheelai_core::{validate_output, validate_text};
 /// Windows checks the updater shares: the Authenticode signer and the Windows build.
 #[cfg(windows)]
@@ -39,41 +50,6 @@ it, only transform it. Keep the original language unless the instruction asks fo
 translation. Keep names, numbers, dates, URLs, email addresses, @mentions, code, placeholders \
 and emoji exactly as written. Do not add greetings, sign-offs, facts or commitments. Keep the \
 original formatting and line breaks unless the instruction changes them. Never use tools.";
-
-/// The AI that runs an action.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
-    Codex,
-    Copilot,
-}
-impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Codex, Kind::Copilot];
-    pub fn id(self) -> &'static str {
-        match self {
-            Kind::Codex => "codex",
-            Kind::Copilot => "copilot",
-        }
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Codex => "Codex",
-            Kind::Copilot => "GitHub Copilot",
-        }
-    }
-    pub fn from_id(id: &str) -> Self {
-        if id == "copilot" {
-            Kind::Copilot
-        } else {
-            Kind::Codex
-        }
-    }
-    pub fn other(self) -> Self {
-        match self {
-            Kind::Codex => Kind::Copilot,
-            Kind::Copilot => Kind::Codex,
-        }
-    }
-}
 
 /// A model the signed-in account may use, cheapest `cost` first.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +69,19 @@ pub struct Usage {
     /// Unix seconds.
     pub resets_at: Option<u64>,
 }
+impl Usage {
+    /// Whether the window is used up and hasn't reset yet.
+    pub fn spent(&self) -> bool {
+        self.used >= 100 && self.resets_at.is_none_or(|r| r > now())
+    }
+}
+/// The time now in Unix seconds.
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
 /// What a linked provider offers this account.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Account {
@@ -107,13 +96,54 @@ pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
     match kind {
         Kind::Codex => codex::account(cancel),
         Kind::Copilot => copilot::account(cancel),
+        Kind::Antigravity => antigravity::account(cancel),
+        _ => api::account(kind, cancel),
     }
 }
-/// Runs the provider's own browser sign-in, waiting up to five minutes. Tokens stay with the CLI.
-pub fn sign_in(kind: Kind, cancel: &AtomicBool) -> Check<()> {
+/// Runs the provider's own browser sign-in, waiting up to five minutes. App tokens stay with the
+/// CLI; OpenRouter's key goes to the key safe. `open` shows a web page in the browser.
+pub fn sign_in(kind: Kind, open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
     match kind {
         Kind::Codex => codex::sign_in(cancel),
         Kind::Copilot => copilot::sign_in(cancel),
+        Kind::Antigravity => antigravity::sign_in(cancel),
+        Kind::OpenRouter => openrouter::sign_in(open, cancel),
+        _ => Err("Add a key instead"),
+    }
+}
+/// Checks a pasted key with its provider, saves it to the key safe and returns the account. An
+/// AI that [asks](Kind::ask) for an address checks and saves that too; others ignore it.
+pub fn add_key(
+    kind: Kind,
+    key: &str,
+    address: &str,
+    model: &str,
+    cancel: &AtomicBool,
+) -> Check<Account> {
+    if kind.door() != Door::Key {
+        return Err("This AI doesn't use a key");
+    }
+    api::add_key(kind, key, address, model, cancel)
+}
+/// Deletes the saved key, and any address, for this AI. App sign-ins stay with their app.
+pub fn forget(kind: Kind) -> Check<()> {
+    match kind.door() {
+        Door::App => Ok(()),
+        _ if kind.ask().is_some() => keys::forget(kind.id()).and(place::forget(kind)),
+        _ => keys::forget(kind.id()),
+    }
+}
+/// Deletes every key WheelAI saved, as Reset does.
+pub fn forget_all() -> Check<()> {
+    Kind::ALL.iter().try_for_each(|k| forget(*k))
+}
+/// Gets this AI ready for an action that's about to run, when it has anything to get ready:
+/// Copilot and Antigravity start in the background. Sends no text anywhere.
+pub fn prewarm(kind: Kind) {
+    match kind {
+        Kind::Copilot => acp::prewarm(&copilot::RECIPE),
+        Kind::Antigravity => acp::prewarm(&antigravity::RECIPE),
+        _ => {}
     }
 }
 /// The cheapest model, preferring the Luna family among equals, then the provider's own order.
@@ -185,7 +215,11 @@ pub fn rewrite(
     if instruction.trim().is_empty() || instruction.len() > 4096 {
         return Err("Enter a shorter, nonempty instruction");
     }
-    if !model_id(&model.id) {
+    let known = match kind.door() {
+        Door::App => model_id(&model.id),
+        _ => !model.id.is_empty() && wheelai_core::model_id(&model.id),
+    };
+    if !known {
         return Err("Choose a model");
     }
     // Cancelled before it started: don't look for or start a provider at all.
@@ -200,22 +234,27 @@ pub fn rewrite(
         }
         return Ok(fit(text, &format!("{} (edited)", text.trim())));
     }
-    let prompt = json!({"rules": RULES, "instruction": instruction, "text": text}).to_string();
+    let prompt = || json!({"rules": RULES, "instruction": instruction, "text": text}).to_string();
     let answer = match kind {
-        Kind::Codex => codex::rewrite(model, &prompt, cancel)?,
-        Kind::Copilot => copilot::rewrite(model, &prompt, cancel)?,
+        Kind::Codex => codex::rewrite(model, &prompt(), cancel)?,
+        Kind::Copilot => copilot::rewrite(model, &prompt(), cancel)?,
+        Kind::Antigravity => antigravity::rewrite(model, &prompt(), cancel)?,
+        _ => api::rewrite(kind, &model.id, instruction, text, cancel)?,
     };
     let answer = fit(text, &answer);
     validate_output(text, &answer, condense)?;
     Ok(answer)
 }
 
-/// One provider process: a cleared environment, its own process group and a hard deadline.
+/// One provider process: a cleared environment, its own process group and a hard deadline. On
+/// Windows it can't start other programs unless it's signing in, which opens the browser.
 struct Session<'a> {
     executable: &'a Path,
     deadline: Instant,
     cancel: &'a AtomicBool,
     env: Vec<(&'static str, OsString)>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    signing_in: bool,
 }
 impl<'a> Session<'a> {
     fn new(executable: &'a Path, seconds: u64, cancel: &'a AtomicBool) -> Check<Self> {
@@ -227,7 +266,13 @@ impl<'a> Session<'a> {
             deadline: Instant::now() + Duration::from_secs(seconds),
             cancel,
             env: vec![],
+            signing_in: false,
         })
+    }
+    /// Lets the provider start other programs, such as the browser for its sign-in.
+    fn signing_in(mut self) -> Self {
+        self.signing_in = true;
+        self
     }
     fn env(mut self, key: &'static str, value: impl Into<OsString>) -> Self {
         self.env.push((key, value.into()));
@@ -286,7 +331,7 @@ impl<'a> Session<'a> {
             .stderr(Stdio::null());
         #[cfg(windows)]
         {
-            let (child, job) = win::spawn(&mut command)?;
+            let (child, job) = win::spawn(&mut command, self.signing_in)?;
             Ok(Proc { child, job })
         }
         #[cfg(not(windows))]
@@ -309,12 +354,22 @@ impl<'a> Session<'a> {
     /// Sends `input`, closes stdin and waits for exit. Returns the exit status and at most
     /// 256 KiB of stdout.
     fn invoke(&self, dir: &Path, args: &[&str], input: &str) -> Check<(bool, Vec<u8>)> {
+        self.invoke_up_to(dir, args, input, 262144)
+    }
+    /// [`Session::invoke`], reading at most `limit` bytes of stdout.
+    fn invoke_up_to(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        input: &str,
+        limit: usize,
+    ) -> Check<(bool, Vec<u8>)> {
         let mut child = self.spawn(dir, args)?;
         let mut out = child
             .stdout
             .take()
             .ok_or("Cannot read the AI")?
-            .take(262145);
+            .take(limit as u64 + 1);
         let reader = thread::spawn(move || {
             let mut b = Vec::new();
             out.read_to_end(&mut b).map(|_| b)
@@ -351,7 +406,7 @@ impl<'a> Session<'a> {
             .join()
             .map_err(|_| "Read failed")?
             .map_err(|_| "Read failed")?;
-        if data.len() > 262144 {
+        if data.len() > limit {
             return Err("Response too long");
         }
         Ok((ok, data))

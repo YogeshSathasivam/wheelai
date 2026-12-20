@@ -19,6 +19,14 @@ fn preview(s: &State, p: Paint) -> El {
     let ink = oklch(0.29, 0.042, 224.);
     let mut disc = el()
         .key("disc")
+        .role("radiogroup")
+        .label("Wheel positions")
+        // The arrow keys go round the wheel, picking each position as they reach it.
+        .focus_group()
+        .focus_group_wrap(true)
+        .on_focus_group_move(|s: &mut State, mv: rune::FocusGroupMove, _: &mut Tx| {
+            s.pick_slot(mv.index)
+        })
         .size(PLATE, PLATE)
         .radius(c)
         .fill(ink)
@@ -47,6 +55,8 @@ fn preview(s: &State, p: Paint) -> El {
                     c - a.cos() * RING - SLOT / 2.,
                 )
                 .radius(SLOT / 2.)
+                // A ring as well as Orbit's coral wedge, so the pick doesn't rest on colour.
+                .border(2., if on { ink } else { rune::Color::TRANSPARENT })
                 .center()
                 .hover_scale(1.12)
                 .press_scale(0.9)
@@ -80,7 +90,7 @@ fn preview(s: &State, p: Paint) -> El {
             )
             .child(note(
                 p,
-                "Pick a position, then choose an action below to put there.",
+                "Pick a position here, then choose an action below to put there. Picking doesn't run anything.",
             )),
     )
 }

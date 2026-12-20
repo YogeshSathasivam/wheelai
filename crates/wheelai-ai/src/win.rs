@@ -28,9 +28,9 @@ use windows::{
                 Thread32Next,
             },
             JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-                SetInformationJobObject, TerminateJobObject,
+                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+                JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
             },
             Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW},
             Threading::{
@@ -61,12 +61,17 @@ impl Drop for Job {
 }
 
 /// Starts `command` with no console window, suspended, puts it in a new job and only then lets
-/// it run, so nothing it starts can escape the job.
-pub(crate) fn spawn(command: &mut Command) -> Check<(Child, Job)> {
+/// it run, so nothing it starts can escape the job. Unless `children`, the job holds one process,
+/// so the program can't start any other.
+pub(crate) fn spawn(command: &mut Command, children: bool) -> Check<(Child, Job)> {
     // SAFETY: plain object creation; the handle is owned by `Job`.
     let job = Job(unsafe { CreateJobObjectW(None, PCWSTR::null()) }.map_err(|_| LAUNCH)?);
     let mut limit = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if !children {
+        limit.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        limit.BasicLimitInformation.ActiveProcessLimit = 1;
+    }
     // SAFETY: `limit` is the structure the class names, with its own size.
     unsafe {
         SetInformationJobObject(
@@ -288,9 +293,20 @@ mod tests {
     fn job_runs_and_stops_a_tree() {
         let mut command = Command::new(r"C:\Windows\System32\cmd.exe");
         command.args(["/d", "/c", "ping -n 30 127.0.0.1 >nul"]);
-        let (mut child, job) = spawn(&mut command).unwrap();
+        let (mut child, job) = spawn(&mut command, true).unwrap();
         assert!(matches!(child.try_wait(), Ok(None)));
         job.stop();
         assert!(child.wait().is_ok());
+    }
+    #[test]
+    fn a_lone_job_cannot_start_programs() {
+        let run = |children| {
+            let mut command = Command::new(r"C:\Windows\System32\cmd.exe");
+            command.args(["/d", "/c", r"C:\Windows\System32\whoami.exe >nul 2>nul"]);
+            let (mut child, _job) = spawn(&mut command, children).unwrap();
+            child.wait().unwrap().success()
+        };
+        assert!(run(true));
+        assert!(!run(false));
     }
 }

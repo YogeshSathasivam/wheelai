@@ -214,12 +214,17 @@ Use official, documented provider mechanisms, unchanged installed binaries where
 
 | Provider candidate | Potential integration | Gate / decision |
 |---|---|---|
-| OpenAI Codex CLI | Installed CLI supports non-interactive execution and saved CLI auth | First technical spike; validate plan/organisation eligibility, costs, tool isolation, logs and text quality |
-| Claude Code CLI | Installed unmodified CLI supports print/non-interactive mode | Anthropic's legal docs distinguish permitted use of its native binary from restricted credential routing. Confirm exact commercial/end-user auth setup with provider before public integration |
-| GitHub Copilot CLI | Official programmatic prompts via CLI | Validate subscription/organisation policy, usage/credit cost, available restricted tool mode; GitHub Copilot only, not generic Microsoft Copilot |
-| Ollama or another installed local runtime | Documented local inference endpoint to user-supplied model | Optional local-only path; verify running service, model availability, performance and data handling |
+| OpenAI Codex CLI | Installed CLI supports non-interactive execution and saved CLI auth | Shipped on macOS and Windows: signed builds only, every feature and tool off; on Windows only in its MXC sandbox |
+| Claude Code CLI | Installed unmodified CLI supports print/non-interactive mode | Anthropic's legal docs distinguish permitted use of its native binary from restricted credential routing. Not added: without Anthropic's written OK, Claude is reached with an Anthropic key instead |
+| GitHub Copilot CLI | Official programmatic prompts via CLI | Shipped, Copilot Free included (it runs with Auto): no tools, MCP servers or custom instructions. GitHub Copilot only, not generic Microsoft Copilot |
+| Google Antigravity CLI | Agent Client Protocol over the signed `agy` CLI | Shipped: Google-signed copies only, every tool denied, paid credits off, one action per throwaway folder. Signs in with a Google account |
+| OpenRouter | Official OAuth PKCE sign-in that issues a user-owned API key; free models need no payment | Shipped: the route for people with no AI plan and nothing to install. Disclose the daily limit and that the user's OpenRouter privacy settings decide which model hosts see the text |
+| Groq, Google Gemini, OpenAI, Anthropic, Mistral, DeepSeek, xAI | The user's own API key, pasted into WheelAI | Shipped: Groq and Gemini have free allowances; the others charge per use, which WheelAI says before the key is added |
+| Azure OpenAI, Cloudflare Workers AI, any OpenAI-compatible service | The user's own key plus an address (Azure endpoint and deployment, Cloudflare account ID, or an `https://` address) | Shipped: HTTPS only and checked; Cloudflare has a free daily allowance. An "Other" service sees the text, so WheelAI says to use only one the user trusts |
+| Ollama or another installed local runtime | Documented local inference endpoint to user-supplied model | Not added: too heavy for most computers |
+| Others (Kiro, Grok Build, Mistral Vibe, Qwen Code, OpenCode) | Agent Client Protocol CLIs | Not added. December 2026: the provider list above is complete and no more are planned |
 
-The user remains signed into the original tool. If needed, guide them to its official installation and login process, not a login form controlled by this app. No secrets should be copied or stored by our app. A separate BYOK mode is outside the selected scope and is not assumed; API use may cost extra. All utility features are free regardless of which eligible provider the user already has. No provider integration is committed until validated.
+For installed tools, the user remains signed into the original tool; WheelAI guides them to its official installation and login process, never a login form of its own, and copies no secrets. For OpenRouter and key-based AIs, the user signs in on the provider's own page or pastes a key they created; WheelAI keeps that key only in the macOS Keychain or Windows Credential Manager, sends it only to its own provider and deletes it when the AI is removed. Addresses given for Azure, Cloudflare or an OpenAI-compatible service are kept and deleted the same way. API use may cost extra, and each AI says so before it's added. All utility features are free regardless of which provider the user chooses. No provider integration is committed until validated.
 
 ### 9.2 Provider adapter contract
 
