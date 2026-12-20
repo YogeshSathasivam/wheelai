@@ -24,11 +24,18 @@ impl Fix {
         } else if [
             "Codex",
             "Copilot",
+            "Antigravity",
             "OpenRouter",
             "Groq",
             "Gemini",
             "OpenAI",
             "Anthropic",
+            "Mistral",
+            "DeepSeek",
+            "xAI",
+            "Cloudflare",
+            "Your service",
+            "your service's",
             "the AI",
             "Choose a model",
             "Provider",
@@ -236,6 +243,19 @@ mod tests {
         );
         assert_eq!(Fix::of("Cannot reach the AI"), Some(Fix::Ai));
         assert_eq!(Fix::of("Add your Groq key"), Some(Fix::Ai));
+        // Every AI's own messages lead to the AI page, the newer ones included.
+        for msg in [
+            "Sign in to Antigravity",
+            "Add your Mistral key",
+            "DeepSeek is busy. Try again soon.",
+            "xAI limit reached. Try again later.",
+            "Add your Azure OpenAI details",
+            "Your Cloudflare key was refused",
+            "Add your service's details",
+            "Your service is unreachable. Check your connection.",
+        ] {
+            assert_eq!(Fix::of(msg), Some(Fix::Ai), "{msg}");
+        }
         assert_eq!(
             Fix::of("Allow Accessibility for WheelAI in System Settings"),
             Some(Fix::Access)
