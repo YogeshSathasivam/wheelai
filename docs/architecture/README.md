@@ -110,14 +110,14 @@ address the user gives:
   it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
   shown or logged. A missing address or model (404) hands the action to the next AI.
 
-**Looked at, not added yet** (checked December 2026). Each waits for the reason given:
+**Looked at, not added** (checked December 2026). The list of AIs above is complete: by the
+owner's decision, no more providers are planned. These were looked at and left out, or wait
+for the reason given:
 
 - **Claude Code:** Anthropic's terms are unclear on whether another app may drive a Claude plan
-  through it. WheelAI waits for Anthropic to say so in writing; until then Claude is reached with
-  an Anthropic key.
+  through it. Claude is reached with an Anthropic key instead.
 - **Kiro CLI:** it speaks ACP, but its sign-in is interactive in a terminal, its signer hasn't
-  been checked, and the MCP servers Kiro ships start even in its untrusted mode. It needs a way
-  to start with none.
+  been checked, and the MCP servers Kiro ships start even in its untrusted mode.
 - **A faster Codex:** Codex's `app-server` would keep a process warm like the ACP apps, but it
   has no switch that turns every tool off, which `exec` gets from `features list`. Codex stays
   on `exec` until one exists and can be tested.

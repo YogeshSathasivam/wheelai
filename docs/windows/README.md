@@ -333,9 +333,11 @@ arm64 (D3):
 - [x] Discovery paths, install help, sign-in.
 - [x] Copilot's warm process under a job.
 - [x] Antigravity (`agy` 1.6.1) as a second ACP app, signed by Google LLC, under the same job.
+- [x] OpenRouter and the key-based AIs (§12.6) through `System32\curl.exe`, with keys and
+  addresses in Credential Manager. OpenRouter and Groq tested live; the rest need keys to test.
 
 **Exit:**
-- [ ] P1–P12 pass (by hand).
+- [ ] P1–P14 pass (by hand).
 - [x] The live provider tests (`WHEELAI_PROBE`) pass with Codex 0.179.0 and Copilot 1.0.129.
 - [ ] Task Manager shows no orphans after 100 cancels, or after quitting or signing out
   mid-request.
@@ -572,6 +574,7 @@ All checked on 18 December 2026.
 - [Install Copilot CLI](https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli)
 - [Run Copilot CLI programmatically](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically)
 - [Copilot CLI README](https://raw.githubusercontent.com/github/copilot-cli/main/README.md)
+- [Antigravity CLI](https://antigravity.google/docs/cli)
 
 **Haptics and OS lifecycle**
 - [Windows haptics](https://learn.microsoft.com/en-us/windows/apps/develop/input/haptics)

@@ -110,7 +110,7 @@ lose:
 | Undo available for | Same |
 | Never use in | §13 |
 | Updates | Shown when `update::supported()` (§14.4) |
-| Reset | Same. Removes preferences only (the file in `%APPDATA%`) |
+| Reset | Same. Resets the preferences file in `%APPDATA%` and deletes WheelAI's saved keys and addresses from Credential Manager |
 | Quit | Same |
 
 ### 11.3 Where preferences live
@@ -244,13 +244,13 @@ lose:
 
 | Provider | First | Then | Docs |
 | --- | --- | --- | --- |
-| Codex | The maker's PowerShell installer command, exactly as published **(verify the exact one-liner)** | Download from the GitHub release | `https://learn.chatgpt.com/docs/windows/windows-sandbox` |
+| Codex | OpenAI's PowerShell installer (`irm https://chatgpt.com/codex/install.ps1 \| iex`) | `winget install OpenAI.Codex` | `https://github.com/openai/codex#quickstart` |
 | Copilot | `winget install GitHub.Copilot` | — | GitHub's install docs |
 | Antigravity | Google's PowerShell installer | — | `https://antigravity.google/docs/cli` |
 
 - Text: "Run one of these in PowerShell". After Copy: "Copied. Paste it into PowerShell."
 - The existing test (no command contains `npm`) stays and runs on both systems.
-- `setup()` must also match the Windows "not signed" error, so the help appears (today it doesn't).
+- `setup()` also matches the Windows "not signed" and "Update Codex" errors, so the help appears for an npm copy or a Codex too old for its sandbox.
 
 ### 12.5 Messages and handover
 
@@ -558,14 +558,14 @@ macOS.
 | L16 | Narrator | Reads the wheel's actions, capsule changes (live region) and page controls |
 | L17 | Full-screen video or a borderless game in front | Overlay shows above it. Exclusive-fullscreen games may minimize, so suggest adding games to Never use in |
 | L18 | Window snapped, maximized or on a monitor that was unplugged | Reopens on a visible monitor at its last size |
-| L19 | Quit from the tray or Settings, or sign out of Windows, while an action is running | The action is cancelled and no Codex or Copilot process is left in Task Manager |
+| L19 | Quit from the tray or Settings, or sign out of Windows, while an action is running | The action is cancelled and no Codex, Copilot or Antigravity process is left in Task Manager |
 | L20 | Launch after an update, with setup done | Starts in the tray; no Accessibility card or step (macOS only) |
 
 ### 15.5 Providers
 
 | # | Scenario | Expected |
 | --- | --- | --- |
-| P1 | Neither installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
+| P1 | No AI app installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
 | P2 | npm copy only | "Install the signed …" help; never runs it |
 | P3 | Signed Copilot outside the tested line; a Codex release WheelAI hasn't seen | Copilot: same message as macOS. Codex: runs, with every enabled feature off |
 | P4 | Signed out | "Sign in to Codex"; sign-in opens the browser with no console flash |
@@ -577,6 +577,8 @@ macOS.
 | P10 | Corporate proxy | AI CLIs use their own proxy settings; updater through curl **(verify)** |
 | P11 | Codex on 24H2 or later, with `prefer_mxc` and other features enabled in Codex | Every enabled feature is off, and `exec` still runs in MXC because WheelAI selects it (D6) |
 | P12 | Antigravity asked, through the selected text, to read a file or run a command | Its deny rules refuse, and WheelAI ends the action on the tool call; the text isn't replaced |
+| P13 | A key-based AI: wrong key, an `http://` or non-Azure address for Azure, a badly formed Cloudflare account ID | Each is refused with WheelAI's own message and nothing is saved |
+| P14 | Remove a key-based AI | Its `WheelAI/<id>` entry, and `WheelAI/<id>-address` for Azure, Cloudflare or Other, are gone from Credential Manager |
 
 ### 15.6 Updates and install
 

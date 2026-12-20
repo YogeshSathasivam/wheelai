@@ -164,8 +164,9 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
   instruction to the AI running it.
 - It keeps no history and does no clipboard monitoring, keystroke logging or analytics.
 - Every AI runs without tools, web search or access to your files.
-- Keys and the OpenRouter sign-in are kept in the macOS Keychain or Windows Credential Manager,
-  sent only to their own AI, and deleted when you remove that AI or reset WheelAI.
+- Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
+  in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when
+  you remove that AI or reset WheelAI.
 - Password fields are never read.
 - Update checks ask GitHub for the latest release; nothing about you or your text is sent.
 
