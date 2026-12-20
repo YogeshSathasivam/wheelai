@@ -12,6 +12,8 @@ use std::{path::Path, process::Command};
 /// The GitHub repository releases come from.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub const REPO: &str = "YogeshSathasivam/wheelai";
+/// WheelAI's website, linked from About and the Windows Settings ▸ Apps entry.
+pub const WEBSITE: &str = "https://wheelai.yogeshdesign.com/";
 /// The version this build was released as, or the workspace version for local builds.
 pub const VERSION: &str = match option_env!("WHEELAI_VERSION") {
     Some(v) => v,

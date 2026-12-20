@@ -18,7 +18,7 @@ fn product() -> ProductSpec {
         // No URL scheme and no file types: WheelAI opens nothing but itself.
         .with_scheme("")
         .with_publisher("WheelAI")
-        .with_homepage(format!("https://github.com/{}", update::REPO))
+        .with_homepage(update::WEBSITE)
         .with_protected_data_dirs(data_dir().into_iter().collect());
     p.notification_icon = String::new();
     p

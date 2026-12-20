@@ -509,21 +509,39 @@ fn updates(s: &State, p: Paint) -> El {
 }
 /// Who made WheelAI, with a link to the website.
 const AUTHOR: (&str, &str) = ("Yogesh", "https://yogeshdesign.com/");
+fn link(p: Paint, words: &str, url: &'static str, label: String) -> El {
+    text(words.to_string())
+        .font(SMALL)
+        .color(p.accent_text)
+        .href(url)
+        .label(label)
+        .help(url)
+}
 fn credit(p: Paint) -> El {
-    let link = |words: &str, label: String| {
-        text(words.to_string())
-            .font(SMALL)
-            .color(p.accent_text)
-            .href(AUTHOR.1)
-            .label(label)
-            .help(AUTHOR.1)
-    };
     line()
         .key("credit")
         .gap(4.)
         .mt(2.)
         .child(note(p, "Written with ❤️ by"))
-        .child(link(AUTHOR.0, format!("{}, {}", AUTHOR.0, AUTHOR.1)))
+        .child(link(
+            p,
+            AUTHOR.0,
+            AUTHOR.1,
+            format!("{}, {}", AUTHOR.0, AUTHOR.1),
+        ))
+}
+/// WheelAI's own website, shown by its address.
+fn website(p: Paint) -> El {
+    let shown = update::WEBSITE
+        .trim_start_matches("https://")
+        .trim_end_matches('/');
+    link(
+        p,
+        shown,
+        update::WEBSITE,
+        format!("WheelAI website, {shown}"),
+    )
+    .key("website")
 }
 fn about(s: &State, p: Paint) -> Page {
     let (mood, cheer) = tips::boop(s.boops);
@@ -543,7 +561,8 @@ fn about(s: &State, p: Paint) -> Page {
                 }
             ),
         ))
-        .child(credit(p));
+        .child(credit(p))
+        .child(website(p));
     // A tapping milestone gets a word from Orbit.
     if let Some(words) = said {
         who = who.child(

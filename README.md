@@ -7,6 +7,7 @@
 <p align="center">
   <strong>Your AI, one action away.</strong><br>
   Select text in any app, pick an action, and WheelAI rewrites it in place. Undo if you change your mind.<br>
+  <a href="https://wheelai.yogeshdesign.com/"><strong>wheelai.yogeshdesign.com</strong></a><br>
   <sub>Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></sub>
 </p>
 
@@ -231,4 +232,4 @@ Please report security issues privately, as [SECURITY.md](SECURITY.md) describes
 are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI, GitHub,
 OpenRouter, Groq, Google, Anthropic, Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
 
-<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></p>
+<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a> · <a href="https://wheelai.yogeshdesign.com/">wheelai.yogeshdesign.com</a></p>
