@@ -126,9 +126,13 @@ refused. OpenRouter and the key-based AIs need nothing installed.
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
-AI, and try a first rewrite in the **Try it here** box. If Codex or Copilot isn't installed,
+AI, and try a first rewrite in the **Try it here** box. If no AI app is found, the Connect step
+offers **Sign in free…** with OpenRouter, so you can start without a plan or installing
+anything. If Codex or Copilot isn't installed,
 the AI page shows the install command to copy and picks the app up as soon as it's there. Under
-**Add an AI**, each AI says what it costs and who sees your text before you add it.
+**Add an AI**, each AI says what it costs and who sees your text before you add it. An AI that
+is out of uses says when it's back, and the one running actions in its place reads
+**Standing in**.
 After that, Home greets you and shows a new tip each time you open it.
 
 The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
@@ -208,6 +212,7 @@ Please report security issues privately, as [SECURITY.md](SECURITY.md) describes
 ## License
 
 [MIT](LICENSE). WheelAI is built with [Rune](https://github.com/anomalyco/rune), and its icons
-are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI or GitHub.
+are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI, GitHub,
+OpenRouter, Groq, Google or Anthropic.
 
 <p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></p>

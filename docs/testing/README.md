@@ -39,7 +39,9 @@ Each page can be rendered without a window:
 cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --at 1
 ```
 
-Scenes: `home`, `actions`, `ai`, `keys` (the AI page pasting a key), `shortcuts`, `settings`,
+Scenes: `home`, `actions`, `ai`, `keys` (the AI page pasting a key), `drag` (an AI being
+dragged), `spent` (Codex out of uses with OpenRouter standing in), `start` (the first run with no
+AI app), `shortcuts`, `settings`,
 `about`, `ready` (Home after setup) and `access` (Home when macOS wants Accessibility again; on
 Windows it matches `ready`). Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
 sample accounts. On
@@ -65,7 +67,9 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
 - **Try each way to an AI.** Sign in to OpenRouter with a free account, paste a Groq or Gemini
   key, and check that a wrong key says so, that removing the AI deletes its key (Keychain Access,
   or Credential Manager's `WheelAI/<id>` entries) and that the next AI takes over when the first
-  is signed out or offline. Use test keys you can revoke.
+  is signed out, offline or out of uses. With two AIs, run several actions in a row while the
+  first is out of uses: every one should go to the second, and the AI page should label it
+  **Standing in**. Use test keys you can revoke.
 
 ### On Windows
 

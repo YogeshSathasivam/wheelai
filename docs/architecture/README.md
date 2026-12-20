@@ -21,7 +21,11 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions
 3. **Rewrite.** `wheelai-codex` sends only the selected text and the action's instruction to
    the first AI in the person's list (`Settings::ais`), and moves down the list when one is
    missing, signed out, out of usage or offline. **Use free options first** (`free_first`) puts
-   plans and free AIs ahead of paid keys without changing the saved order.
+   plans and free AIs ahead of paid keys without changing the saved order. An AI that hits a
+   limit rests ten minutes, and a busy or unreachable one a minute (`State::rest`); `route`
+   tries resting or spent AIs last, so the next action goes straight to one that can run it.
+   Only one AI ever gets the text at a time. When a backup answers, the done capsule names it
+   ("· via OpenRouter").
 4. **Replace.** A `Transaction` (`wheelai-core/src/transaction.rs`) checks that the field
    still holds the captured text, writes the result and confirms it landed. Apps that ignore
    Accessibility edits get a paste fallback (`wheelai-platform/src/paste.rs`) that restores the
@@ -54,7 +58,8 @@ their credentials:
   too; tools and web search are off. Of `exec --json`'s events it skips notices, reasoning,
   streamed updates and commentary, takes one final answer, and refuses any tool.
 - **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions. A warm
-  `copilot --acp` process (`warm.rs`) keeps replies to about three seconds. On Copilot Free,
+  `copilot --acp` process (`warm.rs`) keeps replies to about three seconds; it starts when the
+  wheel or prompt opens, and a fresh session is prepared after each answer. On Copilot Free,
   which lists no models, actions run with Auto.
 
 **APIs.** OpenRouter, Groq, Gemini, OpenAI and Anthropic are called directly:
