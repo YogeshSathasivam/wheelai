@@ -1,11 +1,16 @@
 //! AIs reached over their official HTTPS APIs with the user's own key: OpenRouter, Groq, Gemini,
 //! OpenAI, Mistral and DeepSeek through the OpenAI-style chat API, xAI through its Responses API
-//! and Anthropic through its Messages API.
+//! and Anthropic through its Messages API. Azure OpenAI, Cloudflare Workers AI and any other
+//! OpenAI-compatible service use the chat API at the address the user gave (see `place`).
 //!
 //! Each request carries only the rules, the instruction and the selected text. No tools, files
 //! or history. The answer is checked by [`crate::rewrite`] like any other. Provider errors become
 //! short, fixed messages; nothing the provider says reaches the screen or a log.
+mod catalog;
+
+use crate::place::{self, Place};
 use crate::{Account, Check, Kind, Model, RULES, Usage, cost, keys, net, reply};
+use catalog::{models, strict};
 use serde_json::{Value, json};
 use std::sync::{Mutex, atomic::AtomicBool};
 
@@ -57,9 +62,25 @@ fn words(kind: Kind) -> Words {
         Kind::Mistral => words!("Mistral"),
         Kind::DeepSeek => words!("DeepSeek"),
         Kind::Xai => words!("xAI"),
+        Kind::Azure => words!(
+            "Azure OpenAI",
+            "Add your Azure OpenAI details",
+            "Your Azure OpenAI key was refused"
+        ),
+        Kind::Cloudflare => words!(
+            "Cloudflare",
+            "Add your Cloudflare details",
+            "Your Cloudflare key was refused"
+        ),
+        Kind::Compatible => words!(
+            "Your service",
+            "Add your service's details",
+            "Your service's key was refused"
+        ),
         _ => words!("OpenAI"),
     }
 }
+/// The fixed address of an AI that has one.
 fn base(kind: Kind) -> &'static str {
     match kind {
         Kind::OpenRouter => "https://openrouter.ai/api/v1",
@@ -87,22 +108,55 @@ fn headers(kind: Kind, key: &str) -> Vec<(&'static str, String)> {
             ),
             ("X-OpenRouter-Title", "WheelAI".into()),
         ],
+        Kind::Azure => vec![("api-key", key.to_string())],
         _ => vec![("Authorization", format!("Bearer {key}"))],
     }
 }
-/// Calls the API and returns the JSON of a successful reply, or the AI's fixed message.
-fn call(
+/// One AI's address and key, and the model the user named when the service names them per user.
+#[derive(Clone)]
+struct Client {
     kind: Kind,
-    key: &str,
+    base: String,
+    key: String,
+    model: Option<String>,
+}
+impl Client {
+    fn new(kind: Kind, key: &str, place: Option<Place>) -> Self {
+        let (base, model) = match place {
+            Some(p) => (p.base, p.model),
+            None => (base(kind).to_string(), None),
+        };
+        Self {
+            kind,
+            base,
+            key: key.to_string(),
+            model,
+        }
+    }
+    /// The AI's saved key, and its saved address when it has no fixed one.
+    fn saved(kind: Kind) -> Check<Self> {
+        let missing = words(kind).missing;
+        let key = keys::load(kind.id()).ok_or(missing)?;
+        let place = match kind.ask() {
+            Some(_) => Some(place::load(kind).ok_or(missing)?),
+            None => None,
+        };
+        Ok(Self::new(kind, &key, place))
+    }
+}
+/// Calls the API and returns the JSON of a successful reply, or the AI's fixed message. An
+/// address the user gave that isn't there asks for the details again.
+fn call(
+    c: &Client,
     path: &str,
     body: Option<&Value>,
     (seconds, limit): (u64, usize),
     cancel: &AtomicBool,
 ) -> Check<Value> {
-    let w = words(kind);
-    let h = headers(kind, key);
+    let w = words(c.kind);
+    let h = headers(c.kind, &c.key);
     let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let url = format!("{}{path}", base(kind));
+    let url = format!("{}{path}", c.base);
     let r = match net::request(&url, &h, body, seconds, limit, cancel) {
         Err(net::OFFLINE) => return Err(w.offline),
         r => r?,
@@ -111,6 +165,7 @@ fn call(
         200..=299 => serde_json::from_slice(&r.body).map_err(|_| w.failed),
         401 | 403 => Err(refusal(&r.body, &w)),
         402 => Err(w.credit),
+        404 if c.kind.ask().is_some() => Err(w.missing),
         429 => Err(rate(&r.body, &w)),
         500..=599 => Err(w.busy),
         _ => Err(w.failed),
@@ -144,151 +199,15 @@ fn rate(body: &[u8], w: &Words) -> &'static str {
 const LIST: (u64, usize) = (20, 8 << 20);
 const RUN: (u64, usize) = (60, 256 << 10);
 
-/// Whether this model can rewrite text with a strict JSON answer, by its id.
-fn offered(kind: Kind, id: &str) -> bool {
-    let has = |words: &[&str]| words.iter().any(|w| id.contains(w));
-    match kind {
-        Kind::Groq => !has(&[
-            "whisper", "tts", "guard", "orpheus", "playai", "distil", "compound",
-        ]),
-        Kind::Gemini => {
-            id.starts_with("gemini")
-                && !has(&[
-                    "embedding",
-                    "image",
-                    "tts",
-                    "live",
-                    "audio",
-                    "robotics",
-                    "computer-use",
-                ])
-        }
-        Kind::OpenAi => {
-            id.starts_with("gpt-")
-                && !id.starts_with("gpt-3")
-                && id != "gpt-4"
-                && !id.starts_with("gpt-4-")
-                && !has(&[
-                    "audio",
-                    "realtime",
-                    "image",
-                    "transcribe",
-                    "tts",
-                    "search",
-                    "instruct",
-                    "codex",
-                ])
-        }
-        Kind::Anthropic => id.starts_with("claude-") && !has(&["claude-2", "claude-3"]),
-        Kind::Mistral => !has(&[
-            "embed",
-            "ocr",
-            "moderation",
-            "voxtral",
-            "transcribe",
-            "codestral",
-            "devstral",
-        ]),
-        Kind::DeepSeek => id.starts_with("deepseek"),
-        Kind::Xai => {
-            id.starts_with("grok")
-                && !has(&[
-                    "imagine",
-                    "image",
-                    "video",
-                    "voice",
-                    "vision",
-                    "multi-agent",
-                ])
-        }
-        _ => true,
-    }
-}
-/// Models that take a strict JSON Schema for the answer; others are asked for plain JSON.
-fn strict(kind: Kind, id: &str) -> bool {
-    match kind {
-        Kind::Groq => matches!(id, "openai/gpt-oss-20b" | "openai/gpt-oss-120b"),
-        Kind::DeepSeek => false,
-        _ => true,
-    }
-}
-/// The models this key can use, from the provider's own list.
-fn models(kind: Kind, list: &Value) -> Vec<Model> {
-    let Some(data) = list["data"].as_array() else {
-        return vec![];
-    };
-    let mut models: Vec<(f64, Model)> = data
-        .iter()
-        .filter_map(|m| {
-            let id = m["id"].as_str()?;
-            let id = id.strip_prefix("models/").unwrap_or(id);
-            if !wheelai_core::model_id(id) || id.is_empty() || !offered(kind, id) {
-                return None;
-            }
-            // Mistral says which models chat and which are retiring.
-            if m["capabilities"]["completion_chat"] == false || !m["deprecation"].is_null() {
-                return None;
-            }
-            let name = m["display_name"]
-                .as_str()
-                .or(m["name"].as_str())
-                .filter(|n| !n.is_empty() && n.len() <= 80)
-                .unwrap_or(id);
-            let mut model = Model {
-                id: id.into(),
-                name: name.into(),
-                detail: String::new(),
-                cost: cost(id),
-                efforts: vec![],
-            };
-            let mut price = 0.;
-            if kind == Kind::OpenRouter {
-                let text = |v: &Value| v.as_array().is_none_or(|a| a.iter().any(|x| x == "text"));
-                let params = m["supported_parameters"].as_array()?;
-                if !params.iter().any(|p| p == "structured_outputs")
-                    || !text(&m["architecture"]["input_modalities"])
-                    || !text(&m["architecture"]["output_modalities"])
-                {
-                    return None;
-                }
-                // Dollars per million tokens sent.
-                price = m["pricing"]["prompt"].as_str()?.parse::<f64>().ok()? * 1e6;
-                if price < 0. {
-                    return None;
-                }
-                model.cost = match price {
-                    p if p < 1. => 0,
-                    p if p < 5. => 1,
-                    p if p < 15. => 2,
-                    _ => 3,
-                };
-                model.detail = if id.ends_with(":free") {
-                    "Free".into()
-                } else {
-                    format!("${price:.2} per million tokens sent")
-                };
-            } else if kind == Kind::Groq {
-                model.cost = u8::from(id.contains("120b") || id.contains("70b"));
-            }
-            Some((price, model))
-        })
-        .collect();
-    // OpenRouter offers hundreds: free ones first, then the cheapest, a page's worth.
-    if kind == Kind::OpenRouter {
-        models.sort_by(|a, b| a.0.total_cmp(&b.0));
-        models.truncate(60);
-    }
-    // Mistral lists a model once under each of its names; one is enough.
-    let mut seen = std::collections::HashSet::new();
-    models.retain(|(_, m)| seen.insert(m.name.clone()));
-    models.into_iter().map(|(_, m)| m).collect()
-}
-/// The key's plan and models. OpenRouter also says how many free uses are left today.
-fn read(kind: Kind, key: &str, cancel: &AtomicBool) -> Check<Account> {
-    let mut label = format!("Key ending {}", keys::tail(key));
+/// The key's plan and models. OpenRouter also says how many free uses are left today. A service
+/// the user named a model for may have no list; that model is then checked on first use.
+fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
+    let kind = c.kind;
+    let w = words(kind);
+    let mut label = format!("Key ending {}", keys::tail(&c.key));
     let mut usage = None;
     if kind == Kind::OpenRouter {
-        let info = call(kind, key, "/key", None, LIST, cancel)?;
+        let info = call(c, "/key", None, LIST, cancel)?;
         let d = &info["data"];
         label = "Signed in".into();
         if d["is_free_tier"] == true {
@@ -307,10 +226,39 @@ fn read(kind: Kind, key: &str, cancel: &AtomicBool) -> Check<Account> {
             }
         }
     }
-    let list = call(kind, key, "/models", None, LIST, cancel)?;
-    let models = models(kind, &list);
+    let list = match kind {
+        Kind::Cloudflare => {
+            let search = Client {
+                base: c.base.trim_end_matches("/v1").into(),
+                ..c.clone()
+            };
+            let path = "/models/search?task=Text%20Generation&per_page=100";
+            call(&search, path, None, LIST, cancel)
+        }
+        _ => call(c, "/models", None, LIST, cancel),
+    };
+    let list = match list {
+        Err(e)
+            if c.model.is_some()
+                && kind == Kind::Compatible
+                && (e == w.failed || e == w.missing) =>
+        {
+            Value::Null
+        }
+        list => list?,
+    };
+    let models = match &c.model {
+        Some(id) => vec![Model {
+            id: id.clone(),
+            name: id.clone(),
+            detail: String::new(),
+            cost: cost(id),
+            efforts: vec![],
+        }],
+        None => models(kind, &list),
+    };
     if models.is_empty() {
-        return Err(words(kind).failed);
+        return Err(w.failed);
     }
     if kind == Kind::OpenRouter {
         let free = models.iter().filter(|m| m.id.ends_with(":free"));
@@ -330,16 +278,36 @@ fn read(kind: Kind, key: &str, cancel: &AtomicBool) -> Check<Account> {
     })
 }
 pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
-    let key = keys::load(kind.id()).ok_or(words(kind).missing)?;
-    read(kind, &key, cancel)
+    read(&Client::saved(kind)?, cancel)
 }
-/// Checks a pasted key by reading its models, and saves it only if the provider accepts it.
-pub fn add_key(kind: Kind, key: &str, cancel: &AtomicBool) -> Check<Account> {
+/// Checks a pasted key, and the address for an AI that needs one, by reading its models. Saves
+/// them only if the provider accepts them.
+pub fn add_key(
+    kind: Kind,
+    key: &str,
+    address: &str,
+    model: &str,
+    cancel: &AtomicBool,
+) -> Check<Account> {
     let key = key.trim();
     if !keys::valid(key) {
         return Err("That doesn't look like a key");
     }
-    let account = read(kind, key, cancel)?;
+    let place = match kind.ask() {
+        Some(_) => Some(place::parse(kind, address, model)?),
+        None => None,
+    };
+    let named = place.as_ref().is_some_and(|p| p.model.is_some());
+    let w = words(kind);
+    let account = read(&Client::new(kind, key, place), cancel).map_err(|e| match kind {
+        Kind::Cloudflare if e == w.missing => "Check the account ID",
+        Kind::Compatible if e == w.failed && !named => "Check the address, or enter a model",
+        _ if e == w.missing => "Check the address",
+        _ => e,
+    })?;
+    if kind.ask().is_some() {
+        place::save(kind, address, model)?;
+    }
     keys::save(kind.id(), key)?;
     Ok(account)
 }
@@ -416,12 +384,13 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
     }
     b
 }
-/// The answer's text, from whichever API replied.
-fn answer(kind: Kind, r: &Value) -> Option<&str> {
+/// The answer's text, from whichever API replied. Workers AI can hand back the JSON answer
+/// already parsed.
+fn answer(kind: Kind, r: &Value) -> Option<String> {
     fn text<'a>(items: &'a Value, of: &str) -> Option<&'a str> {
         items.as_array()?.iter().find(|c| c["type"] == of)?["text"].as_str()
     }
-    match kind {
+    let text = match kind {
         Kind::Anthropic if r["stop_reason"] == "refusal" => None,
         Kind::Anthropic => text(&r["content"], "text"),
         Kind::Xai => {
@@ -431,8 +400,12 @@ fn answer(kind: Kind, r: &Value) -> Option<&str> {
                 .find(|o| o["type"] == "message")?;
             text(&message["content"], "output_text")
         }
-        _ => r["choices"][0]["message"]["content"].as_str(),
-    }
+        _ => match &r["choices"][0]["message"]["content"] {
+            content @ Value::Object(_) => return Some(content.to_string()),
+            content => content.as_str(),
+        },
+    };
+    text.map(str::to_string)
 }
 /// Where this AI takes a rewrite.
 fn path(kind: Kind) -> &'static str {
@@ -440,6 +413,15 @@ fn path(kind: Kind) -> &'static str {
         Kind::Anthropic => "/messages",
         Kind::Xai => "/responses",
         _ => "/chat/completions",
+    }
+}
+/// The model id this AI expects. The model the user named for their service wins over the one
+/// saved in the AI list, and Workers AI ids start with `@`.
+fn model_for(c: &Client, model: &str) -> String {
+    match (&c.model, c.kind) {
+        (Some(named), _) => named.clone(),
+        (None, Kind::Cloudflare) => format!("@{model}"),
+        _ => model.to_string(),
     }
 }
 /// Rewrites with the user's key and returns the checked `text` of the answer. DeepSeek can
@@ -452,22 +434,23 @@ pub fn rewrite(
     cancel: &AtomicBool,
 ) -> Check<String> {
     let w = words(kind);
-    let key = keys::load(kind.id()).ok_or(w.missing)?;
+    let c = Client::saved(kind)?;
     let task = json!({"instruction": instruction, "text": text}).to_string();
-    let body = body(kind, model, &task);
+    let body = body(kind, &model_for(&c, model), &task);
     let mut tries = if kind == Kind::DeepSeek { 2 } else { 1 };
     loop {
         tries -= 1;
-        let r = call(kind, &key, path(kind), Some(&body), RUN, cancel)?;
+        let r = call(&c, path(kind), Some(&body), RUN, cancel)?;
         match answer(kind, &r) {
             Some(a) if a.trim().is_empty() && tries > 0 => continue,
-            a => return reply(a.ok_or(w.failed)?),
+            a => return reply(&a.ok_or(w.failed)?),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::catalog::WORKERS;
     use super::*;
     #[test]
     fn fixed_messages_hand_over() {
@@ -483,72 +466,6 @@ mod tests {
         }
         assert_eq!(words(Kind::Groq).refused, "Your Groq key was refused");
         assert!(words(Kind::OpenRouter).missing.starts_with("Sign in"));
-    }
-    #[test]
-    fn catalogs() {
-        let list = json!({"data": [
-            {"id": "gpt-6-luna"}, {"id": "gpt-4"}, {"id": "gpt-6-audio"}, {"id": "dall-e-3"},
-            {"id": "gpt-6.3-astra"}, {"id": "gpt-6-luna\" --x"}
-        ]});
-        let ids: Vec<_> = models(Kind::OpenAi, &list)
-            .into_iter()
-            .map(|m| m.id)
-            .collect();
-        assert_eq!(ids, ["gpt-6-luna", "gpt-6.3-astra"]);
-        let list = json!({"data": [
-            {"id": "models/gemini-4-flash"}, {"id": "models/gemini-embedding-2"}
-        ]});
-        assert_eq!(models(Kind::Gemini, &list)[0].id, "gemini-4-flash");
-        let list = json!({"data": [
-            {"id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5"},
-            {"id": "claude-3-haiku-20240307"}
-        ]});
-        let m = models(Kind::Anthropic, &list);
-        assert_eq!(
-            (m.len(), m[0].name.as_str(), m[0].cost),
-            (1, "Claude Haiku 5.5", 0)
-        );
-        let list = json!({"data": [
-            {"id": "openai/gpt-oss-120b", "supported_parameters": ["structured_outputs"],
-             "pricing": {"prompt": "0.0000001"}},
-            {"id": "qwen/qwen3.8-27b:free", "name": "Qwen 3.8 (free)",
-             "supported_parameters": ["structured_outputs", "response_format"],
-             "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
-             "pricing": {"prompt": "0"}},
-            {"id": "x/image:free", "supported_parameters": ["structured_outputs"],
-             "architecture": {"output_modalities": ["image"]}, "pricing": {"prompt": "0"}},
-            {"id": "x/loose", "supported_parameters": ["response_format"],
-             "pricing": {"prompt": "0"}}
-        ]});
-        let m = models(Kind::OpenRouter, &list);
-        let ids: Vec<_> = m.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["qwen/qwen3.8-27b:free", "openai/gpt-oss-120b"]);
-        assert_eq!(m[0].detail, "Free");
-        assert_eq!(Kind::OpenRouter.billing(&m[0].id), crate::Billing::Free);
-        assert_eq!(crate::cheapest(&m).unwrap().id, "qwen/qwen3.8-27b:free");
-        let list = json!({"data": [
-            {"id": "mistral-small-latest", "name": "mistral-small-2506",
-             "capabilities": {"completion_chat": true}},
-            {"id": "mistral-small-2506", "name": "mistral-small-2506",
-             "capabilities": {"completion_chat": true}},
-            {"id": "mistral-embed", "capabilities": {"completion_chat": false}},
-            {"id": "mistral-tiny-2312", "capabilities": {"completion_chat": true},
-             "deprecation": "2026-01-01"},
-            {"id": "codestral-latest", "capabilities": {"completion_chat": true}}
-        ]});
-        let ids: Vec<_> = models(Kind::Mistral, &list)
-            .into_iter()
-            .map(|m| m.id)
-            .collect();
-        assert_eq!(ids, ["mistral-small-latest"]);
-        let list = json!({"data": [
-            {"id": "grok-4.7"}, {"id": "grok-imagine-image-2.0"}, {"id": "grok-voice-3.0"},
-            {"id": "grok-4.20-multi-agent-0309"}
-        ]});
-        assert_eq!(models(Kind::Xai, &list).len(), 1);
-        let list = json!({"data": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]});
-        let m = models(Kind::DeepSeek, &list);
-        assert_eq!(crate::cheapest(&m).unwrap().id, "deepseek-flash");
     }
     #[test]
     fn requests_ask_for_strict_json_only() {
@@ -604,9 +521,12 @@ mod tests {
     #[test]
     fn answers() {
         let r = json!({"choices": [{"message": {"content": "{\"text\":\"Hi\"}"}}]});
-        assert_eq!(answer(Kind::Groq, &r), Some("{\"text\":\"Hi\"}"));
+        assert_eq!(answer(Kind::Groq, &r), Some("{\"text\":\"Hi\"}".into()));
         let r = json!({"content": [{"type": "text", "text": "{\"text\":\"Hi\"}"}], "stop_reason": "end_turn"});
-        assert_eq!(answer(Kind::Anthropic, &r), Some("{\"text\":\"Hi\"}"));
+        assert_eq!(
+            answer(Kind::Anthropic, &r),
+            Some("{\"text\":\"Hi\"}".into())
+        );
         let r = json!({"content": [{"type": "text", "text": "no"}], "stop_reason": "refusal"});
         assert_eq!(answer(Kind::Anthropic, &r), None);
         let r = json!({"choices": [{"message": {"content": null, "refusal": "no"}}]});
@@ -615,8 +535,36 @@ mod tests {
             {"type": "reasoning", "summary": []},
             {"type": "message", "content": [{"type": "output_text", "text": "{\"text\":\"Hi\"}"}]}
         ]});
-        assert_eq!(answer(Kind::Xai, &r), Some("{\"text\":\"Hi\"}"));
+        assert_eq!(answer(Kind::Xai, &r), Some("{\"text\":\"Hi\"}".into()));
         let r = json!({"output": [{"type": "message", "content": [{"type": "refusal", "refusal": "no"}]}]});
         assert_eq!(answer(Kind::Xai, &r), None);
+        let r = json!({"choices": [{"message": {"content": {"text": "Hi"}}}]});
+        assert_eq!(
+            answer(Kind::Cloudflare, &r),
+            Some("{\"text\":\"Hi\"}".into())
+        );
+    }
+    #[test]
+    fn services_at_the_users_address() {
+        let azure = Place {
+            base: "https://r.openai.azure.com/openai/v1".into(),
+            model: Some("Rewriter-Prod".into()),
+        };
+        let c = Client::new(Kind::Azure, "key-0123456789", Some(azure));
+        assert_eq!(
+            headers(c.kind, &c.key)[0],
+            ("api-key", "key-0123456789".into())
+        );
+        assert_eq!(model_for(&c, "stale"), "Rewriter-Prod");
+        assert_eq!(
+            body(Kind::Azure, "Rewriter-Prod", "{}")["response_format"]["json_schema"]["strict"],
+            true
+        );
+        let cf = Client::new(Kind::Cloudflare, "key-0123456789", None);
+        assert_eq!(model_for(&cf, WORKERS[0].0), format!("@{}", WORKERS[0].0));
+        assert_eq!(
+            body(Kind::Cloudflare, "@x", "{}")["response_format"]["type"],
+            "json_object"
+        );
     }
 }

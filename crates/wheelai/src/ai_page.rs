@@ -11,7 +11,7 @@ pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
         Kind::Codex | Kind::OpenAi => &CODEX,
         Kind::Copilot => &COPILOT,
         Kind::Gemini | Kind::Antigravity => &GOOGLE,
-        Kind::OpenRouter => &CLOUD,
+        Kind::OpenRouter | Kind::Azure | Kind::Cloudflare | Kind::Compatible => &CLOUD,
         Kind::Groq | Kind::Anthropic | Kind::Mistral | Kind::DeepSeek | Kind::Xai => {
             &crate::icons::KEY
         }
@@ -33,7 +33,7 @@ fn web_link(p: Paint, words: &'static str, name: String, url: &'static str) -> E
 /// Under an AI that takes a key: a masked field to paste it into, and where to get one.
 fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
     let save = |s: &mut State| s.save_ai_key();
-    let field = secret_input(&s.key.input, BODY)
+    let secret = secret_input(&s.key.input, BODY)
         .key("key-input")
         .label(format!("{} key", kind.name()))
         .placeholder("Paste your key", p.t.text_secondary)
@@ -62,17 +62,27 @@ fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
         .pb(14.)
         .child(note(
             p,
-            "WheelAI checks the key, then keeps it in your system's password store. It's sent only to this AI.",
-        ))
-        .child(
-            line()
-                .gap(8.)
-                .child(field)
-                .child(act)
-                .child(quiet_tool(p, &CLOSE, "Cancel", |s: &mut State| {
-                    s.key = Default::default()
-                })),
-        );
+            match kind.ask() {
+                Some(_) => "WheelAI checks these, then keeps them in your system's password store. Your text and key go only to this address.",
+                None => "WheelAI checks the key, then keeps it in your system's password store. It's sent only to this AI.",
+            },
+        ));
+    if let Some(ask) = kind.ask() {
+        c = c.child(field(p, "key-address", &s.key.address, ask.address, |s| {
+            &mut s.key.address
+        }));
+        if let Some(model) = ask.model {
+            c = c.child(field(p, "key-model", &s.key.model, model, |s| {
+                &mut s.key.model
+            }));
+        }
+    }
+    c = c.child(line().gap(8.).child(secret).child(act).child(quiet_tool(
+        p,
+        &CLOSE,
+        "Cancel",
+        |s: &mut State| s.key = Default::default(),
+    )));
     if let Some(e) = s.key.error {
         c = c.child(status(p, e, p.warn))
     }

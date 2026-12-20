@@ -2,7 +2,7 @@
 use super::*;
 use crate::ui::*;
 use ai::{Account, Billing, Door, Kind, Model};
-use rune::{El, PopupItem, PopupMenu, SecretInput, Tx};
+use rune::{El, PopupItem, PopupMenu, SecretInput, TextEdit, Tx};
 use wheelai_core::Ai;
 
 /// Where an AI stands with this account.
@@ -13,10 +13,13 @@ pub enum Link {
     Failed(&'static str),
 }
 /// A key being pasted on the AI page. The field is masked, never copied and wiped when dropped.
+/// An AI without a fixed address also takes its address and, for some, a model.
 #[derive(Default)]
 pub struct KeyEntry {
     pub kind: Option<Kind>,
     pub input: SecretInput,
+    pub address: TextEdit,
+    pub model: TextEdit,
     pub busy: bool,
     pub error: Option<&'static str>,
 }
@@ -255,12 +258,22 @@ impl State {
             self.key.error = Some("Paste your key first");
             return;
         }
+        if kind.ask().is_some() && self.key.address.text.trim().is_empty() {
+            self.key.error = Some(match kind {
+                Kind::Cloudflare => "Enter your account ID first",
+                _ => "Enter the address first",
+            });
+            return;
+        }
         let key = self.key.input.take_secret();
+        let address = self.key.address.text.clone();
+        let model = self.key.model.text.clone();
         self.key.busy = true;
         self.key.error = None;
         let h = self.handle();
         std::thread::spawn(move || {
-            let result = key.expose_secret(|k| ai::add_key(kind, k, &AtomicBool::new(false)));
+            let result = key
+                .expose_secret(|k| ai::add_key(kind, k, &address, &model, &AtomicBool::new(false)));
             drop(key);
             h.update(move |s, tx| {
                 tx.animated();

@@ -1,7 +1,8 @@
 //! AI providers. Apps: the Codex CLI, the GitHub Copilot CLI and the Google Antigravity CLI, each a
 //! signed executable run with every tool switched off or denied. Keys: OpenRouter, Groq, Gemini,
-//! OpenAI, Anthropic, Mistral, DeepSeek and xAI over their official HTTPS APIs, with the user's
-//! key kept in the system's key safe.
+//! OpenAI, Anthropic, Mistral, DeepSeek and xAI over their official HTTPS APIs. Addresses as well
+//! as keys: Azure OpenAI, Cloudflare Workers AI and any OpenAI-compatible service, HTTPS only.
+//! Keys and addresses are kept in the system's key safe.
 //!
 //! Selected text travels on stdin as JSON data, never as an argument. Each request runs with a
 //! cleared environment, and replies are checked before use: a reply that is malformed, uses a
@@ -15,10 +16,11 @@ mod keys;
 mod kind;
 mod net;
 mod openrouter;
+mod place;
 #[cfg(windows)]
 mod win;
 pub use acp::shutdown;
-pub use kind::{Billing, Door, Kind, handover};
+pub use kind::{Ask, Billing, Door, Kind, handover};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -109,17 +111,25 @@ pub fn sign_in(kind: Kind, open: &dyn Fn(String), cancel: &AtomicBool) -> Check<
         _ => Err("Add a key instead"),
     }
 }
-/// Checks a pasted key with its provider, saves it to the key safe and returns the account.
-pub fn add_key(kind: Kind, key: &str, cancel: &AtomicBool) -> Check<Account> {
+/// Checks a pasted key with its provider, saves it to the key safe and returns the account. An
+/// AI that [asks](Kind::ask) for an address checks and saves that too; others ignore it.
+pub fn add_key(
+    kind: Kind,
+    key: &str,
+    address: &str,
+    model: &str,
+    cancel: &AtomicBool,
+) -> Check<Account> {
     if kind.door() != Door::Key {
         return Err("This AI doesn't use a key");
     }
-    api::add_key(kind, key, cancel)
+    api::add_key(kind, key, address, model, cancel)
 }
-/// Deletes the saved key for this AI, if it has one. App sign-ins stay with their app.
+/// Deletes the saved key, and any address, for this AI. App sign-ins stay with their app.
 pub fn forget(kind: Kind) -> Check<()> {
     match kind.door() {
         Door::App => Ok(()),
+        _ if kind.ask().is_some() => keys::forget(kind.id()).and(place::forget(kind)),
         _ => keys::forget(kind.id()),
     }
 }

@@ -126,13 +126,14 @@ fn ai_id(id: &str) -> bool {
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
-/// A model id as the providers spell them, such as `gpt-6-luna` or
-/// `meta-llama/llama-4-scout:free`: short, lowercase and punctuation-light. Empty is allowed.
+/// A model id as the providers spell them, such as `gpt-6-luna`,
+/// `meta-llama/llama-4-scout:free` or an Azure deployment named `Rewriter-Prod`: short, plain
+/// letters and digits, and light on punctuation. Empty is allowed.
 pub fn model_id(id: &str) -> bool {
     id.len() <= 128
-        && id.chars().all(|c| {
-            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.' | '_' | '/' | ':')
-        })
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '/' | ':'))
 }
 impl Default for Preferences {
     fn default() -> Self {

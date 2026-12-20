@@ -43,6 +43,15 @@ impl Billing {
     }
 }
 
+/// What an AI without a fixed address asks for besides its key, as the hints of its fields.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Ask {
+    /// Where the AI lives.
+    pub address: &'static str,
+    /// The model to use, for services that can't list their own or that name them per user.
+    pub model: Option<&'static str>,
+}
+
 /// An AI that runs actions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -57,10 +66,13 @@ pub enum Kind {
     Mistral,
     DeepSeek,
     Xai,
+    Azure,
+    Cloudflare,
+    Compatible,
 }
 impl Kind {
     /// Every AI, in the order the AI page offers them.
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 14] = [
         Kind::Codex,
         Kind::Copilot,
         Kind::Antigravity,
@@ -72,6 +84,9 @@ impl Kind {
         Kind::Mistral,
         Kind::DeepSeek,
         Kind::Xai,
+        Kind::Azure,
+        Kind::Cloudflare,
+        Kind::Compatible,
     ];
     /// Its place in [`Kind::ALL`].
     pub fn index(self) -> usize {
@@ -90,6 +105,9 @@ impl Kind {
             Kind::Mistral => "mistral",
             Kind::DeepSeek => "deepseek",
             Kind::Xai => "xai",
+            Kind::Azure => "azure",
+            Kind::Cloudflare => "cloudflare",
+            Kind::Compatible => "openai-compatible",
         }
     }
     pub fn name(self) -> &'static str {
@@ -105,6 +123,9 @@ impl Kind {
             Kind::Mistral => "Mistral",
             Kind::DeepSeek => "DeepSeek",
             Kind::Xai => "xAI Grok",
+            Kind::Azure => "Azure OpenAI",
+            Kind::Cloudflare => "Cloudflare Workers AI",
+            Kind::Compatible => "Other (OpenAI-compatible)",
         }
     }
     /// The AI with this id; one this build doesn't know is never used.
@@ -123,7 +144,7 @@ impl Kind {
         match self {
             Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
             Kind::OpenRouter if model.ends_with(":free") => Billing::Free,
-            Kind::Groq | Kind::Gemini => Billing::Mixed,
+            Kind::Groq | Kind::Gemini | Kind::Cloudflare => Billing::Mixed,
             _ => Billing::PerUse,
         }
     }
@@ -139,6 +160,9 @@ impl Kind {
             Kind::Mistral => "Mistral AI",
             Kind::DeepSeek => "DeepSeek, in China",
             Kind::Xai => "xAI",
+            Kind::Azure => "Microsoft, in your Azure resource",
+            Kind::Cloudflare => "Cloudflare",
+            Kind::Compatible => "the service at the address you gave",
         }
     }
     /// Where to create a key, for AIs that take one.
@@ -151,6 +175,26 @@ impl Kind {
             Kind::Mistral => Some("https://console.mistral.ai/api-keys"),
             Kind::DeepSeek => Some("https://platform.deepseek.com/api_keys"),
             Kind::Xai => Some("https://console.x.ai/team/default/api-keys"),
+            Kind::Azure => Some("https://ai.azure.com"),
+            Kind::Cloudflare => Some("https://dash.cloudflare.com/profile/api-tokens"),
+            _ => None,
+        }
+    }
+    /// What an AI needs besides its key, when it has no fixed address.
+    pub fn ask(self) -> Option<Ask> {
+        match self {
+            Kind::Azure => Some(Ask {
+                address: "Endpoint, such as https://name.openai.azure.com",
+                model: Some("Deployment name"),
+            }),
+            Kind::Cloudflare => Some(Ask {
+                address: "Account ID",
+                model: None,
+            }),
+            Kind::Compatible => Some(Ask {
+                address: "Address, such as https://api.example.com/v1",
+                model: Some("Model, if the service doesn't list its own"),
+            }),
             _ => None,
         }
     }
@@ -178,6 +222,15 @@ impl Kind {
                 "Low prices, pay per use. DeepSeek keeps your text on its servers in China."
             }
             Kind::Xai => "Grok, pay per use, billed apart from X and SuperGrok plans.",
+            Kind::Azure => {
+                "Your organization's own Azure OpenAI, pay per use. Needs its endpoint and a deployment name."
+            }
+            Kind::Cloudflare => {
+                "A free daily allowance, then pay per use. Needs your Cloudflare account ID and an API token for Workers AI."
+            }
+            Kind::Compatible => {
+                "Any service that speaks the OpenAI API. It sees your text and key, so use one you trust."
+            }
         }
     }
 }
