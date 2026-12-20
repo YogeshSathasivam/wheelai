@@ -61,6 +61,8 @@ struct State {
     /// Until when each AI rests after a limit or a busy reply, so the others go first.
     resting: [Option<Instant>; ai::Kind::ALL.len()],
     key: providers::KeyEntry,
+    /// The AI being dragged to a new place on the list.
+    reorder: Option<providers::Reorder>,
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
@@ -153,6 +155,7 @@ impl State {
             status,
             links: std::array::from_fn(|_| providers::Link::Checking),
             resting: [None; ai::Kind::ALL.len()],
+            reorder: None,
             key: providers::KeyEntry::default(),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
@@ -383,8 +386,26 @@ const SCENES: &[Scene] = &[
     ("actions", |s| s.tab = Tab::Actions),
     ("ai", |s| {
         s.tab = Tab::Ai;
+        s.settings.ais = ["codex", "openrouter", "copilot"]
+            .map(wheelai_core::Ai::new)
+            .into();
         #[cfg(debug_assertions)]
         providers::preview(s)
+    }),
+    // Codex dragged partway down past OpenRouter.
+    ("drag", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["codex", "openrouter", "copilot"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        #[cfg(debug_assertions)]
+        providers::preview(s);
+        s.reorder = Some(providers::Reorder {
+            kind: ai::Kind::Codex,
+            from: 0,
+            to: 1,
+            dy: 70.,
+        })
     }),
     // A free OpenRouter account first, with a Groq key being pasted as its backup.
     ("keys", |s| {

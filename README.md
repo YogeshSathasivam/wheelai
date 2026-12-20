@@ -37,9 +37,10 @@ Gemini**, **OpenAI** or **Anthropic**. There is no WheelAI account, server or su
 - **Translate.** Pick a language each time or always use one.
 - **Works where you write.** Native text fields, browsers and Electron apps such as Teams and
   Slack.
-- **Choose your AIs and models.** List the AIs you have in the order to try them, each with the
-  cheapest model by default. When the first is offline, signed out or out of usage, the next one
-  runs the action. **Use free options first** tries plans and free AIs before paid ones.
+- **Choose your AIs and models.** List the AIs you have in the order to try them (drag a row by its
+  handle, or use the arrow keys), each with the cheapest model by default. When the first is
+  offline, signed out, busy or out of usage, the next one runs the action. **Use free options
+  first** tries plans and free AIs before paid ones.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
 
 ## Install

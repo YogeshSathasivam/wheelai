@@ -1,7 +1,7 @@
 //! The AI page: the user's AIs in the order they run, and the ones they can add.
 use super::*;
 use crate::install::{instructions, setup, version_note};
-use crate::providers::{Link, cost_word};
+use crate::providers::{Link, ROW, cost_word};
 use crate::ui::*;
 use ai::{Account, Door, Kind};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
@@ -140,45 +140,66 @@ fn model_button(s: &State, p: Paint, kind: Kind) -> El {
         .child(text(m.name).font(MEDIUM).color(p.t.text).a11y_hidden())
         .child(icon(&CHEVRON, 12.).color(p.t.text_secondary))
 }
-/// An AI on the list, with how to fix it when it can't run actions.
+/// An AI on the list, with how to fix it when it can't run actions. What opens under the row
+/// lines up with its name, past the drag handle when there is one.
 fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     let row = provider_row(s, p, kind, at, of);
-    if s.key.kind == Some(kind) {
-        return col()
-            .key(format!("provider-{}", kind.id()))
-            .child(row)
-            .child(key_entry(s, p, kind));
-    }
-    let Link::Failed(e) = s.link(kind) else {
+    let under = if s.key.kind == Some(kind) {
+        key_entry(s, p, kind)
+    } else if let Link::Failed(e) = s.link(kind) {
+        if let Some(setup) = setup(kind, e) {
+            instructions(p, kind, setup)
+        } else if let Some(n) = version_note(kind, e) {
+            note(p, n).pl(44.).pr(14.).pb(14.)
+        } else {
+            return row;
+        }
+    } else {
         return row;
     };
-    let mut c = col().key(format!("provider-{}", kind.id())).child(row);
-    if let Some(setup) = setup(kind, e) {
-        c = c.child(instructions(p, kind, setup))
-    } else if let Some(n) = version_note(kind, e) {
-        c = c.child(note(p, n).pl(44.).pr(14.).pb(14.))
-    }
-    c
+    col()
+        .key(format!("provider-{}", kind.id()))
+        .child(row)
+        .child(under.ml(if of > 1 { GRIP_W } else { 0. }))
 }
-/// Up, down and remove, for an AI at place `at` of `of`.
-fn order(p: Paint, kind: Kind, at: usize, of: usize) -> El {
-    let mut r = line().gap(2.);
-    if at > 0 {
-        r = r.child(quiet_tool(p, &UP, "Move up", move |s: &mut State| {
-            s.move_ai(kind, true)
-        }))
+/// How far the drag handle moves a row's name along.
+const GRIP_W: f32 = 28.;
+/// A handle to drag the AI at place `at` of `of` to a new place, or move it with the arrow keys.
+fn grip(p: Paint, kind: Kind, at: usize, of: usize) -> El {
+    if of < 2 {
+        return el();
     }
-    if at + 1 < of {
-        r = r.child(quiet_tool(p, &DOWN, "Move down", move |s: &mut State| {
-            s.move_ai(kind, false)
-        }))
-    }
-    if of > 1 {
-        r = r.child(quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| {
-            s.remove_ai(kind)
-        }))
-    }
-    r
+    el().key(format!("grip-{}", kind.id()))
+        .role("button")
+        .label(format!(
+            "Move {}, place {} of {of}. Drag, or use the up and down arrow keys.",
+            kind.name(),
+            at + 1
+        ))
+        .help("Drag to change the order")
+        .focusable(true)
+        .size(24., 24.)
+        .radius(6.)
+        .center()
+        .hover_fill(p.t.control_track)
+        .focus_border(p.accent)
+        .border(1., rune::Color::TRANSPARENT)
+        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| {
+            if s.drag_ai(kind, d) {
+                tx.animated()
+            }
+        })
+        .on_key(move |s: &mut State, k: &rune::KeyEvent, tx: &mut Tx| {
+            let up = match k.key {
+                rune::Key::Up => true,
+                rune::Key::Down => false,
+                _ => return false,
+            };
+            tx.animated();
+            s.move_ai(kind, up);
+            true
+        })
+        .child(icon(&GRIP, 14.).color(p.t.text_secondary).a11y_hidden())
 }
 fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     let (detail, trailing) = match s.link(kind) {
@@ -218,13 +239,20 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     } else {
         format!("Backup {at}")
     };
+    let remove = if of > 1 {
+        quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| s.remove_ai(kind))
+    } else {
+        el()
+    };
     row()
         .key(kind.id())
         .min_h(56.)
-        .px(14.)
+        .pl(if of > 1 { 6. } else { 14. })
+        .pr(14.)
         .py(10.)
         .gap(12.)
         .center_y()
+        .child(grip(p, kind, at, of))
         .child(icon(glyph_for(kind), 18.).color(p.t.text))
         .child(
             col()
@@ -235,7 +263,7 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
                 .child(note(p, detail)),
         )
         .child(trailing)
-        .child(order(p, kind, at, of))
+        .child(remove)
 }
 /// An AI not on the list yet: what it costs, who sees the text, and how it's added.
 fn addable(p: Paint, kind: Kind) -> El {
@@ -270,11 +298,26 @@ fn addable(p: Paint, kind: Kind) -> El {
 }
 pub fn page(s: &State, p: Paint) -> Page {
     let listed = s.listed();
-    let of = listed.len();
-    let rows: Vec<El> = listed
+    let mut shown = listed.clone();
+    if let Some(r) = s.reorder {
+        r.apply(&mut shown)
+    }
+    let of = shown.len();
+    let rows: Vec<El> = shown
         .iter()
         .enumerate()
-        .map(|(at, k)| provider(s, p, *k, at, of))
+        .map(|(at, k)| {
+            let row = provider(s, p, *k, at, of);
+            match s.reorder {
+                Some(r) if r.kind == *k => row
+                    .offset(0., r.dy - (r.to as f32 - r.from as f32) * ROW)
+                    .raise()
+                    .fill(p.t.card)
+                    .radius(10.)
+                    .shadow(8., 24., p.t.shadow),
+                _ => row,
+            }
+        })
         .collect();
     let mut page = Page::new()
         .child(note(
