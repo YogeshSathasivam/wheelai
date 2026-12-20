@@ -502,6 +502,8 @@ macOS.
 | # | Scenario | Expected |
 | --- | --- | --- |
 | F1 | Nothing selected | "Select some text first" |
+| F1a | Nothing selected, wheel shortcut, then Enter or a digit | The message holds the keyboard; the key closes it and the app is unchanged |
+| F1b | VS Code with `editor.accessibilitySupport` off, text selected | "In VS Code, set Editor: Accessibility Support to on" |
 | F2 | Password field (Windows Security, a browser `type=password`) | "Password fields are never read", read nothing |
 | F3 | Elevated app (Task Manager, Regedit, an admin PowerShell, an elevated VS) | "WheelAI can't reach apps running as administrator" |
 | F4 | A terminal (Windows Terminal, conhost, VS Code terminal) | "WheelAI doesn't edit terminals" |

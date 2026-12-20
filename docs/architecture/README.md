@@ -170,7 +170,9 @@ it. The wedges bloom open one after another, and the picked action's name shows 
 the wheel, so the pointer stays at the wheel's centre. The arrow keys pull the pick one wedge
 towards their side of the wheel (Tab steps clockwise), and each wedge shows its number by its
 icon, so a pick by key needs no pointer. The Actions page uses the same Orbit to arrange the
-wheel, and the list view and prompts show a small Orbit looking at them.
+wheel, and the list view and prompts show a small Orbit looking at them. When the shortcut can't
+open the wheel (nothing selected, say), the message that says why holds the keyboard until any
+key closes it, so a Return or digit meant for the wheel never reaches the app.
 
 `mascot.rs` draws Orbit from vector shapes (plate, wedges, face, eyes) so each part moves on its
 own, at any size. Its moods:
@@ -393,7 +395,8 @@ The exe is its own installer and uninstaller (`setup.rs`).
   name, before any text is read.
 - `text.rs`: the focused element's `TextPattern` selection, after checking that it belongs to the
   window in front and isn't a password. Only the selected range is read. A read from VS Code's
-  editor that may be cut short (`monaco.rs`, shared with macOS) is refused.
+  editor that may be cut short (`monaco.rs`, shared with macOS) is refused, and one that shows
+  nothing because VS Code's accessibility support is off says how to turn it on.
 - `write.rs`: rung R1 sends `EM_REPLACESEL` to classic edit windows, an undoable edit; anything
   else gets rung R3, a paste. Before writing, the selection must still be the captured one; after,
   the field is read back, and for a paste read again a moment later to make sure it stayed.

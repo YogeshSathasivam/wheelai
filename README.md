@@ -149,6 +149,10 @@ After that, Home greets you and shows a new tip each time you open it.
 The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
 appears when the text is replaced, and Orbit's eyes close while it's paused.
 
+If the shortcut can't open the wheel, a short message says why, and any key closes it without
+touching your text. In VS Code, set **Editor: Accessibility Support** to **on** in Settings so
+WheelAI can read your selection; WheelAI tells you when it's off.
+
 ## Updates
 
 Release builds check GitHub every few hours, download a new version, verify it and install it

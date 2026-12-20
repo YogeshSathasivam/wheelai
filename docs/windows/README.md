@@ -352,7 +352,8 @@ arm64 (D3):
 - [x] R3 (D1) with clipboard staging.
 - [x] The Chromium wake-up; terminal refusal on macOS (D10).
 - [x] VS Code paging rule. Built as a guard instead: VS Code shows assistive apps only part of a long
-  selection, so a read that may be elided is refused with "Select a shorter passage" (both
+  selection, so a read that may be elided is refused with "Select a shorter passage", and an
+  editor showing nothing asks to turn on its accessibility support (both
   systems, `monaco.rs`).
 - [x] The floating button, polled every 250 ms on the UIA worker instead of through events.
 
