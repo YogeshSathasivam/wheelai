@@ -45,6 +45,10 @@ fn condense(id: &str) -> bool {
 }
 impl State {
     pub fn display(&mut self, mode: Mode) {
+        self.present(mode, false)
+    }
+    /// Shows `mode`, taking the keyboard while the user picks, or when `hold`.
+    fn present(&mut self, mode: Mode, hold: bool) {
         let Some(overlay) = &self.overlay else { return };
         let stage = match mode {
             Mode::Floating => Stage::Floating,
@@ -55,7 +59,7 @@ impl State {
             Mode::Message(_, Some(_)) => Stage::Fix,
             _ => Stage::Note,
         };
-        let keys = stage == Stage::Picking;
+        let keys = stage == Stage::Picking || hold;
         let input = matches!(mode, Mode::Input(_));
         let actions = self
             .settings
@@ -160,6 +164,11 @@ impl State {
     pub fn message(&mut self, msg: &str) {
         self.display(Mode::Message(msg.into(), crate::status::Fix::of(msg)))
     }
+    /// Says why the wheel can't open, holding the keyboard: the user expects the wheel and may
+    /// already be pressing Return or a digit, which would otherwise type over their selection.
+    fn refuse(&mut self, msg: &str) {
+        self.present(Mode::Message(msg.into(), crate::status::Fix::of(msg)), true)
+    }
     /// Takes the step a message offered.
     pub fn fix(&mut self, fix: crate::status::Fix) {
         self.hide();
@@ -209,6 +218,7 @@ impl State {
         } else {
             match wheelai_platform::capture(&self.settings.excluded).and_then(Transaction::begin) {
                 Ok(tx) => self.pending = Some(tx),
+                Err(e) if id == "wheel" => return self.refuse(e),
                 Err(e) => return self.message(e),
             }
         }
