@@ -295,6 +295,10 @@ fn find(excluded: &[String], patient: bool) -> Check<Marker> {
     let focus = focus(excluded, patient)?;
     let r = range(&focus.field).map_err(|_| "Select some text first")?;
     if r.length == 0 {
+        // VS Code's editor shows nothing at all while its accessibility support is off.
+        if crate::monaco::editor(&classes(&focus.field)) && total(&focus.field) == Some(0) {
+            return Err(crate::monaco::HIDDEN);
+        }
         return Err("Select some text first");
     }
     if r.length > 20000 {
@@ -351,7 +355,11 @@ fn around(field: &CFType, span: CFRange) -> Around {
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
     let Marker { focus, range: r } = find(excluded, true)?;
     let content = read(&focus.field, r)?;
-    if crate::monaco::partial(&classes(&focus.field), &content) {
+    let classes = classes(&focus.field);
+    if crate::monaco::hidden(&classes, &content) {
+        return Err(crate::monaco::HIDDEN);
+    }
+    if crate::monaco::partial(&classes, &content) {
         return Err(crate::monaco::REFUSED);
     }
     validate_text(&content)?;
