@@ -135,7 +135,7 @@ fn words(p: Paint, s: &str) -> El {
     label(p, s.to_string())
         .key(format!("words-{s}"))
         .max_w(260.)
-        .truncate()
+        .max_lines(2)
         .transition(
             Transition::asymmetric(
                 Transition::offset(0., 8.).combined(Transition::opacity()),

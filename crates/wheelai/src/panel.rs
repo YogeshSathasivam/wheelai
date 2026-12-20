@@ -113,6 +113,14 @@ impl Panel {
                 "Sample result".into(),
             ),
             "message" => Mode::Message("Select some text first".into(), None),
+            "hint" => Mode::Message(
+                "In VS Code, set Editor: Accessibility Support to on".into(),
+                None,
+            ),
+            "access" => Mode::Message(
+                "Allow Accessibility for WheelAI in System Settings".into(),
+                Fix::of("Allow Accessibility"),
+            ),
             "fix" => Mode::Message("Install the Codex CLI".into(), Fix::of("Install the Codex")),
             _ => Mode::Floating,
         };

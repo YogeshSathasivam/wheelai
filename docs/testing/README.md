@@ -53,6 +53,9 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
   --window "WheelAI actions" --script steps.json --at 1 --snap wheel.png --scale 1
 ```
 
+Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `busy`, `done`, `failed`,
+`message`, `hint` and `access` (long messages, which wrap onto a second line).
+
 ## Testing by hand
 
 - **Accessibility follows the signature.** Every rebuild is a new app to macOS. After installing
