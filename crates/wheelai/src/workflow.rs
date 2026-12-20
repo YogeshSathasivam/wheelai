@@ -211,9 +211,17 @@ impl State {
             }
         }
         if id == "wheel" {
+            self.prewarm();
             self.wheel()
         } else {
             self.run(id, "")
+        }
+    }
+    /// While the user picks an action or types an instruction, the AI that will run it gets
+    /// ready.
+    fn prewarm(&self) {
+        if let Some((kind, _)) = self.route().ok().and_then(|r| r.into_iter().next()) {
+            ai::prewarm(kind)
         }
     }
     fn selection(&self) -> Option<String> {
@@ -232,6 +240,7 @@ impl State {
         if input.is_empty()
             && (id == "custom" || id == "translate" && self.settings.language.is_empty())
         {
+            self.prewarm();
             return self.display(Mode::Input(id.into()));
         }
         let instruction = match self.settings.instruction(id, input) {

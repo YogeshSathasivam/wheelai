@@ -301,7 +301,28 @@ pub(crate) fn catalog(cancel: &AtomicBool) -> Check<(String, Value)> {
     })
 }
 pub(crate) fn ask(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
-    with(cancel, |w| w.ask(model, prompt, cancel))
+    let answer = with(cancel, |w| w.ask(model, prompt, cancel));
+    // The next action's session is made now, while the user reads this one.
+    if answer.is_ok() {
+        prewarm()
+    }
+    answer
+}
+static WARMING: AtomicBool = AtomicBool::new(false);
+/// Starts Copilot, or makes its next session, in the background, so an action that's about to
+/// run doesn't wait for either. Sends nothing to the model.
+pub fn prewarm() {
+    if WARMING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    thread::spawn(|| {
+        let cancel = AtomicBool::new(false);
+        let _ = with(&cancel, |w| {
+            w.used = Instant::now();
+            w.prepare(Instant::now() + Duration::from_secs(30), &cancel)
+        });
+        WARMING.store(false, Ordering::Release)
+    });
 }
 /// Ends the warm Copilot now, as on quit or sign-out.
 pub fn shutdown() {

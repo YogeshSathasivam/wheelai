@@ -123,6 +123,13 @@ pub fn forget(kind: Kind) -> Check<()> {
 pub fn forget_all() -> Check<()> {
     Kind::ALL.iter().try_for_each(|k| forget(*k))
 }
+/// Gets this AI ready for an action that's about to run, when it has anything to get ready:
+/// Copilot starts in the background. Sends no text anywhere.
+pub fn prewarm(kind: Kind) {
+    if kind == Kind::Copilot {
+        warm::prewarm()
+    }
+}
 /// The cheapest model, preferring the Luna family among equals, then the provider's own order.
 pub fn cheapest(models: &[Model]) -> Option<&Model> {
     models
