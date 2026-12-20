@@ -54,10 +54,11 @@ Checked on Windows 11 build 26300, x64, on 19 December 2026.
   a shorter passage". A real "…" in a VS Code selection is refused too. The same guard runs on
   macOS, which had the same gap.
   - Checked on VS Code 1.151: with `editor.accessibilitySupport` "off", or "auto" with no screen
-    reader, the editor shows assistive apps no text and no selection (in Safari, the word
-    `vscode-placeholder`). When Monaco's field shows nothing else, WheelAI says "In VS Code, set
-    Editor: Accessibility Support to on" instead of "Select some text first". With "on" a
-    rewrite works end to end. In extension
+    reader, the editor shows assistive apps none of its text and no selection: an empty field,
+    which Chromium fills with the field's own label ("The editor is not accessible at this
+    time…"), or in Safari the word `vscode-placeholder`. When Monaco's field shows only that,
+    WheelAI says "In VS Code, set Editor: Accessibility Support to on" instead of "Select some
+    text first". With "on" a rewrite works end to end. In extension
     webviews, a `textarea` and a `contenteditable` with `role="textbox"` (as chat boxes use) are
     rewritten through paste; a bare `contenteditable` with no role shows as a Group and is
     refused.

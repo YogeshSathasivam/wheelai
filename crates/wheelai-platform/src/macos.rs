@@ -209,6 +209,12 @@ fn reveal(root: &CFType, pid: i32, patient: bool) -> Check<CFType> {
     Err("Click into some text first")
 }
 /// A web field's DOM classes, space-separated; empty outside web content.
+/// The field's accessible label, its ARIA label on the web.
+fn label(field: &CFType) -> String {
+    attr(field, "AXDescription")
+        .and_then(string)
+        .unwrap_or_default()
+}
 fn classes(field: &CFType) -> String {
     let Some(list) = attr(field, "AXDOMClassList")
         .ok()
@@ -295,8 +301,11 @@ fn find(excluded: &[String], patient: bool) -> Check<Marker> {
     let focus = focus(excluded, patient)?;
     let r = range(&focus.field).map_err(|_| "Select some text first")?;
     if r.length == 0 {
-        // VS Code's editor shows nothing at all while its accessibility support is off.
-        if crate::monaco::editor(&classes(&focus.field)) && total(&focus.field) == Some(0) {
+        // VS Code's editor shows none of its text while its accessibility support is off.
+        let shown = attr(&focus.field, "AXValue").and_then(string);
+        if shown
+            .is_ok_and(|v| crate::monaco::hidden(&classes(&focus.field), &label(&focus.field), &v))
+        {
             return Err(crate::monaco::HIDDEN);
         }
         return Err("Select some text first");
@@ -356,7 +365,7 @@ pub fn capture(excluded: &[String]) -> Check<Snapshot> {
     let Marker { focus, range: r } = find(excluded, true)?;
     let content = read(&focus.field, r)?;
     let classes = classes(&focus.field);
-    if crate::monaco::hidden(&classes, &content) {
+    if crate::monaco::hidden(&classes, &label(&focus.field), &content) {
         return Err(crate::monaco::HIDDEN);
     }
     if crate::monaco::partial(&classes, &content) {

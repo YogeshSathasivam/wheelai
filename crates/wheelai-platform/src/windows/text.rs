@@ -181,15 +181,15 @@ fn field(
 }
 
 /// Nothing shows selected: "Select some text first", unless the field is VS Code's editor
-/// showing nothing at all, which means its accessibility support is off.
-fn nothing(classes: &str, pattern: &IUIAutomationTextPattern) -> &'static str {
+/// showing none of its text, which means its accessibility support is off.
+fn nothing(classes: &str, label: &str, pattern: &IUIAutomationTextPattern) -> &'static str {
     if !crate::monaco::editor(classes) {
         return NOTHING;
     }
     let whole = unsafe { pattern.DocumentRange() }
         .ok()
-        .and_then(|r| read(&r, 64));
-    if whole.is_some_and(|w| crate::monaco::hidden(classes, &w)) {
+        .and_then(|r| read(&r, 1001));
+    if whole.is_some_and(|w| crate::monaco::hidden(classes, label, &w)) {
         crate::monaco::HIDDEN
     } else {
         NOTHING
@@ -229,6 +229,9 @@ pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Foun
     if crate::terminals::is_web_terminal(&classes) {
         return Err(crate::terminals::REFUSED);
     }
+    let label = unsafe { element.CurrentName() }
+        .map(|n| String::from_utf16_lossy(&n))
+        .unwrap_or_default();
     let Some(pattern) = pattern else {
         return Err(if class == CHROMIUM {
             NO_FIELD
@@ -239,13 +242,14 @@ pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Foun
     if !unsafe { element.CurrentIsEnabled() }.is_ok_and(|e| e.as_bool()) {
         return Err(NOT_EDITABLE);
     }
-    let ranges = unsafe { pattern.GetSelection() }.map_err(|_| nothing(&classes, &pattern))?;
+    let ranges =
+        unsafe { pattern.GetSelection() }.map_err(|_| nothing(&classes, &label, &pattern))?;
     match unsafe { ranges.Length() }.unwrap_or(0) {
-        0 => return Err(nothing(&classes, &pattern)),
+        0 => return Err(nothing(&classes, &label, &pattern)),
         1 => {}
         _ => return Err("Select one passage"),
     }
-    let range = unsafe { ranges.GetElement(0) }.map_err(|_| nothing(&classes, &pattern))?;
+    let range = unsafe { ranges.GetElement(0) }.map_err(|_| nothing(&classes, &label, &pattern))?;
     let empty = unsafe {
         range.CompareEndpoints(
             TextPatternRangeEndpoint_Start,
@@ -253,10 +257,10 @@ pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Foun
             TextPatternRangeEndpoint_End,
         )
     }
-    .map_err(|_| nothing(&classes, &pattern))?
+    .map_err(|_| nothing(&classes, &label, &pattern))?
         == 0;
     if empty {
-        return Err(nothing(&classes, &pattern));
+        return Err(nothing(&classes, &label, &pattern));
     }
     let writable = writable(&element, &range);
     if !writable && unsafe { element.CurrentControlType() } == Ok(UIA_DocumentControlTypeId) {
@@ -264,7 +268,7 @@ pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Foun
         return Err(NOT_EDITABLE);
     }
     let text = read(&range, 20001).ok_or(NOTHING)?;
-    if crate::monaco::hidden(&classes, &text) {
+    if crate::monaco::hidden(&classes, &label, &text) {
         return Err(crate::monaco::HIDDEN);
     }
     if units(&text) > 20000 || crate::monaco::partial(&classes, &text) {

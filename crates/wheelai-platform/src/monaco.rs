@@ -3,9 +3,11 @@
 //! reader, it puts "…" in place of the middle. Pasting a rewrite of that over the real selection
 //! would delete text WheelAI never read, so such a read is refused, on both systems.
 //!
-//! With its accessibility support off (or "auto" with no screen reader), it shows them nothing:
-//! an empty field, or in Safari the word `vscode-placeholder`, whatever is selected. Then WheelAI
-//! says how to turn it on rather than "Select some text first".
+//! With its accessibility support off (or "auto" with no screen reader), it shows them none of
+//! the text, whatever is selected: an empty field, which Chromium on Windows fills with the
+//! field's label ("The editor is not accessible at this time…", in the user's language), or in
+//! Safari the word `vscode-placeholder`. Then WheelAI says how to turn it on rather than "Select
+//! some text first".
 
 pub(crate) const REFUSED: &str = "Select a shorter passage";
 pub(crate) const HIDDEN: &str = "In VS Code, set Editor: Accessibility Support to on";
@@ -22,11 +24,12 @@ pub(crate) fn editor(classes: &str) -> bool {
 pub(crate) fn partial(classes: &str, text: &str) -> bool {
     editor(classes) && text.contains('\u{2026}')
 }
-/// Whether a field with these DOM classes is Monaco with its accessibility support off: `text`
-/// is all it shows, the selection or the whole field.
-pub(crate) fn hidden(classes: &str, text: &str) -> bool {
-    let text = text.trim();
-    editor(classes) && (text.is_empty() || text == "vscode-placeholder")
+/// Whether a field with these DOM classes and this accessible label is Monaco with its
+/// accessibility support off: `text` is all it shows, the selection or the whole field.
+pub(crate) fn hidden(classes: &str, label: &str, text: &str) -> bool {
+    let (label, text) = (label.trim(), text.trim());
+    editor(classes)
+        && (text.is_empty() || text == "vscode-placeholder" || (!label.is_empty() && text == label))
 }
 
 #[cfg(test)]
@@ -47,12 +50,16 @@ mod tests {
     #[test]
     fn monaco_without_accessibility_says_how_to_turn_it_on() {
         let area = "inputarea monaco-mouse-cursor-text";
-        assert!(hidden(area, ""));
-        assert!(hidden("native-edit-context", " \n"));
-        assert!(hidden(area, "vscode-placeholder"));
-        assert!(!hidden(area, "A whole selection"));
-        // Any other empty field is just empty.
-        assert!(!hidden("", ""));
-        assert!(!hidden("comment-box", "vscode-placeholder"));
+        let label = "The editor is not accessible at this time.";
+        assert!(hidden(area, label, ""));
+        assert!(hidden("native-edit-context", "", " \n"));
+        assert!(hidden(area, label, "vscode-placeholder"));
+        // Chromium on Windows shows the label in place of the empty field.
+        assert!(hidden("native-edit-context", label, label));
+        assert!(!hidden(area, label, "A whole selection"));
+        // Any other empty field, or one showing its label, is just that.
+        assert!(!hidden("", "", ""));
+        assert!(!hidden("comment-box", label, label));
+        assert!(!hidden("comment-box", "", "vscode-placeholder"));
     }
 }

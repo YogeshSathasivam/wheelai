@@ -90,8 +90,8 @@ Teams, Slack, new Outlook, VS Code, Chrome and Edge are most of the target matri
   pages, or past 1,000 characters until it detects a screen reader, the middle becomes "…".
   Built as a guard (`wheelai-platform/src/monaco.rs`, both systems): if the field has Monaco's DOM
   class (`inputarea` or `native-edit-context`) and the read contains "…", refuse with "Select a
-  shorter passage". If it shows no text or only `vscode-placeholder`, say how to turn on
-  accessibility support, as above.
+  shorter passage". If it shows no text, only its own label or only `vscode-placeholder`, say
+  how to turn on accessibility support, as above.
 
 ### 5.6 The floating button without polling another process every 125 ms
 
