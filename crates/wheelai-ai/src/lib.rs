@@ -229,12 +229,15 @@ pub fn rewrite(
     Ok(answer)
 }
 
-/// One provider process: a cleared environment, its own process group and a hard deadline.
+/// One provider process: a cleared environment, its own process group and a hard deadline. On
+/// Windows it can't start other programs unless it's signing in, which opens the browser.
 struct Session<'a> {
     executable: &'a Path,
     deadline: Instant,
     cancel: &'a AtomicBool,
     env: Vec<(&'static str, OsString)>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    signing_in: bool,
 }
 impl<'a> Session<'a> {
     fn new(executable: &'a Path, seconds: u64, cancel: &'a AtomicBool) -> Check<Self> {
@@ -246,7 +249,13 @@ impl<'a> Session<'a> {
             deadline: Instant::now() + Duration::from_secs(seconds),
             cancel,
             env: vec![],
+            signing_in: false,
         })
+    }
+    /// Lets the provider start other programs, such as the browser for its sign-in.
+    fn signing_in(mut self) -> Self {
+        self.signing_in = true;
+        self
     }
     fn env(mut self, key: &'static str, value: impl Into<OsString>) -> Self {
         self.env.push((key, value.into()));
@@ -305,7 +314,7 @@ impl<'a> Session<'a> {
             .stderr(Stdio::null());
         #[cfg(windows)]
         {
-            let (child, job) = win::spawn(&mut command)?;
+            let (child, job) = win::spawn(&mut command, self.signing_in)?;
             Ok(Proc { child, job })
         }
         #[cfg(not(windows))]

@@ -365,7 +365,8 @@ The exe is its own installer and uninstaller (`setup.rs`).
 
 **Providers** (`wheelai-ai/src/win.rs`): each Codex or Copilot run, and Copilot's warm
 process, lives in a Job Object that kills everything it started when the run ends or WheelAI
-exits. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
+exits. The job holds one process, so an AI app can't start any other program; only sign-in,
+which opens the browser, may. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
 OpCo, LLC" or "GitHub, Inc."), checked with revocation; npm copies, signed by neither, are
 refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11
 24H2 and a recent Codex; otherwise Codex shows why and Copilot stays available. The API AIs use

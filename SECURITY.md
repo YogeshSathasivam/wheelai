@@ -28,7 +28,8 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
   an app needs a paste, your clipboard is saved first and put back afterwards; if it holds
   something that can't be put back exactly, WheelAI pastes nothing and offers the result to copy.
   Codex and Copilot run only with their makers' Authenticode signatures, inside a Job Object that
-  ends them with WheelAI.
+  ends them with WheelAI and stops them starting any other program (except the browser for
+  sign-in).
 - **AI providers:** Codex and Copilot run with tools, web search and file access turned off, in a
   temporary folder. You sign in with the providers' own tools; WheelAI never handles their
   passwords or tokens. OpenRouter, Groq, Gemini, OpenAI and Anthropic are reached only over

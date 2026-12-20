@@ -186,7 +186,7 @@ lose:
 | --- | --- | --- |
 | Environment | `env_clear`, `PATH=/usr/bin:/bin`, `HOME`, `TMPDIR` | `env_clear`, then only these:<br>• `SystemRoot` and `windir` (Winsock, TLS and COM need them)<br>• `PATH=%SystemRoot%\System32;%SystemRoot%`<br>• `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`<br>• `TEMP` and `TMP` set to the throwaway folder<br>• `PATHEXT`<br>• `COMSPEC` only if a CLI needs it **(verify)**<br>• the provider's own variables. Nothing else is inherited |
 | No console flash | n/a | `CREATE_NO_WINDOW`. WheelAI is a GUI-subsystem app, and spawning a console program without this flag flashes a console window |
-| Process tree | `process_group(0)`, then `kill(-pid)` | A **Job Object** with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. The child is created suspended, assigned to the job, then resumed. Cancel uses `TerminateJobObject`. If WheelAI crashes, the job closes and the children die too |
+| Process tree | `process_group(0)`, then `kill(-pid)` | A **Job Object** with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. The child is created suspended, assigned to the job, then resumed. Cancel uses `TerminateJobObject`. If WheelAI crashes, the job closes and the children die too. Outside sign-in the job also has `JOB_OBJECT_LIMIT_ACTIVE_PROCESS` = 1, so the CLI can't start another program |
 | stdin/stdout | Pipes; stdin carries the JSON | Same. stderr is null |
 | Working folder | Fresh temp folder | Same, under `%TEMP%` |
 | Paths with non-ASCII names, OneDrive-redirected profiles | — | Use `OsString` everywhere; test a Tamil-named user profile |

@@ -208,11 +208,9 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let p = provider(cancel)?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (ok, _) = Session::new(&p.executable, 300, cancel)?.invoke(
-        dir.path(),
-        &[&SANDBOX[..], &["login"]].concat(),
-        "",
-    )?;
+    let (ok, _) = Session::new(&p.executable, 300, cancel)?
+        .signing_in()
+        .invoke(dir.path(), &[&SANDBOX[..], &["login"]].concat(), "")?;
     ok.then_some(()).ok_or("Codex sign-in did not finish")
 }
 

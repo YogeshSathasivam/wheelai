@@ -253,6 +253,7 @@ pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let path = binary()?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
     let (ok, _) = Session::new(&path, 300, cancel)?
+        .signing_in()
         .env("COPILOT_AUTO_UPDATE", "false")
         .invoke(dir.path(), &["login", "--web-flow"], "")?;
     ok.then_some(()).ok_or("Copilot sign-in did not finish")
