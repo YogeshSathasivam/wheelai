@@ -1,5 +1,6 @@
-//! AIs reached over their official HTTPS APIs with the user's own key: OpenRouter, Groq, Gemini
-//! and OpenAI through the OpenAI-style chat API, Anthropic through its Messages API.
+//! AIs reached over their official HTTPS APIs with the user's own key: OpenRouter, Groq, Gemini,
+//! OpenAI, Mistral and DeepSeek through the OpenAI-style chat API, xAI through its Responses API
+//! and Anthropic through its Messages API.
 //!
 //! Each request carries only the rules, the instruction and the selected text. No tools, files
 //! or history. The answer is checked by [`crate::rewrite`] like any other. Provider errors become
@@ -53,6 +54,9 @@ fn words(kind: Kind) -> Words {
         Kind::Groq => words!("Groq"),
         Kind::Gemini => words!("Gemini"),
         Kind::Anthropic => words!("Anthropic"),
+        Kind::Mistral => words!("Mistral"),
+        Kind::DeepSeek => words!("DeepSeek"),
+        Kind::Xai => words!("xAI"),
         _ => words!("OpenAI"),
     }
 }
@@ -62,6 +66,9 @@ fn base(kind: Kind) -> &'static str {
         Kind::Groq => "https://api.groq.com/openai/v1",
         Kind::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
         Kind::Anthropic => "https://api.anthropic.com/v1",
+        Kind::Mistral => "https://api.mistral.ai/v1",
+        Kind::DeepSeek => "https://api.deepseek.com",
+        Kind::Xai => "https://api.grok.com/v1",
         _ => "https://api.openai.com/v1",
     }
 }
@@ -102,11 +109,23 @@ fn call(
     };
     match r.status {
         200..=299 => serde_json::from_slice(&r.body).map_err(|_| w.failed),
-        401 | 403 => Err(w.refused),
+        401 | 403 => Err(refusal(&r.body, &w)),
         402 => Err(w.credit),
         429 => Err(rate(&r.body, &w)),
         500..=599 => Err(w.busy),
         _ => Err(w.failed),
+    }
+}
+/// A refusal is a bad key, or a good one on an account with no credit left, as xAI says.
+fn refusal(body: &[u8], w: &Words) -> &'static str {
+    let text = String::from_utf8_lossy(body).to_ascii_lowercase();
+    if ["credits", "balance", "billing"]
+        .iter()
+        .any(|x| text.contains(x))
+    {
+        w.credit
+    } else {
+        w.refused
     }
 }
 /// A 429 is a daily quota or used-up credit, which lasts, or a per-minute limit, which passes.
@@ -161,12 +180,37 @@ fn offered(kind: Kind, id: &str) -> bool {
                 ])
         }
         Kind::Anthropic => id.starts_with("claude-") && !has(&["claude-2", "claude-3"]),
+        Kind::Mistral => !has(&[
+            "embed",
+            "ocr",
+            "moderation",
+            "voxtral",
+            "transcribe",
+            "codestral",
+            "devstral",
+        ]),
+        Kind::DeepSeek => id.starts_with("deepseek"),
+        Kind::Xai => {
+            id.starts_with("grok")
+                && !has(&[
+                    "imagine",
+                    "image",
+                    "video",
+                    "voice",
+                    "vision",
+                    "multi-agent",
+                ])
+        }
         _ => true,
     }
 }
-/// Groq models that support strict JSON answers; others are asked for plain JSON.
+/// Models that take a strict JSON Schema for the answer; others are asked for plain JSON.
 fn strict(kind: Kind, id: &str) -> bool {
-    kind != Kind::Groq || matches!(id, "openai/gpt-oss-20b" | "openai/gpt-oss-120b")
+    match kind {
+        Kind::Groq => matches!(id, "openai/gpt-oss-20b" | "openai/gpt-oss-120b"),
+        Kind::DeepSeek => false,
+        _ => true,
+    }
 }
 /// The models this key can use, from the provider's own list.
 fn models(kind: Kind, list: &Value) -> Vec<Model> {
@@ -179,6 +223,10 @@ fn models(kind: Kind, list: &Value) -> Vec<Model> {
             let id = m["id"].as_str()?;
             let id = id.strip_prefix("models/").unwrap_or(id);
             if !wheelai_core::model_id(id) || id.is_empty() || !offered(kind, id) {
+                return None;
+            }
+            // Mistral says which models chat and which are retiring.
+            if m["capabilities"]["completion_chat"] == false || !m["deprecation"].is_null() {
                 return None;
             }
             let name = m["display_name"]
@@ -230,6 +278,9 @@ fn models(kind: Kind, list: &Value) -> Vec<Model> {
         models.sort_by(|a, b| a.0.total_cmp(&b.0));
         models.truncate(60);
     }
+    // Mistral lists a model once under each of its names; one is enough.
+    let mut seen = std::collections::HashSet::new();
+    models.retain(|(_, m)| seen.insert(m.name.clone()));
     models.into_iter().map(|(_, m)| m).collect()
 }
 /// The key's plan and models. OpenRouter also says how many free uses are left today.
@@ -323,6 +374,17 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
             "output_config": {"format": {"type": "json_schema", "schema": schema()}}
         });
     }
+    // xAI's Responses API, which keeps a copy for 30 days unless told not to. No tools are
+    // sent, so Grok can't search the web or X.
+    if kind == Kind::Xai {
+        return json!({
+            "model": model,
+            "instructions": RULES,
+            "input": task,
+            "store": false,
+            "text": {"format": {"type": "json_schema", "name": "rewrite", "strict": true, "schema": schema()}}
+        });
+    }
     let format = if strict(kind, model) {
         json!({"type": "json_schema", "json_schema": {"name": "rewrite", "strict": true, "schema": schema()}})
     } else {
@@ -339,6 +401,8 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
     match kind {
         // Don't keep a copy for the dashboard.
         Kind::OpenAi => b["store"] = json!(false),
+        // Thinking is on by default and only slows a rewrite down.
+        Kind::DeepSeek => b["thinking"] = json!({"type": "disabled"}),
         // A provider that would ignore the strict answer format is skipped, not used.
         Kind::OpenRouter => {
             b["provider"] = json!({"require_parameters": true});
@@ -352,21 +416,34 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
     }
     b
 }
-/// The answer's text, from either API's reply.
+/// The answer's text, from whichever API replied.
 fn answer(kind: Kind, r: &Value) -> Option<&str> {
-    if kind == Kind::Anthropic {
-        if r["stop_reason"] == "refusal" {
-            return None;
-        }
-        return r["content"]
-            .as_array()?
-            .iter()
-            .find(|c| c["type"] == "text")?["text"]
-            .as_str();
+    fn text<'a>(items: &'a Value, of: &str) -> Option<&'a str> {
+        items.as_array()?.iter().find(|c| c["type"] == of)?["text"].as_str()
     }
-    r["choices"][0]["message"]["content"].as_str()
+    match kind {
+        Kind::Anthropic if r["stop_reason"] == "refusal" => None,
+        Kind::Anthropic => text(&r["content"], "text"),
+        Kind::Xai => {
+            let message = r["output"]
+                .as_array()?
+                .iter()
+                .find(|o| o["type"] == "message")?;
+            text(&message["content"], "output_text")
+        }
+        _ => r["choices"][0]["message"]["content"].as_str(),
+    }
 }
-/// Rewrites with the user's key and returns the checked `text` of the answer.
+/// Where this AI takes a rewrite.
+fn path(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Anthropic => "/messages",
+        Kind::Xai => "/responses",
+        _ => "/chat/completions",
+    }
+}
+/// Rewrites with the user's key and returns the checked `text` of the answer. DeepSeek can
+/// answer with nothing at all; it gets one more try.
 pub fn rewrite(
     kind: Kind,
     model: &str,
@@ -377,19 +454,16 @@ pub fn rewrite(
     let w = words(kind);
     let key = keys::load(kind.id()).ok_or(w.missing)?;
     let task = json!({"instruction": instruction, "text": text}).to_string();
-    let r = call(
-        kind,
-        &key,
-        if kind == Kind::Anthropic {
-            "/messages"
-        } else {
-            "/chat/completions"
-        },
-        Some(&body(kind, model, &task)),
-        RUN,
-        cancel,
-    )?;
-    reply(answer(kind, &r).ok_or(w.failed)?)
+    let body = body(kind, model, &task);
+    let mut tries = if kind == Kind::DeepSeek { 2 } else { 1 };
+    loop {
+        tries -= 1;
+        let r = call(kind, &key, path(kind), Some(&body), RUN, cancel)?;
+        match answer(kind, &r) {
+            Some(a) if a.trim().is_empty() && tries > 0 => continue,
+            a => return reply(a.ok_or(w.failed)?),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -397,13 +471,10 @@ mod tests {
     use super::*;
     #[test]
     fn fixed_messages_hand_over() {
-        for kind in [
-            Kind::OpenRouter,
-            Kind::Groq,
-            Kind::Gemini,
-            Kind::OpenAi,
-            Kind::Anthropic,
-        ] {
+        for kind in Kind::ALL
+            .into_iter()
+            .filter(|k| k.door() != crate::Door::App)
+        {
             let w = words(kind);
             for e in [w.missing, w.refused, w.limit, w.credit, w.offline, w.busy] {
                 assert!(crate::handover(e), "{e}");
@@ -455,6 +526,29 @@ mod tests {
         assert_eq!(m[0].detail, "Free");
         assert_eq!(Kind::OpenRouter.billing(&m[0].id), crate::Billing::Free);
         assert_eq!(crate::cheapest(&m).unwrap().id, "qwen/qwen3.8-27b:free");
+        let list = json!({"data": [
+            {"id": "mistral-small-latest", "name": "mistral-small-2506",
+             "capabilities": {"completion_chat": true}},
+            {"id": "mistral-small-2506", "name": "mistral-small-2506",
+             "capabilities": {"completion_chat": true}},
+            {"id": "mistral-embed", "capabilities": {"completion_chat": false}},
+            {"id": "mistral-tiny-2312", "capabilities": {"completion_chat": true},
+             "deprecation": "2026-01-01"},
+            {"id": "codestral-latest", "capabilities": {"completion_chat": true}}
+        ]});
+        let ids: Vec<_> = models(Kind::Mistral, &list)
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids, ["mistral-small-latest"]);
+        let list = json!({"data": [
+            {"id": "grok-4.7"}, {"id": "grok-imagine-image-2.0"}, {"id": "grok-voice-3.0"},
+            {"id": "grok-4.20-multi-agent-0309"}
+        ]});
+        assert_eq!(models(Kind::Xai, &list).len(), 1);
+        let list = json!({"data": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]});
+        let m = models(Kind::DeepSeek, &list);
+        assert_eq!(crate::cheapest(&m).unwrap().id, "deepseek-flash");
     }
     #[test]
     fn requests_ask_for_strict_json_only() {
@@ -469,6 +563,17 @@ mod tests {
         let b = body(Kind::Anthropic, "claude-haiku-5-5", "{}");
         assert_eq!(b["output_config"]["format"]["type"], "json_schema");
         assert_eq!(b["system"], RULES);
+        let b = body(Kind::DeepSeek, "deepseek-flash", "{}");
+        assert_eq!(b["response_format"]["type"], "json_object");
+        assert_eq!(b["thinking"]["type"], "disabled");
+        let b = body(Kind::Xai, "grok-4.7", "{}");
+        assert_eq!(
+            (b["store"].clone(), b["instructions"].clone()),
+            (json!(false), json!(RULES))
+        );
+        assert_eq!(b["text"]["format"]["strict"], true);
+        assert!(b.get("tools").is_none() && b.get("messages").is_none());
+        assert_eq!(path(Kind::Xai), "/responses");
     }
     #[test]
     fn free_models_fall_back_to_free_ones() {
@@ -491,6 +596,10 @@ mod tests {
         assert_eq!(r(r#"{"error":{"code":"insufficient_quota"}}"#), w.credit);
         assert_eq!(r("GenerateRequestsPerDayPerProjectPerModel"), w.limit);
         assert_eq!(r(""), w.busy);
+        let w = words(Kind::Xai);
+        let no_credit = br#"{"error":"Your team doesn't have any credits yet."}"#;
+        assert_eq!(refusal(no_credit, &w), w.credit);
+        assert_eq!(refusal(b"Incorrect API key provided", &w), w.refused);
     }
     #[test]
     fn answers() {
@@ -502,5 +611,12 @@ mod tests {
         assert_eq!(answer(Kind::Anthropic, &r), None);
         let r = json!({"choices": [{"message": {"content": null, "refusal": "no"}}]});
         assert_eq!(answer(Kind::OpenAi, &r), None);
+        let r = json!({"output": [
+            {"type": "reasoning", "summary": []},
+            {"type": "message", "content": [{"type": "output_text", "text": "{\"text\":\"Hi\"}"}]}
+        ]});
+        assert_eq!(answer(Kind::Xai, &r), Some("{\"text\":\"Hi\"}"));
+        let r = json!({"output": [{"type": "message", "content": [{"type": "refusal", "refusal": "no"}]}]});
+        assert_eq!(answer(Kind::Xai, &r), None);
     }
 }

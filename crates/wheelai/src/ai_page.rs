@@ -12,7 +12,9 @@ pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
         Kind::Copilot => &COPILOT,
         Kind::Gemini | Kind::Antigravity => &GOOGLE,
         Kind::OpenRouter => &CLOUD,
-        Kind::Groq | Kind::Anthropic => &crate::icons::KEY,
+        Kind::Groq | Kind::Anthropic | Kind::Mistral | Kind::DeepSeek | Kind::Xai => {
+            &crate::icons::KEY
+        }
     }
 }
 /// A link that opens a web page.

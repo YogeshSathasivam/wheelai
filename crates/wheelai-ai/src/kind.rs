@@ -54,10 +54,13 @@ pub enum Kind {
     Gemini,
     OpenAi,
     Anthropic,
+    Mistral,
+    DeepSeek,
+    Xai,
 }
 impl Kind {
     /// Every AI, in the order the AI page offers them.
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Codex,
         Kind::Copilot,
         Kind::Antigravity,
@@ -66,6 +69,9 @@ impl Kind {
         Kind::Gemini,
         Kind::OpenAi,
         Kind::Anthropic,
+        Kind::Mistral,
+        Kind::DeepSeek,
+        Kind::Xai,
     ];
     /// Its place in [`Kind::ALL`].
     pub fn index(self) -> usize {
@@ -81,6 +87,9 @@ impl Kind {
             Kind::Gemini => "gemini",
             Kind::OpenAi => "openai",
             Kind::Anthropic => "anthropic",
+            Kind::Mistral => "mistral",
+            Kind::DeepSeek => "deepseek",
+            Kind::Xai => "xai",
         }
     }
     pub fn name(self) -> &'static str {
@@ -93,6 +102,9 @@ impl Kind {
             Kind::Gemini => "Google Gemini",
             Kind::OpenAi => "OpenAI",
             Kind::Anthropic => "Anthropic",
+            Kind::Mistral => "Mistral",
+            Kind::DeepSeek => "DeepSeek",
+            Kind::Xai => "xAI Grok",
         }
     }
     /// The AI with this id; one this build doesn't know is never used.
@@ -103,7 +115,7 @@ impl Kind {
         match self {
             Kind::Codex | Kind::Copilot | Kind::Antigravity => Door::App,
             Kind::OpenRouter => Door::Account,
-            Kind::Groq | Kind::Gemini | Kind::OpenAi | Kind::Anthropic => Door::Key,
+            _ => Door::Key,
         }
     }
     /// What an action costs with `model`.
@@ -112,7 +124,7 @@ impl Kind {
             Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
             Kind::OpenRouter if model.ends_with(":free") => Billing::Free,
             Kind::Groq | Kind::Gemini => Billing::Mixed,
-            Kind::OpenRouter | Kind::OpenAi | Kind::Anthropic => Billing::PerUse,
+            _ => Billing::PerUse,
         }
     }
     /// Who sees the text: the company the request goes to.
@@ -124,6 +136,9 @@ impl Kind {
             Kind::Groq => "Groq",
             Kind::Gemini | Kind::Antigravity => "Google",
             Kind::Anthropic => "Anthropic",
+            Kind::Mistral => "Mistral AI",
+            Kind::DeepSeek => "DeepSeek, in China",
+            Kind::Xai => "xAI",
         }
     }
     /// Where to create a key, for AIs that take one.
@@ -133,6 +148,9 @@ impl Kind {
             Kind::Gemini => Some("https://aistudio.google.com/apikey"),
             Kind::OpenAi => Some("https://platform.openai.com/api-keys"),
             Kind::Anthropic => Some("https://platform.claude.com/settings/keys"),
+            Kind::Mistral => Some("https://console.mistral.ai/api-keys"),
+            Kind::DeepSeek => Some("https://platform.deepseek.com/api_keys"),
+            Kind::Xai => Some("https://console.x.ai/team/default/api-keys"),
             _ => None,
         }
     }
@@ -155,6 +173,11 @@ impl Kind {
             }
             Kind::OpenAi => "Pay per use, billed apart from ChatGPT plans.",
             Kind::Anthropic => "Claude, pay per use, billed apart from Claude plans.",
+            Kind::Mistral => "Pay per use, from Mistral AI in France.",
+            Kind::DeepSeek => {
+                "Low prices, pay per use. DeepSeek keeps your text on its servers in China."
+            }
+            Kind::Xai => "Grok, pay per use, billed apart from X and SuperGrok plans.",
         }
     }
 }

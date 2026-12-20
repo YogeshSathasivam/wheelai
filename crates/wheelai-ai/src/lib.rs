@@ -1,7 +1,7 @@
 //! AI providers. Apps: the Codex CLI, the GitHub Copilot CLI and the Google Antigravity CLI, each a
 //! signed executable run with every tool switched off or denied. Keys: OpenRouter, Groq, Gemini,
-//! OpenAI and Anthropic over their official HTTPS APIs, with the user's key kept in the system's
-//! key safe.
+//! OpenAI, Anthropic, Mistral, DeepSeek and xAI over their official HTTPS APIs, with the user's
+//! key kept in the system's key safe.
 //!
 //! Selected text travels on stdin as JSON data, never as an argument. Each request runs with a
 //! cleared environment, and replies are checked before use: a reply that is malformed, uses a
