@@ -150,6 +150,15 @@ impl State {
         }
         Ok(route)
     }
+    /// The AI that runs actions while all is well: the first on the list, or the first free one
+    /// when free options go first.
+    pub fn preferred(&self) -> Option<Kind> {
+        let mut kinds = self.listed();
+        if self.settings.free_first {
+            kinds.sort_by_key(|k| self.billing(*k).rank());
+        }
+        kinds.first().copied()
+    }
     /// After an AI didn't take an action: a limit or empty credit rests it ten minutes, and a
     /// busy or unreachable one a minute, so the others go first. Unless it was only busy, its
     /// row is read again quietly, to show its usage or what to fix.
@@ -371,6 +380,10 @@ pub fn preview(s: &mut State) {
         efforts: vec![],
     };
     for kind in Kind::ALL {
+        // A scene may have set an AI already; the startup refresh keeps it.
+        if !matches!(s.link(kind), Link::Checking) {
+            continue;
+        }
         s.links[kind.index()] = match kind {
             Kind::Codex => Link::Ready(Account {
                 label: "ChatGPT Plus".into(),

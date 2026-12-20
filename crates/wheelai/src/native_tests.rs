@@ -132,6 +132,14 @@ fn tired_ais_wait_while_another_can_run() {
     assert_eq!(kinds(&s), [Codex]);
 }
 #[test]
+fn a_reset_reads_in_hours_and_minutes() {
+    use crate::ai_page::wait;
+    let now = ai::now();
+    assert_eq!(wait(now + 12_000), "3 h 20 min");
+    assert_eq!(wait(now + 90), "2 min");
+    assert_eq!(wait(now.saturating_sub(5)), "1 min");
+}
+#[test]
 fn the_clearest_failure_is_shown() {
     use ai::Kind::{Codex, OpenRouter};
     use providers::last_word;

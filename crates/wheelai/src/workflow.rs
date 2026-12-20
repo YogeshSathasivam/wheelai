@@ -133,13 +133,15 @@ impl State {
             own.map(|a| a.instruction.as_str()),
         )
     }
-    /// What changed and how Orbit celebrates it, from the text before and after.
-    fn done(&self, before: &str, after: &str) -> Mode {
+    /// What changed and how Orbit celebrates it, from the text before and after, and which AI
+    /// stood in when it wasn't the usual one.
+    fn done(&self, before: &str, after: &str, via: Option<ai::Kind>) -> Mode {
         let (id, language) = &self.doing;
-        Mode::Done(
-            crate::reaction::summary(id, language, before, after),
-            crate::reaction::cheer(id, crate::reaction::seed()),
-        )
+        let mut what = crate::reaction::summary(id, language, before, after);
+        if let Some(k) = via {
+            what = format!("{what} · via {}", k.name())
+        }
+        Mode::Done(what, crate::reaction::cheer(id, crate::reaction::seed()))
     }
     pub fn wheel(&mut self) {
         self.display(Mode::Wheel)
@@ -285,7 +287,7 @@ impl State {
             for (kind, model) in &route {
                 match ai::rewrite(*kind, model, &instruction, &text, shrink, &token) {
                     Ok(a) => {
-                        answer = Some(a);
+                        answer = Some((a, *kind));
                         break;
                     }
                     Err(e) => {
@@ -307,7 +309,11 @@ impl State {
                 }
                 s.job = None;
                 match answer {
-                    Ok(a) => s.finish(a),
+                    // Say which AI stood in, so a backup at work is never a surprise.
+                    Ok((a, by)) => {
+                        let via = (s.preferred() != Some(by)).then_some(by);
+                        s.finish(a, via)
+                    }
                     Err(e) => {
                         s.pending = None;
                         s.local = None;
@@ -317,7 +323,7 @@ impl State {
             });
         });
     }
-    fn finish(&mut self, answer: String) {
+    fn finish(&mut self, answer: String, via: Option<ai::Kind>) {
         let seconds = self.settings.undo_seconds;
         let expiry = Instant::now() + Duration::from_secs(seconds);
         if let Some(Local { start, original }) = self.local.take() {
@@ -328,7 +334,7 @@ impl State {
             self.scratch.set_selection(start, end);
             self.scratch.insert(&answer);
             self.scratch.set_selection(start, start + answer.len());
-            let done = self.done(&original, &answer);
+            let done = self.done(&original, &answer, via);
             self.local_undo = Some(LocalUndo {
                 start,
                 answer,
@@ -343,7 +349,7 @@ impl State {
         if !tx.writable() {
             return self.display(Mode::Copy(answer));
         }
-        let done = self.done(tx.text(), &answer);
+        let done = self.done(tx.text(), &answer, via);
         match tx.apply(&answer, seconds) {
             Ok(u) => {
                 self.undo = Some(u);
@@ -354,7 +360,7 @@ impl State {
     }
     #[cfg(test)]
     pub fn finish_for_test(&mut self, answer: &str) {
-        self.finish(answer.into())
+        self.finish(answer.into(), None)
     }
     /// After Copy result: the result now lives only on the clipboard.
     pub fn copied(&mut self, ok: bool) {

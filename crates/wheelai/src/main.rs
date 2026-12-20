@@ -407,6 +407,28 @@ const SCENES: &[Scene] = &[
             dy: 70.,
         })
     }),
+    // Codex out of uses until later, with OpenRouter standing in.
+    ("spent", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["codex", "openrouter"].map(wheelai_core::Ai::new).into();
+        #[cfg(debug_assertions)]
+        providers::preview(s);
+        if let providers::Link::Ready(a) = &mut s.links[ai::Kind::Codex.index()] {
+            a.usage = Some(ai::Usage {
+                used: 100,
+                resets_at: Some(ai::now() + 12_000),
+            })
+        }
+    }),
+    // The first run on a computer with no AI app: the free way in comes first.
+    ("start", |s| {
+        s.tab = Tab::Home;
+        s.settings.onboarding_done = false;
+        s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
+        for k in [ai::Kind::Codex, ai::Kind::Copilot] {
+            s.links[k.index()] = providers::Link::Failed("Install Codex")
+        }
+    }),
     // A free OpenRouter account first, with a Groq key being pasted as its backup.
     ("keys", |s| {
         s.tab = Tab::Ai;

@@ -5,7 +5,6 @@ use crate::providers::{Link, ROW, cost_word};
 use crate::ui::*;
 use ai::{Account, Door, Kind};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
     match kind {
@@ -85,6 +84,15 @@ fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
     }
     c
 }
+/// How long until a time `at` (seconds since 1970), in hours and minutes.
+pub fn wait(at: u64) -> String {
+    let m = at.saturating_sub(ai::now()).div_ceil(60).max(1);
+    if m >= 60 {
+        format!("{} h {} min", m / 60, m % 60)
+    } else {
+        format!("{m} min")
+    }
+}
 /// How much of the current usage window is left, as ticks and a percentage.
 fn usage(p: Paint, a: &Account) -> El {
     let Some(u) = a.usage else { return el() };
@@ -98,18 +106,10 @@ fn usage(p: Paint, a: &Account) -> El {
             p.t.control_off
         }))
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default();
-    let reset = u.resets_at.filter(|r| *r > now).map(|r| {
-        let m = (r - now).div_ceil(60);
-        if m >= 60 {
-            format!("Resets in {} h {} min", m / 60, m % 60)
-        } else {
-            format!("Resets in {m} min")
-        }
-    });
+    let reset = u
+        .resets_at
+        .filter(|r| *r > ai::now())
+        .map(|r| format!("Resets in {}", wait(r)));
     let mut r = line().gap(7.).child(ticks).child(
         text(format!("{left}% left"))
             .font(SMALL)
@@ -227,17 +227,26 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
             }),
         ),
         Link::Ready(a) => (
-            format!("{} · {}", a.label, s.billing(kind).words()),
+            match a.usage.filter(|u| u.spent()) {
+                Some(u) => match u.resets_at {
+                    Some(r) => format!("Out of uses · back in {}", wait(r)),
+                    None => "Out of uses for now".to_string(),
+                },
+                None if s.tired(kind) => "Resting · the next AI runs actions for now".to_string(),
+                None => format!("{} · {}", a.label, s.billing(kind).words()),
+            },
             line()
                 .gap(14.)
                 .child(usage(p, a))
                 .child(model_button(s, p, kind)),
         ),
     };
-    let place = if at == 0 {
-        "Runs actions".to_string()
-    } else {
-        format!("Backup {at}")
+    let runs = s.route().ok().and_then(|r| r.first().map(|(k, _)| *k)) == Some(kind);
+    let place = match (runs, at) {
+        (true, 0) => "Runs actions".to_string(),
+        (true, _) => "Standing in".to_string(),
+        (false, 0) => "First choice".to_string(),
+        (false, _) => format!("Backup {at}"),
     };
     let remove = if of > 1 {
         quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| s.remove_ai(kind))
