@@ -306,10 +306,10 @@ fn quiet<M>(p: Paint, name: &str, f: impl IntoPressHandler<M>) -> El {
         .focus_border(p.accent)
         .border(1., Color::TRANSPARENT)
 }
-/// A small square icon button in the quiet style, with a tooltip.
+/// A square icon button in the quiet style, with a tooltip. As tall as a text button, so it's easy to hit.
 pub fn quiet_tool<M>(p: Paint, i: &'static Icon, name: &str, f: impl IntoPressHandler<M>) -> El {
     quiet(p, name, f)
-        .size(24., 24.)
+        .size(28., 28.)
         .px(0.)
         .radius(6.)
         .help(name.to_string())
@@ -332,10 +332,10 @@ pub fn danger<M>(p: Paint, name: impl Into<String>, f: impl IntoPressHandler<M>)
         .hover_fill(p.danger.alpha(0.1))
         .child(text(name).font(LABEL).color(p.danger).a11y_hidden())
 }
-/// A square icon button with a tooltip.
+/// A square icon button with a tooltip, as tall as a text button.
 pub fn tool<M>(p: Paint, i: &'static Icon, name: &str, f: impl IntoPressHandler<M>) -> El {
     base(name, f)
-        .size(26., 26.)
+        .size(28., 28.)
         .px(0.)
         .radius(6.)
         .hover_fill(p.t.control_track)

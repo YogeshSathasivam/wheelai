@@ -644,6 +644,7 @@ fn languages(panel: &Panel, p: Paint) -> El {
         )
 }
 pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
+    crate::mascot::settle(cx);
     let p = ui::for_system(ui::paint(&panel.appearance, cx.system_dark()), cx);
     let content = match &panel.mode {
         Mode::Wheel if panel.list => list(panel, p),

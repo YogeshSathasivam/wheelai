@@ -169,6 +169,7 @@ fn toast(s: &State, p: Paint) -> El {
     )
 }
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    crate::mascot::settle(cx);
     let p = paint(s, cx);
     // macOS draws the window buttons over the top of the sidebar; start below them.
     let top = if cx.titlebar_inset() > 0. { 46. } else { 18. };
@@ -326,27 +327,44 @@ fn home(s: &State, p: Paint) -> Page {
             )],
         ))
     }
+    // A short walkthrough: select, act, undo, and what happens with nothing selected.
+    let steps = col()
+        .gap(4.)
+        .child(note(p, "1. Select some of the text above."))
+        .child(
+            line()
+                .gap(6.)
+                .child(note(p, "2. Press"))
+                .child(keycaps(p, &binding(s, "wheel")))
+                .child(note(p, "and pick an action, or press"))
+                .child(keycaps(p, &binding(s, "rephrase")))
+                .child(note(p, "to rephrase.")),
+        )
+        .child(note(
+            p,
+            format!(
+                "3. Not what you wanted? Press Undo within {} seconds.",
+                s.settings.undo_seconds
+            ),
+        ))
+        .child(note(
+            p,
+            "Nothing selected? WheelAI tells you and changes nothing.",
+        ));
     let try_it = col()
         .gap(8.)
-        .child(heading(p, "Try it here"))
-        .child(scratch)
         .child(
             row()
                 .justify_between()
                 .center_y()
-                .child(
-                    line()
-                        .gap(6.)
-                        .child(note(p, "Select some of it, then press"))
-                        .child(keycaps(p, &binding(s, "wheel")))
-                        .child(note(p, "or"))
-                        .child(keycaps(p, &binding(s, "rephrase"))),
-                )
+                .child(heading(p, "Try it here"))
                 .child(button(p, "Reset", |s: &mut State| {
                     s.cancel();
                     s.scratch = TextEdit::new(SAMPLE)
                 })),
-        );
+        )
+        .child(scratch)
+        .child(steps);
     // The first run walks through setup; after it, Home shows how WheelAI is doing.
     if !s.settings.onboarding_done {
         return view
@@ -379,7 +397,7 @@ fn settings(s: &State, p: Paint) -> Page {
     let how = [
         "Celebrates each action and answers taps.",
         "A gentle nod when an action lands.",
-        "Holds still, but its face still reacts.",
+        "Holds still and pages appear without sliding. Its face still reacts.",
     ][mood];
     Page::new()
         .child(group(
@@ -400,7 +418,9 @@ fn settings(s: &State, p: Paint) -> Page {
                     "Orbit",
                     how,
                     segmented(p, "personality", &moods, mood, |s: &mut State, v| {
-                        s.change(|p| p.personality = v.into())
+                        // The sidebar's Orbit shows off the new personality straight away.
+                        s.change(|p| p.personality = v.into());
+                        tips::show_off(s)
                     }),
                 ),
                 login::item_view(s, p),

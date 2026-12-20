@@ -215,6 +215,15 @@ pub fn boop_words(n: u32) -> Option<&'static str> {
         _ => None,
     }
 }
+/// Orbit replies as to a tap, skipping the dizzy and sleepy milestones, to show off a newly
+/// picked personality.
+pub fn show_off(s: &mut State) {
+    s.boops += 1;
+    while boop(s.boops).0 != Mood::Happy {
+        s.boops += 1
+    }
+    s.boop_at = Some(std::time::Instant::now())
+}
 /// Orbit as a button that counts taps.
 pub fn tappable(e: El) -> El {
     // Minimal holds still, so taps get nothing to answer with.

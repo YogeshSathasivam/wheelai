@@ -201,6 +201,8 @@ a process-wide atomic that `State::commit` updates, so each Orbit needn't be tol
 | Calm | Happy is a gentle nod whatever the action: no spins, sparkles or hearts. Oops and Puzzled show their marks without the shake or tilt |
 | Minimal | Faces change but nothing moves except the thinking hop: no blinking, celebrations, bloom or loops. Taps get no reply, so Orbit isn't a button |
 
+Minimal also asks both windows for reduced motion (`mascot::settle` calls `Cx::reduced_motion`), so pages and capsules appear in place instead of sliding. The system's Reduce Motion setting (macOS) or animation setting (Windows) already reaches Rune, which then stops Orbit's loops and transitions except the essential thinking hop. Picking a personality in Settings plays one tap reply on the sidebar's Orbit as a preview (`tips::show_off`).
+
 `Preferences::personality` is left out of the file while Lively, so files from before it load
 and are written unchanged.
 
