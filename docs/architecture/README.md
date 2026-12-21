@@ -15,7 +15,12 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions
 
 1. **Capture.** A shortcut fires and `wheelai-platform` reads the focused element's selection
    through the Accessibility API on macOS, or UI Automation on Windows. Password fields,
-   terminals and excluded apps are refused.
+   terminals and excluded apps are refused. Apps built on Chromium build their accessibility
+   tree only when asked: on macOS, Electron apps through `AXManualAccessibility`, and others
+   that embed Chromium, such as Teams with Edge WebView2, through `AXEnhancedUserInterface`
+   (`wheelai-platform/src/chromium.rs`). They also hide their focus while the overlay has the
+   keyboard, so the selection still counts as current then. An edit, Undo included, first hands
+   the keyboard back to the app and waits for the field to be focused again.
 2. **Choose.** The overlay (`panel.rs`) shows the wheel, a list or the instruction prompt. Quick
    Rephrase and per-action shortcuts skip this step.
 3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to

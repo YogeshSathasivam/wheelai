@@ -85,7 +85,17 @@ password manager. **Keep the same certificate for every release.** A new certifi
 updater refuses the next release (it fails closed) and everyone reinstalls by hand once.
 
 Without the secrets, releases are signed ad hoc and the workflow warns. They still update, but
-macOS asks for Accessibility again after each update.
+macOS asks for Accessibility again after each update. Releases up to 1.0.0 were signed ad hoc, so
+moving from one of them to the first signed release asks once more; later updates keep it.
+
+To sign your own builds with the same certificate, so a reinstall keeps the permission too,
+import the backup into your login keychain:
+
+```bash
+security import ~/WheelAI-signing-backup/WheelAI-signing.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
+```
+
+`scripts/install-macos.sh` then signs with it.
 
 Releases aren't notarized, which would need a paid Apple Developer ID. The installer avoids the
 Gatekeeper prompt instead, and the README's manual steps clear it with `xattr -cr`. If the project

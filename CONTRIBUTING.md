@@ -14,7 +14,9 @@ ship.
    ```
 
 3. Grant Accessibility to the build you run (Home ▸ **Allow…**). To test as an installed app,
-   which Open at login needs, run `scripts/install-macos.sh`.
+   which Open at login needs, run `scripts/install-macos.sh`. It signs with the release
+   certificate when that's in your keychain (see docs/release/README.md), so the permission lasts
+   across reinstalls; otherwise each install asks again.
 
 On Windows, install the Visual Studio Build Tools with the C++ workload (it brings the Windows
 SDK) and rustup with the default MSVC toolchain, then `cargo run -p wheelai`. No permission is

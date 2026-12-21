@@ -38,8 +38,8 @@ subscription.
 - **Your own actions.** Save custom instructions, arrange the wheel and give any action its own
   shortcut.
 - **Translate.** Pick a language each time or always use one.
-- **Works where you write.** Native text fields, browsers and Electron apps such as Teams and
-  Slack.
+- **Works where you write.** Native text fields, browsers and apps built on Chromium, such as
+  Teams, Slack and Claude.
 - **Choose your AIs and models.** List the AIs you have in the order to try them (drag a row by its
   handle, or use the arrow keys), each with the cheapest model by default. When the first is
   offline, signed out, busy or out of usage, the next one runs the action. **Use free options

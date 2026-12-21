@@ -10,8 +10,11 @@ use core_foundation::{
 };
 use std::ptr;
 use wheelai_core::{Check, Selection, validate_text};
+#[path = "chromium.rs"]
+mod chromium;
 #[path = "paste.rs"]
 mod paste;
+use chromium::{unfocused, wake};
 
 unsafe extern "C" {
     fn proc_pidpath(pid: i32, buffer: *mut std::ffi::c_void, size: u32) -> i32;
@@ -148,16 +151,21 @@ fn settable(field: &CFType, name: &str) -> bool {
         AXUIElementIsAttributeSettable(e, CFString::new(name).as_concrete_TypeRef(), &mut yes) == 0
     }) && yes != 0
 }
-/// The app bundle that owns `pid`: its folder name and bundle identifier.
-fn app(pid: i32) -> Check<(String, String, String)> {
+/// The path of the executable running as `pid`.
+fn exe_path(pid: i32) -> Check<String> {
     let mut buf = [0u8; 4096];
     if unsafe { proc_pidpath(pid, buf.as_mut_ptr().cast(), 4096) } <= 0 {
         return Err("Cannot verify source");
     }
-    let path = std::ffi::CStr::from_bytes_until_nul(&buf)
+    std::ffi::CStr::from_bytes_until_nul(&buf)
         .map_err(|_| "Unknown source")?
         .to_str()
-        .map_err(|_| "Unknown source")?;
+        .map(String::from)
+        .map_err(|_| "Unknown source")
+}
+/// The app bundle that owns `pid`: its folder name and bundle identifier.
+fn app(pid: i32) -> Check<(String, String, String)> {
+    let path = &exe_path(pid)?;
     let exe = path.rsplit('/').next().unwrap_or_default().to_string();
     let Some(end) = path.find(".app/") else {
         return Ok((exe.clone(), String::new(), exe));
@@ -183,21 +191,29 @@ fn bundle_id(dir: &str) -> String {
         .map(|v| v.to_string())
         .unwrap_or_default()
 }
-/// Electron apps build their accessibility tree only when an assistive app asks, through
-/// `AXManualAccessibility` on the application element (electronjs.org, Accessibility tutorial).
-/// Asked once, it stays on for that app until it quits. Only a shortcut (`patient`) waits for
-/// the tree, and only the first time: the background check for the floating button runs on the
-/// main thread every few frames, so waiting there froze WheelAI whenever an Electron app with no
+/// Web-based apps build their accessibility tree only when an assistive app asks. Electron apps
+/// listen for `AXManualAccessibility` on the application element (electronjs.org, Accessibility
+/// tutorial). Other apps that embed Chromium, such as Microsoft Teams with Edge WebView2, listen
+/// only for `AXEnhancedUserInterface`, the switch VoiceOver sets (Chromium, "How Chrome
+/// Accessibility Works"); it goes only to apps that embed Chromium, as it can slow other apps'
+/// window animations. Either may report an error while taking effect, so each is read back.
+/// A shortcut (`patient`) checks the switch every time, as an app may turn its tree off again,
+/// and waits for the tree: up to 1.5 s when it was just switched on, else briefly, as these apps
+/// report no focus for a moment while the keyboard comes back from WheelAI's overlay. The
+/// background check for the floating button runs on the main thread every few frames, so it
+/// asks once per app and never waits: waiting there froze WheelAI whenever such an app with no
 /// focused field was in front.
 fn reveal(root: &CFType, pid: i32, patient: bool) -> Check<CFType> {
-    let fresh = !listed(&REVEALED, pid);
-    if fresh {
-        let on = core_foundation::boolean::CFBoolean::true_value();
-        set(root, "AXManualAccessibility", &on.as_CFType())
-            .map_err(|_| "Click into some text first")?;
+    let mut tries = 0;
+    if patient || !listed(&REVEALED, pid) {
+        let Some(was_on) = wake(root, pid) else {
+            return Err("Click into some text first");
+        };
         note(&REVEALED, pid);
+        if patient {
+            tries = if was_on { 8 } else { 30 };
+        }
     }
-    let tries = if patient && fresh { 30 } else { 0 };
     for i in 0..=tries {
         if i > 0 {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -438,8 +454,16 @@ impl Selection for Snapshot {
     fn writable(&self) -> bool {
         self.source.writable
     }
+    /// The field is still focused, or its app is still in front and reports no focus at all,
+    /// as Chromium-based apps do while WheelAI's overlay has the keyboard (Windows checks the
+    /// same way while the overlay is in front). Clicking another field, switching apps or
+    /// editing the text still counts as changed, and `replace` waits for the field itself.
     fn current(&self) -> bool {
-        focus(&[], false).is_ok_and(|f| f == self.source)
+        let placed = match focus(&[], false) {
+            Ok(f) => f == self.source,
+            Err(_) => unfocused(self.source.pid),
+        };
+        placed
             && read(&self.source.field, self.span).is_ok_and(|v| plain(&v) == plain(&self.content))
     }
     fn replace(&self, value: &str) -> Check<Self> {
@@ -447,7 +471,17 @@ impl Selection for Snapshot {
         if !self.source.writable {
             return Err("This app doesn't allow edits");
         }
-        if !self.current() {
+        // A click on the overlay, as on Undo, gives it the keyboard, and Chromium-based apps hide
+        // their focus until it's back: hand it back first, as Windows does. The keyboard comes
+        // back to the app a moment after the overlay lets it go.
+        return_keys();
+        let back = (0..20).any(|i| {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(25))
+            }
+            focus(&[], false).is_ok_and(|f| f == self.source)
+        });
+        if !back || !self.current() {
             return Err("Text changed. Original kept.");
         }
         let field = &self.source.field;
