@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod action_form;
 mod ai_page;
 mod apps;
 mod glyph;
@@ -89,6 +90,8 @@ struct State {
     /// Installed apps and their icons, for Settings ▸ Never use in.
     apps: apps::Apps,
     editing: Option<String>,
+    /// The Create action dialog, while it's open.
+    form: Option<action_form::Form>,
     slot: usize,
     /// The Actions page wheel's coral wedge, unwrapped so it turns the short way.
     slot_turn: f32,
@@ -195,6 +198,7 @@ impl State {
             prompt_text: TextEdit::new(""),
             apps: apps::Apps::default(),
             editing: None,
+            form: None,
             slot: 0,
             slot_turn: 0.,
             forward: true,
@@ -248,8 +252,10 @@ impl State {
     }
     /// Add on the wheel: closes it, leaving the selection as it was, and opens the window to
     /// create an action.
-    pub(crate) fn create_from_wheel(&mut self) {
-        self.open_tab(Tab::Actions)
+    pub(crate) fn create_from_wheel(&mut self, tx: &mut rune::Tx) {
+        self.open_tab(Tab::Actions);
+        self.create_action(action_form::Origin::Wheel);
+        tx.focus("action-name", true)
     }
     /// Shows a page of the main window, bringing the window forward.
     fn open_tab(&mut self, tab: Tab) {
@@ -491,6 +497,22 @@ const SCENES: &[Scene] = &[
             .settings
             .set_prompt("friendly", "Make this warm, and keep my sign-off.");
         s.open_prompt("friendly")
+    }),
+    // The Create action dialog as the wheel's Add opens it, partly filled in.
+    ("create", |s| {
+        s.tab = Tab::Actions;
+        s.settings.wheel.truncate(5);
+        s.create_action(action_form::Origin::Wheel);
+        s.name = TextEdit::new("Say yes");
+        s.icon = "rocket-launch".into();
+    }),
+    // A full wheel, and a name that's taken.
+    ("create-full", |s| {
+        s.tab = Tab::Actions;
+        s.create_action(action_form::Origin::Library);
+        s.name = TextEdit::new("Shorten");
+        s.instruction = TextEdit::new("Cut it to one line.");
+        s.save_action();
     }),
     ("prompt-translate", |s| {
         s.tab = Tab::Actions;

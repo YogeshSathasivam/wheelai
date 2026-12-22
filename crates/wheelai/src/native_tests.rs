@@ -295,3 +295,55 @@ fn usage_figures_read_plainly() {
     assert_eq!(comparison(1_750).as_deref(), Some("about 7 pages"));
     assert_eq!(comparison(50_000).as_deref(), Some("as much as a novella"));
 }
+#[test]
+fn the_create_action_dialog_saves_to_the_library_and_the_wheel() {
+    use crate::action_form::Origin;
+    let (mut s, _dir) = scratch_state();
+    s.settings.wheel.truncate(5);
+    // From the wheel's Add, a new action goes on the wheel, its instruction tidied.
+    s.create_action(Origin::Wheel);
+    assert!(s.form.as_ref().unwrap().on_wheel);
+    s.name = TextEdit::new("Say yes");
+    s.instruction = TextEdit::new("Reply yes.\r\nAsk one question.  ");
+    s.save_action();
+    assert!(s.form.is_none());
+    let mine = s.settings.saved.last().unwrap().clone();
+    assert_eq!(mine.instruction, "Reply yes.\nAsk one question.");
+    assert_eq!(s.settings.wheel.last(), Some(&mine.id));
+    // From the Library it's only saved there, unless the switch is turned on.
+    s.create_action(Origin::Library);
+    assert!(!s.form.as_ref().unwrap().on_wheel);
+    s.name = TextEdit::new("Haiku");
+    s.instruction = TextEdit::new("Turn it into a haiku.");
+    s.save_action();
+    assert_eq!((s.settings.saved.len(), s.settings.wheel.len()), (2, 6));
+    // A problem keeps the dialog open, saying why, and changes nothing.
+    s.create_action(Origin::Library);
+    s.save_action();
+    assert_eq!(
+        s.form.as_ref().unwrap().error,
+        Some("Give the action a name")
+    );
+    s.close_form();
+    assert_eq!(s.settings.saved.len(), 2);
+    // Editing takes it off the wheel, and the rest close up.
+    s.edit_action(&mine.id);
+    assert!(s.form.as_ref().unwrap().on_wheel);
+    assert_eq!(s.name.text, "Say yes");
+    s.form.as_mut().unwrap().on_wheel = false;
+    s.save_action();
+    assert!(!s.settings.wheel.contains(&mine.id));
+    // From a full wheel, Add only saves to the library.
+    while s.settings.wheel.len() < wheelai_core::WHEEL_MAX {
+        let next = s
+            .settings
+            .actions()
+            .into_iter()
+            .map(|a| a.0)
+            .find(|id| s.settings.wheelable(id) && !s.settings.wheel.contains(id))
+            .unwrap();
+        s.settings.wheel.push(next)
+    }
+    s.create_action(Origin::Wheel);
+    assert!(!s.form.as_ref().unwrap().on_wheel);
+}

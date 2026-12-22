@@ -244,6 +244,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(nav(s, p, top))
         .child(el().w(1.).h_full().fill(p.t.separator))
         .child(content)
+        .children(crate::action_form::dialog(s, p))
 }
 pub fn binding(s: &State, action: &str) -> Vec<String> {
     s.settings

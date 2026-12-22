@@ -200,7 +200,7 @@ impl Panel {
     /// Closes the wheel, leaving the selection as it was, and opens the window to create an
     /// action.
     pub(crate) fn add(&self) {
-        self.app.update(|s, _| s.create_from_wheel())
+        self.app.update(|s, tx| s.create_from_wheel(tx))
     }
     /// Translates into the highlighted language, or runs the highlighted action Search found.
     pub(crate) fn submit(&self) {
