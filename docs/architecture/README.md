@@ -140,7 +140,7 @@ for the reason given:
 | --- | --- |
 | `main.rs` | App state, the menu-bar menu, startup and timers |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
-| `usage_page.rs` | The Usage page: time saved, actions, words, streak calendar, each action and AI, how actions start, the old-way stepper, the switch and Clear |
+| `usage_page.rs` | The Usage page: time saved, actions, words, the streak and its calendar (as many weeks as the window fits), each action and AI, how actions start, the old-way stepper, the switch and Clear |
 | `usage_apps.rs` | The Usage page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
 | `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
 | `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |

@@ -4,7 +4,7 @@
 use super::*;
 use crate::ui::*;
 use crate::usage_page::{action_name, commas, tally_bar};
-use rune::{Color, El, col, el, oklch, row, text};
+use rune::{Color, El, col, el, icon, oklch, row, text};
 use wheelai_core::{AppTally, Day, Kind};
 
 /// Apps shown before Show all.
@@ -51,16 +51,9 @@ fn try_in(k: Kind) -> &'static str {
         Kind::Browser | Kind::Other => "",
     }
 }
-/// A kind's colour as a small square.
-fn swatch(p: Paint, k: Kind) -> El {
-    el().size(10., 10.)
-        .radius(3.)
-        .fill(kind_colour(p, k))
-        .a11y_hidden()
-}
-
-/// What you rewrite: one bar split by kind, then each kind's share. Kinds with nothing yet
-/// offer Try ›, except In a browser and Other.
+/// What you rewrite: one bar split by kind, then a key of each kind's share in two columns.
+/// Kinds with nothing yet are listed after, each with Try › and its tip, except In a browser and
+/// Other.
 pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
     let counts: Vec<(Kind, u32)> = Kind::ALL
         .into_iter()
@@ -71,66 +64,98 @@ pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
         return el();
     }
     let share = |n: u32| ((n as f32 / total as f32) * 100.).round().max(1.) as u32;
-    let said: Vec<String> = counts
+    let used: Vec<(Kind, u32)> = counts.iter().copied().filter(|c| c.1 > 0).collect();
+    let said: Vec<String> = used
         .iter()
-        .filter(|c| c.1 > 0)
         .map(|(k, n)| format!("{} {}%", k.name(), share(*n)))
         .collect();
-    let mut bar = row().h(10.).gap(2.);
-    for (k, n) in counts.iter().filter(|c| c.1 > 0) {
+    let mut bar = row().h(12.).gap(3.).a11y_hidden();
+    for (k, n) in &used {
         bar = bar.child(
             el().h_full()
                 .grow(*n as f32)
-                .min_w(4.)
-                .radius(3.)
+                .min_w(6.)
+                .radius(4.)
                 .fill(kind_colour(p, *k)),
         )
+    }
+    // The key, two to a line, in the bar's order.
+    let mut key = col().gap(10.).a11y_hidden();
+    for pair in used.chunks(2) {
+        let mut line = row().gap(24.);
+        for (k, n) in pair {
+            line = line.child(
+                row()
+                    .grow(1.)
+                    .flex_basis(0.)
+                    .min_w(0.)
+                    .gap(8.)
+                    .center_y()
+                    .child(icon(kind_icon(*k), 15.).color(kind_colour(p, *k)))
+                    .child(label(p, k.name()).grow(1.).shrink())
+                    .child(
+                        text(format!("{}%", share(*n)))
+                            .font(LABEL)
+                            .color(p.t.text_secondary),
+                    ),
+            )
+        }
+        if pair.len() == 1 {
+            line = line.child(el().grow(1.).flex_basis(0.))
+        }
+        key = key.child(line)
     }
     let mut rows = vec![
         col()
             .px(14.)
-            .py(12.)
+            .py(14.)
+            .gap(14.)
             .role("img")
             .label(said.join(", "))
-            .child(bar.a11y_hidden()),
+            .child(bar)
+            .child(key),
     ];
-    for (k, n) in counts {
-        let tip = try_in(k);
-        if n > 0 {
-            let percent = row().gap(8.).center_y().child(swatch(p, k)).child(
-                text(format!("{}%", share(n)))
-                    .font(LABEL)
-                    .color(p.t.text)
-                    .min_w(36.),
-            );
-            rows.push(icon_item(p, kind_icon(k), k.name(), "", percent).key(k.id()))
-        } else if !tip.is_empty() {
-            let open = s.usage_tip == Some(k);
-            let mut r = icon_item(
-                p,
-                kind_icon(k),
-                k.name(),
-                "",
-                button(
-                    p,
-                    if open { "Hide" } else { "Try ›" },
-                    move |s: &mut State| s.usage_tip = if open { None } else { Some(k) },
-                ),
-            );
-            if open {
-                r = col().child(r).child(
-                    row()
-                        .px(14.)
-                        .pb(10.)
-                        .gap(8.)
-                        .center_y()
-                        .wrap()
-                        .child(note(p, tip))
-                        .child(keycaps(p, &views::binding(s, "wheel"))),
-                )
-            }
-            rows.push(r.key(k.id()))
+    let untried: Vec<Kind> = counts
+        .iter()
+        .filter(|(k, n)| *n == 0 && !try_in(*k).is_empty())
+        .map(|c| c.0)
+        .collect();
+    if !untried.is_empty() {
+        let mut tries = row()
+            .px(14.)
+            .py(10.)
+            .gap(8.)
+            .center_y()
+            .flex_wrap()
+            .child(note(p, "Not tried yet:"));
+        for k in &untried {
+            let (k, open) = (*k, s.usage_tip == Some(*k));
+            tries = tries.child(
+                button(p, format!("{} ›", k.name()), move |s: &mut State| {
+                    s.usage_tip = if open { None } else { Some(k) }
+                })
+                .key(k.id()),
+            )
         }
+        let mut tip = col().child(tries);
+        if let Some(k) = s.usage_tip.filter(|k| untried.contains(k)) {
+            tip = tip.child(
+                row()
+                    .px(14.)
+                    .pb(12.)
+                    .gap(8.)
+                    .center_y()
+                    .flex_wrap()
+                    .child(
+                        icon(kind_icon(k), 15.)
+                            .color(kind_colour(p, k))
+                            .a11y_hidden(),
+                    )
+                    .child(note(p, try_in(k)))
+                    .child(keycaps(p, &views::binding(s, "wheel"))),
+            )
+        }
+        rows.push(tip)
     }
     if d.kinds.get(Kind::Browser.id()).is_some_and(|n| *n > 0) {
         rows.push(col().px(14.).py(10.).child(note(

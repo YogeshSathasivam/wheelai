@@ -3,7 +3,7 @@
 use super::*;
 use crate::mascot::{Mood, orbit};
 use crate::ui::*;
-use rune::{Align, El, Tx, col, el, row, text};
+use rune::{Align, Color, El, Tx, col, el, icon, row, text};
 use wheelai_core::{Act, Day, OLD_WAY_S, Unread, day_key, day_number, month_of, weekday};
 
 /// The periods the page shows, and how many days each covers.
@@ -12,11 +12,16 @@ pub const SPANS: [(&str, Option<i64>); 3] = [
     ("30 days", Some(30)),
     ("All time", None),
 ];
-/// Weeks in the streak calendar.
-const WEEKS: i64 = 16;
+const FEWEST_WEEKS: i64 = 16;
+const MOST_WEEKS: i64 = 53;
+/// The page's width less the window's: the sidebar, the page's margins, the card's padding and
+/// the weekday names.
+const BESIDE: f32 = 233. + 64. + 28. + NAMES_W;
 /// A calendar square and the room between squares.
-const CELL: f32 = 11.;
-const STEP: f32 = 14.;
+const CELL: f32 = 13.;
+const STEP: f32 = 17.;
+/// Room for the weekday names beside the calendar.
+const NAMES_W: f32 = 36.;
 const BAR_W: f32 = 140.;
 const CONFIRM: &str = "Click Clear again to confirm";
 const MONTHS: [&str; 12] = [
@@ -32,7 +37,7 @@ const DAYS: [&str; 7] = [
     "Sunday",
 ];
 
-pub fn page(s: &State, p: Paint) -> Page {
+pub fn page(s: &State, p: Paint, width: f32) -> Page {
     let today = tally::today();
     let t = &s.tally;
     let span = t.stats.span(&today, SPANS[s.usage_span].1);
@@ -58,7 +63,9 @@ pub fn page(s: &State, p: Paint) -> Page {
             .child(time_saved(s, p))
             .child(keep(s, p));
     }
-    page = page.child(summary(s, p, &span)).child(streak(s, p, &today));
+    page = page
+        .child(summary(s, p, &span))
+        .child(streak(s, p, &today, width));
     if span.runs() == 0 {
         page = page.child(group(
             p,
@@ -126,15 +133,20 @@ fn summary(s: &State, p: Paint, d: &Day) -> El {
         .map_or("—".to_string(), |(id, _)| action_name(s, id));
     let figures = row()
         .px(14.)
-        .py(12.)
+        .py(14.)
         .gap(16.)
-        .child(figure(
+        .center_y()
+        .child(tinted(
             p,
             saved_words(d.saved_ms(s.settings.old_way_s)),
             "saved",
+            p.accent_text,
         ))
+        .child(divider(p))
         .child(figure(p, commas(d.runs() as u64), "actions run"))
+        .child(divider(p))
         .child(figure(p, commas(d.words_in), "words rewritten"))
+        .child(divider(p))
         .child(figure(p, top, "used most"));
     let mut words = vec![];
     if let Some(ms) = d.average_ms() {
@@ -153,95 +165,181 @@ fn summary(s: &State, p: Paint, d: &Day) -> El {
     group(p, "summary", "", rows)
 }
 fn figure(p: Paint, value: String, what: &str) -> El {
+    tinted(p, value, what, p.t.text)
+}
+/// A figure whose value is drawn in `color`.
+fn tinted(p: Paint, value: String, what: &str, color: Color) -> El {
     col()
         .grow(1.)
         .min_w(0.)
         .gap(2.)
-        .child(text(value).font(HEADLINE).color(p.t.text).wrap())
+        .child(text(value).font(HEADLINE).color(color).wrap())
         .child(text(what.to_string()).font(SMALL).color(p.t.text_secondary))
 }
 
-/// The run of days, and a calendar of the last sixteen weeks shaded by results.
-fn streak(s: &State, p: Paint, today: &str) -> El {
+/// The run of days in three figures, then a calendar as wide as the card, shaded by results,
+/// with the busiest day and a key.
+fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
+    // As many weeks as fit at about STEP each; the columns then share the width exactly.
+    let weeks_shown =
+        (((width - BESIDE + STEP - CELL) / STEP).floor() as i64).clamp(FEWEST_WEEKS, MOST_WEEKS);
     let (current, best) = s.tally.stats.streak(today);
     let Some(now) = day_number(today) else {
         return el();
     };
-    let first = now - weekday(now) as i64 - (WEEKS - 1) * 7;
+    let first = now - weekday(now) as i64 - (weeks_shown - 1) * 7;
+    let months_shown = (weeks_shown * 7 + 15) / 30;
     let daily = s.tally.stats.daily(today, now - first + 1);
     let most = daily.iter().copied().max().unwrap_or(0).max(1);
-    let words = if current > 0 {
-        format!("{current} {} · Best {best}", plural(current, "day", "days"))
-    } else {
-        let last = daily.iter().rposition(|n| *n > 0);
-        match last {
-            Some(i) => format!(
-                "Ended {} · Start again today · Best {best}",
-                DAYS[weekday(first + i as i64) as usize]
-            ),
-            None => "Start one today".into(),
+    let active = daily.iter().filter(|n| **n > 0).count() as u32;
+    // Four steps against the busiest day: none, a few, some, many.
+    let shade = |count: u32| {
+        if count == 0 {
+            p.t.control_track
+        } else {
+            let step = (count * 3).div_ceil(most).clamp(1, 3) as f32;
+            p.accent.alpha(0.25 + 0.25 * step)
         }
     };
+    let days = |n: u32| format!("{n} {}", plural(n, "day", "days"));
+    let chip = el()
+        .size(36., 36.)
+        .radius(18.)
+        .center()
+        .fill(if current > 0 {
+            p.warn.alpha(if p.dark { 0.2 } else { 0.16 })
+        } else {
+            p.t.control_track
+        })
+        .a11y_hidden()
+        .child(icon(&FIRE, 18.).color(if current > 0 {
+            p.warn
+        } else {
+            p.t.text_secondary
+        }));
+    let figures = row()
+        .gap(16.)
+        .center_y()
+        .child(chip)
+        .child(figure(p, days(current), "current streak"))
+        .child(divider(p))
+        .child(figure(p, days(best), "best streak"))
+        .child(divider(p))
+        .child(figure(
+            p,
+            days(active),
+            &format!("active in {months_shown} months"),
+        ));
+    let ended = (current == 0).then(|| match daily.iter().rposition(|n| *n > 0) {
+        Some(i) => format!(
+            "Your streak ended {}. Run an action today to start again.",
+            DAYS[weekday(first + i as i64) as usize]
+        ),
+        None => "Run an action today to start a streak.".into(),
+    });
+
+    let mut months = row().h(14.).gap(STEP - CELL).grow(1.).a11y_hidden();
+    let mut weeks = row().gap(STEP - CELL).grow(1.);
+    for w in 0..weeks_shown {
+        let start = first + w * 7;
+        // A month is named where it starts; the first column only when the next month is
+        // three weeks off, so the two names don't overlap.
+        let starts = month_of(start) != month_of(start - 7);
+        let first_named = w == 0 && (1..3).all(|k| month_of(start + 7 * k) == month_of(start));
+        // Each name sits in its week's column and runs over the next ones.
+        let mut month = el().grow(1.).flex_basis(0.).min_w(0.).h(14.);
+        if starts || first_named {
+            month = month.child(
+                text(MONTHS[month_of(start) as usize - 1])
+                    .font(SMALL)
+                    .color(p.t.text_secondary)
+                    .absolute(0., 0.),
+            )
+        }
+        months = months.child(month);
+        let mut col_days = col().gap(STEP - CELL).grow(1.).flex_basis(0.).min_w(0.);
+        for d in 0..7 {
+            let n = start + d;
+            let count = daily.get((n - first) as usize).copied().unwrap_or(0);
+            let mut cell = el().w_full().h(CELL).radius(3.);
+            cell = if n > now {
+                cell.fill(rune::Color::TRANSPARENT)
+            } else {
+                cell.fill(shade(count))
+            };
+            if n == now {
+                cell = cell.border(1.5, p.t.text)
+            }
+            col_days = col_days.child(cell)
+        }
+        weeks = weeks.child(col_days)
+    }
+    // Monday, Wednesday and Friday, as calendars label them.
+    let mut names = col().gap(STEP - CELL).a11y_hidden();
+    for (d, day) in DAYS.iter().enumerate() {
+        let name = if d % 2 == 0 && d < 6 { &day[..3] } else { "" };
+        names = names.child(
+            el().h(CELL)
+                .center_y()
+                .child(text(name).font(SMALL).color(p.t.text_secondary)),
+        )
+    }
     let (busiest, busy) = daily
         .iter()
         .enumerate()
         .max_by_key(|(i, n)| (**n, *i))
         .map_or((now, 0), |(i, n)| (first + i as i64, *n));
-    let mut months = el().h(14.).w(WEEKS as f32 * STEP).a11y_hidden();
-    let mut weeks = row().gap(STEP - CELL);
-    for w in 0..WEEKS {
-        let start = first + w * 7;
-        if w == 0 || month_of(start) != month_of(start - 7) {
-            months = months.child(
-                text(MONTHS[month_of(start) as usize - 1])
-                    .font(SMALL)
-                    .color(p.t.text_secondary)
-                    .absolute(w as f32 * STEP, 0.),
-            )
-        }
-        let mut days = col().gap(STEP - CELL);
-        for d in 0..7 {
-            let n = start + d;
-            let count = daily.get((n - first) as usize).copied().unwrap_or(0);
-            let fill = if n > now {
-                rune::Color::TRANSPARENT
-            } else if count == 0 {
-                p.t.control_track
-            } else {
-                // Four steps against the busiest day: a few, some, many.
-                let step = (count * 3).div_ceil(most).clamp(1, 3) as f32;
-                p.accent.alpha(0.25 + 0.25 * step)
-            };
-            days = days.child(el().size(CELL, CELL).radius(3.).fill(fill))
-        }
-        weeks = weeks.child(days)
+    let busiest_words = if busy > 0 {
+        let (_, m, d) = civil(busiest);
+        format!(
+            "Busiest day: {} {d} {}, {busy} {}",
+            DAYS[weekday(busiest) as usize],
+            MONTHS[m as usize - 1],
+            plural(busy, "result", "results")
+        )
+    } else {
+        "No results yet".into()
+    };
+    let mut key = row()
+        .gap(4.)
+        .center_y()
+        .a11y_hidden()
+        .child(text("Less").font(SMALL).color(p.t.text_secondary).mr(4.));
+    for c in [0, 1, most.div_ceil(2).max(2), most.max(3)] {
+        key = key.child(el().size(CELL - 2., CELL - 2.).radius(3.).fill(shade(c)))
     }
+    key = key.child(text("More").font(SMALL).color(p.t.text_secondary).ml(4.));
     let calendar = col()
         .gap(6.)
         .role("img")
-        .label(if busy > 0 {
-            format!(
-                "Busiest day {} {}, {busy} {}",
-                DAYS[weekday(busiest) as usize],
-                civil(busiest).2,
-                plural(busy, "result", "results")
-            )
-        } else {
-            "No results yet".into()
-        })
-        .child(months)
-        .child(weeks.a11y_hidden());
+        .label(format!(
+            "Results each day for the last {months_shown} months. {busiest_words}"
+        ))
+        .child(row().child(el().w(NAMES_W)).child(months))
+        .child(row().child(names.w(NAMES_W)).child(weeks.a11y_hidden()));
+    let mut top = col().px(14.).py(12.).gap(8.).child(figures);
+    if let Some(e) = ended {
+        top = top.child(note(p, e))
+    }
     group(
         p,
         "streak",
         "Streak",
-        [col()
-            .px(14.)
-            .py(12.)
-            .gap(10.)
-            .child(label(p, words))
-            .child(calendar)],
+        [
+            top,
+            col().px(14.).py(12.).gap(10.).child(calendar).child(
+                row()
+                    .gap(12.)
+                    .center_y()
+                    .child(note(p, busiest_words).grow(1.).shrink())
+                    .child(key),
+            ),
+        ],
     )
+}
+/// A thin upright line between figures.
+fn divider(p: Paint) -> El {
+    el().w(1.).h(28.).fill(p.t.separator).a11y_hidden()
 }
 
 /// Every action run in the period, most used first.
@@ -328,22 +426,27 @@ fn ais(s: &State, p: Paint, d: &Day) -> El {
 }
 fn starts(p: Paint, d: &Day) -> El {
     let s = &d.starts;
-    let words: Vec<_> = [
-        ("Wheel", s.wheel),
-        ("Your shortcuts", s.shortcut),
-        ("Floating button", s.floating),
+    let all = [
+        ("wheel", s.wheel),
+        ("your shortcuts", s.shortcut),
+        ("floating button", s.floating),
         ("Try it", s.try_it),
-    ]
-    .into_iter()
-    .filter(|(_, n)| *n > 0)
-    .map(|(w, n)| format!("{w} {}", commas(n as u64)))
-    .collect();
-    group(
-        p,
-        "starts",
-        "How you start actions",
-        [item(p, words.join(" · "), "", el())],
-    )
+    ];
+    let total: u32 = all.iter().map(|a| a.1).sum::<u32>().max(1);
+    let mut figures = row().px(14.).py(14.).gap(16.).center_y();
+    for (i, (what, n)) in all.into_iter().enumerate() {
+        if i > 0 {
+            figures = figures.child(divider(p))
+        }
+        let share = (n as f32 * 100. / total as f32).round() as u32;
+        let value = if n == 0 {
+            "0".into()
+        } else {
+            format!("{} · {share}%", commas(n as u64))
+        };
+        figures = figures.child(figure(p, value, what))
+    }
+    group(p, "starts", "How you start actions", [figures])
 }
 
 /// The old way's length, which time saved is worked out from.

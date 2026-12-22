@@ -40,6 +40,9 @@ editable prompts first. Every file and line count below was read from `main` at 
 >   `docs/windows/compatibility.md`; the Windows ids are still to be checked there.
 > - "9 apps" in the corner isn't shown; the list says how many more there are.
 >
+> - The streak calendar fills the card's width, showing as many weeks as fit (16 to 53), with weekday names, today outlined
+>   and a Less–More key, under three figures: current streak, best streak and active days.
+>
 > Both features are built. What's left is testing by hand on both platforms (section 8).
 
 ---
