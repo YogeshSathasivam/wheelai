@@ -17,7 +17,7 @@ const TIPS: [Tip; 9] = [
     Tip {
         icon: &KEYBOARD,
         title: "Keys on the wheel",
-        words: |_| "Press 1–8 to run an action, or the arrow keys to move round the wheel.".into(),
+        words: |_| "Press an action's number to run it, or go round the wheel with the arrow keys.".into(),
         open: None,
     },
     Tip {

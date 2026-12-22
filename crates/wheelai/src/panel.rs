@@ -144,15 +144,6 @@ impl Panel {
             p.choose(i)
         }
     }
-    /// Moves the pick one wedge round the ring towards an arrow's side of the wheel: 0 is the
-    /// top, 2 the right, 4 the bottom and 6 the left. From the opposite side it goes clockwise.
-    fn toward(&mut self, side: usize) {
-        let n = self.actions.len();
-        if n != 8 {
-            return self.select((self.at + 1) % n.max(1));
-        }
-        self.select(step_toward(self.at, side))
-    }
     fn choose(&self, i: usize) {
         if let Some((id, _)) = self.actions.get(i) {
             let id = id.clone();
@@ -205,13 +196,13 @@ impl Panel {
         self.app.update(|s, _| s.cancel())
     }
 }
-/// The wedge one step from `at` round the ring towards `side`, or `at` when it is that side.
-fn step_toward(at: usize, side: usize) -> usize {
-    match (side as i32 - at as i32).rem_euclid(8) {
-        0 => at,
-        1..=4 => (at + 1) % 8,
-        _ => (at + 7) % 8,
-    }
+/// The place a step key moves the pick to from `at` of `n`. → ↓ and Tab go on, clockwise round
+/// the wheel and down the list; ← ↑ and Shift-Tab go back. Either way it keeps going round, past
+/// the first place to the last and on, so one key reaches every place.
+fn around(e: &KeyEvent, at: usize, n: usize) -> usize {
+    let n = n.max(1);
+    let back = matches!(e.key, Key::Left | Key::Up) || e.key == Key::Tab && e.mods.shift;
+    if back { (at + n - 1) % n } else { (at + 1) % n }
 }
 /// Whether a key closes a message the wheel shortcut opened. It holds the keyboard so Return or
 /// a digit can't reach the app behind it and type over the selection, so any key closes it,
@@ -235,7 +226,6 @@ pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
         return true;
     }
     let wheel = matches!(p.mode, Mode::Wheel);
-    let (list, radial) = (wheel && p.list, wheel && !p.list);
     let picking = matches!(&p.mode, Mode::Input(id) if id == "translate");
     let n = p.actions.len().max(1);
     match &e.key {
@@ -244,16 +234,11 @@ pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
         Key::Down if picking => p.step(true),
         Key::Up if picking => p.step(false),
         Key::Enter if wheel => p.choose(p.at),
-        // In the list the arrows step through it; on the wheel they pull towards their side.
-        Key::Right | Key::Down if list => p.select((p.at + 1) % n),
-        Key::Left | Key::Up if list => p.select((p.at + n - 1) % n),
-        Key::Up if radial => p.toward(0),
-        Key::Right if radial => p.toward(2),
-        Key::Down if radial => p.toward(4),
-        Key::Left if radial => p.toward(6),
-        Key::Tab if radial => p.select((p.at + 1) % n),
+        Key::Right | Key::Down | Key::Left | Key::Up | Key::Tab if wheel => {
+            p.select(around(e, p.at, n))
+        }
         Key::Text(t) if wheel => match t.parse::<usize>() {
-            Ok(k @ 1..=8) if k <= n => {
+            Ok(k @ 1..=9) if k <= n => {
                 p.select(k - 1);
                 p.choose(k - 1)
             }
@@ -653,15 +638,37 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
 mod tests {
     use super::*;
     #[test]
-    fn arrows_pull_the_pick_towards_their_side() {
-        // Right from the top goes clockwise, Left anticlockwise; at the side it stays.
-        assert_eq!(step_toward(0, 2), 1);
-        assert_eq!(step_toward(1, 2), 2);
-        assert_eq!(step_toward(2, 2), 2);
-        assert_eq!(step_toward(0, 6), 7);
-        // From the opposite side it goes clockwise.
-        assert_eq!(step_toward(0, 4), 1);
-        assert_eq!(step_toward(6, 2), 7);
+    fn every_step_key_goes_all_the_way_round() {
+        let press = |key, shift| KeyEvent {
+            key,
+            mods: rune::Mods {
+                shift,
+                ..rune::Mods::NONE
+            },
+        };
+        for n in [3, 7, 9] {
+            for (key, shift, on) in [
+                (Key::Right, false, true),
+                (Key::Down, false, true),
+                (Key::Tab, false, true),
+                (Key::Left, false, false),
+                (Key::Up, false, false),
+                (Key::Tab, true, false),
+            ] {
+                // Pressed n times from the top, a key visits every place once and comes back,
+                // never stopping at a side.
+                let (mut at, mut seen) = (0, vec![]);
+                for _ in 0..n {
+                    let next = around(&press(key.clone(), shift), at, n);
+                    assert_eq!(next, if on { (at + 1) % n } else { (at + n - 1) % n });
+                    at = next;
+                    seen.push(at);
+                }
+                assert_eq!(at, 0, "{key:?} {n}");
+                seen.sort();
+                assert_eq!(seen, (0..n).collect::<Vec<_>>(), "{key:?} {n}");
+            }
+        }
     }
     #[test]
     fn any_deliberate_key_closes_a_wheel_message() {
