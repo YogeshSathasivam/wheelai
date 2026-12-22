@@ -76,6 +76,8 @@ struct State {
     key: providers::KeyEntry,
     /// The AI being dragged to a new place on the list.
     reorder: Option<reorder::Reorder>,
+    /// The action whose row in Your wheel the pointer is over.
+    wheel_at: Option<String>,
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
@@ -185,6 +187,7 @@ impl State {
             links: std::array::from_fn(|_| providers::Link::Checking),
             resting: [None; ai::Kind::ALL.len()],
             reorder: None,
+            wheel_at: None,
             key: providers::KeyEntry::default(),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),

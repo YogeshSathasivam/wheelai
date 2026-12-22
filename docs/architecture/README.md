@@ -161,7 +161,7 @@ for the reason given:
 | `usage_apps.rs` | The Usage page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
 | `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
 | `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
-| `wheel_editor.rs` | Actions ▸ Your wheel: a model of the wheel beside its actions in order, which drag, move with ↑ ↓ and remove |
+| `wheel_editor.rs` | Actions ▸ Your wheel: a model of the wheel beside its actions in order, which drag, move with ↑ ↓ and remove. The model turns to the row being dragged or under the pointer (`State::wheel_at`) |
 | `reorder.rs` | Dragging a row of a list by its handle, or moving it with the arrow keys: shared by the AI list and the wheel's actions |
 | `action_form.rs` | The Create action dialog (a Rune `.modal`), drawn once at the window's root so it opens over any page: from Library's **Create action**, a saved action's pen, or the wheel's Add |
 | `panel.rs` | The overlay: its state, its keys and the language picker |

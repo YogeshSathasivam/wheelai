@@ -73,12 +73,14 @@ pub fn actions(s: &State, p: Paint) -> Page {
 /// An action's icon in the Library: on mint when it's on the wheel, in a quiet outline when it
 /// isn't, so the actions you could add stand apart at a glance.
 fn mark(p: Paint, glyph: &'static rune::Icon, on: bool) -> El {
-    let chip = el().size(28., 28.).radius(14.).center().a11y_hidden();
     if on {
-        chip.fill(p.accent.alpha(if p.dark { 0.16 } else { 0.1 }))
-            .child(icon(glyph, 15.).color(p.accent))
+        chip(p, glyph)
     } else {
-        chip.border(1., p.t.separator)
+        el().size(28., 28.)
+            .radius(14.)
+            .center()
+            .a11y_hidden()
+            .border(1., p.t.separator)
             .child(icon(glyph, 15.).color(p.t.text_secondary))
     }
 }

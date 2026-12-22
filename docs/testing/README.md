@@ -78,7 +78,7 @@ which wrap onto a second line).
 - **Go round the wheel.** Open it and hold → or ←: the pick should go all the way round past
   the first place and the last. Press 8 or 9 to run Add or Search, type a letter to search, and
   check that Add closes the wheel without touching the selection and opens Create action in the
-  window. On Actions ▸ Your wheel, drag a row, move one with ↑ ↓ on its handle, remove all but
+  window. On Actions ▸ Your wheel, point at a row (the wheel turns to it), drag a row, move one with ↑ ↓ on its handle, remove all but
   one, and add from the Library until it says **Wheel full**.
 - **Memory (Mac).** Quit and reopen WheelAI, leave its window closed for a minute, then add up
   `footprint` for it and any AI app it started. Expect 40 MB or less and no AI app. With the

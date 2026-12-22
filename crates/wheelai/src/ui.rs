@@ -568,14 +568,16 @@ pub fn icon_item(
     detail: &str,
     control: El,
 ) -> El {
-    let chip = el()
-        .size(28., 28.)
+    lead_item(p, chip(p, i), title, detail, control)
+}
+/// An icon on a soft accent chip.
+pub fn chip(p: Paint, i: &'static Icon) -> El {
+    el().size(28., 28.)
         .radius(14.)
         .center()
         .fill(p.accent.alpha(if p.dark { 0.16 } else { 0.1 }))
         .a11y_hidden()
-        .child(icon(i, 15.).color(p.accent));
-    lead_item(p, chip, title, detail, control)
+        .child(icon(i, 15.).color(p.accent))
 }
 /// A row like [`item`], led by `lead`: an icon or a picture, hidden from screen readers.
 pub fn lead_item(p: Paint, lead: El, title: impl Into<String>, detail: &str, control: El) -> El {

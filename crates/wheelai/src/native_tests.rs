@@ -462,3 +462,14 @@ fn hiding_the_icon_is_kept_and_a_reset_brings_it_back() {
     // Left out while it shows, so files from before it read, and are written, unchanged.
     assert!(!saved().contains("menu_icon"));
 }
+#[test]
+fn the_wheel_turns_to_the_row_under_the_pointer() {
+    let (mut s, _dir) = scratch_state();
+    s.point_at("shorten", true);
+    // The pointer reaches the next row before it's said to have left this one.
+    s.point_at("grammar", true);
+    s.point_at("shorten", false);
+    assert_eq!(s.wheel_at.as_deref(), Some("grammar"));
+    s.point_at("grammar", false);
+    assert_eq!(s.wheel_at, None);
+}
