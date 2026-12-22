@@ -1,32 +1,44 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod action_form;
 mod ai_page;
 mod apps;
+mod beat;
 mod glyph;
 mod icons;
+mod insights_apps;
+mod insights_page;
 mod install;
 mod login;
+mod logos;
 mod mascot;
 #[cfg(test)]
 mod native_tests;
 mod os;
 mod pages;
 mod panel;
+mod panel_search;
+mod panel_wheel;
+mod prompts;
 mod providers;
 mod reaction;
+mod reorder;
 #[cfg(windows)]
 mod setup;
 mod shortcuts;
 mod status;
+mod tally;
 mod tips;
+mod tray;
 mod ui;
 mod update;
 mod views;
 mod welcome;
+mod wheel_editor;
 mod workflow;
 use panel::Panel;
 use rune::{
     App, AppHandle, AppSpec, DisplayTarget, KeyPolicy, OverlayHandle, OverlayInput, OverlayOptions,
-    OverlayPlacement, OverlaySpec, ShortcutId, TextEdit, Tray, TrayEvent, TrayItem, TraySpec,
+    OverlayPlacement, OverlaySpec, ShortcutId, TextEdit, Tray,
 };
 use shortcuts::Editor;
 use std::{
@@ -43,6 +55,7 @@ enum Tab {
     Home,
     Actions,
     Ai,
+    Insights,
     Shortcuts,
     Settings,
     About,
@@ -62,12 +75,17 @@ struct State {
     resting: [Option<Instant>; ai::Kind::ALL.len()],
     key: providers::KeyEntry,
     /// The AI being dragged to a new place on the list.
-    reorder: Option<providers::Reorder>,
+    reorder: Option<reorder::Reorder>,
+    /// The action whose row in Your wheel the pointer is over.
+    wheel_at: Option<String>,
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
     update: update::Update,
-    tray: Option<std::sync::Arc<Tray>>,
+    /// Who asked for the latest update check.
+    update_ask: update::Ask,
+    /// The icon beside the clock, unless it's hidden. Dropping it takes it away.
+    tray: Option<Tray>,
     paused: bool,
     registered: Vec<ShortcutId>,
     editor: Editor,
@@ -75,12 +93,14 @@ struct State {
     instruction: TextEdit,
     /// The icon picked for the action being added or edited.
     icon: String,
+    /// The built-in action whose prompt is open in Actions ▸ Library, and the prompt as typed.
+    prompt_for: Option<String>,
+    prompt_text: TextEdit,
     /// Installed apps and their icons, for Settings ▸ Never use in.
     apps: apps::Apps,
     editing: Option<String>,
-    slot: usize,
-    /// The Actions page wheel's coral wedge, unwrapped so it turns the short way.
-    slot_turn: f32,
+    /// The Create action dialog, while it's open.
+    form: Option<action_form::Form>,
     scratch: TextEdit,
     local: Option<workflow::Local>,
     local_undo: Option<workflow::LocalUndo>,
@@ -89,6 +109,10 @@ struct State {
     job: Option<Arc<AtomicBool>>,
     stage: workflow::Stage,
     since: Instant,
+    /// When Orbit last blinked.
+    beaten: Instant,
+    /// Whether the window is the one in use, rather than behind another app's or closed.
+    active: bool,
     marker: Option<(Marker, Instant)>,
     floating_visible: bool,
     suppressed: bool,
@@ -126,11 +150,20 @@ struct State {
     asked_access: bool,
     /// Whether one of WheelAI's shortcuts has fired since launch: the first step on Windows.
     heard_shortcut: bool,
+    /// Usage counted on this computer, for the Insights page.
+    tally: tally::Tally,
+    /// Which period the Insights page shows: an index into `insights_page::SPANS`.
+    insights_span: usize,
+    /// The kind of text whose Try › tip is open on the Insights page.
+    insights_tip: Option<wheelai_core::Kind>,
+    /// Whether the Insights page lists every app.
+    insights_all_apps: bool,
 }
 impl State {
     fn new() -> Self {
-        let mut path = directories::ProjectDirs::from("app", "WheelAI", "WheelAI")
-            .map(|p| p.config_dir().join("preferences.json"));
+        let folder = directories::ProjectDirs::from("app", "WheelAI", "WheelAI")
+            .map(|p| p.config_dir().to_path_buf());
+        let mut path = folder.as_ref().map(|f| f.join("preferences.json"));
         let mut status = String::new();
         let settings = path
             .as_ref()
@@ -156,9 +189,11 @@ impl State {
             links: std::array::from_fn(|_| providers::Link::Checking),
             resting: [None; ai::Kind::ALL.len()],
             reorder: None,
+            wheel_at: None,
             key: providers::KeyEntry::default(),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
+            update_ask: Default::default(),
             update: if update::RELEASED {
                 update::Update::Idle
             } else {
@@ -171,10 +206,11 @@ impl State {
             name: TextEdit::new(""),
             instruction: TextEdit::new(""),
             icon: String::new(),
+            prompt_for: None,
+            prompt_text: TextEdit::new(""),
             apps: apps::Apps::default(),
             editing: None,
-            slot: 0,
-            slot_turn: 0.,
+            form: None,
             forward: true,
             visits: 0,
             tried: false,
@@ -191,6 +227,8 @@ impl State {
             job: None,
             stage: workflow::Stage::Hidden,
             since: Instant::now(),
+            beaten: Instant::now(),
+            active: false,
             marker: None,
             floating_visible: false,
             suppressed: false,
@@ -203,6 +241,10 @@ impl State {
             busy_phase: 0,
             cheered: mascot::Cheer::Spin,
             glyph: glyph::Glyph::Idle,
+            tally: tally::Tally::load(folder),
+            insights_span: 1,
+            insights_tip: None,
+            insights_all_apps: false,
             settings,
         }
     }
@@ -212,12 +254,20 @@ impl State {
     /// Stops any action and the AI before WheelAI quits, however the quit came.
     fn wind_down(&mut self) {
         self.cancel();
+        self.save_usage(true);
         ai::shutdown();
         self.finish_update()
     }
     /// Shows the Shortcuts page in the main window.
     fn open_keys(&mut self) {
         self.open_tab(Tab::Shortcuts)
+    }
+    /// Add on the wheel: closes it, leaving the selection as it was, and opens the window to
+    /// create an action.
+    pub(crate) fn create_from_wheel(&mut self, tx: &mut rune::Tx) {
+        self.open_tab(Tab::Actions);
+        self.create_action(action_form::Origin::Wheel);
+        tx.focus("action-name", true)
     }
     /// Shows a page of the main window, bringing the window forward.
     fn open_tab(&mut self, tab: Tab) {
@@ -261,6 +311,10 @@ impl State {
         if tab == Tab::Settings && self.apps.list.is_empty() && !self.settings.excluded.is_empty() {
             self.load_apps()
         }
+        // The Insights page shows each app with its icon.
+        if tab == Tab::Insights && self.apps.list.is_empty() && self.tally.stats.has_apps() {
+            self.load_apps()
+        }
         self.status.clear()
     }
     fn change(&mut self, f: impl FnOnce(&mut Preferences)) {
@@ -282,6 +336,14 @@ impl State {
         if shortcuts {
             self.install(&p)?;
         }
+        // Put back before saving, so the switch never says the icon shows when it doesn't.
+        let icon = p.menu_icon != self.settings.menu_icon;
+        let tray = match &self.app {
+            Some(h) if icon && p.menu_icon => {
+                Some(tray::tray(h.clone(), self).ok_or(os::ICON_FAILED)?)
+            }
+            _ => None,
+        };
         if let Err(e) = p.save(&path) {
             if shortcuts {
                 self.install(&self.settings.clone())?;
@@ -296,88 +358,41 @@ impl State {
         {
             h.set_color_scheme(ui::scheme(&p.appearance))
         }
+        if icon {
+            self.tray = tray
+        }
         mascot::set_personality(&p.personality);
         self.settings = p;
         Ok(())
     }
 }
 
-fn tray(h: AppHandle<State>) -> Option<Tray> {
-    let icon = glyph::icon(glyph::Glyph::Idle);
-    let menu = menu(None);
-    Tray::new(
-        TraySpec::new("app.wheelai.desktop", "WheelAI", icon)
-            .tooltip("WheelAI")
-            .menu(menu),
-        move |event| match event {
-            TrayEvent::Menu(id) => match id.as_str() {
-                "quit" => h.update(|s, tx| {
-                    s.wind_down();
-                    tx.quit()
-                }),
-                "pause" => h.update(|s, _| s.toggle_pause()),
-                "keys" => h.update(|s, tx| {
-                    tx.animated();
-                    s.open_keys()
-                }),
-                "restart" => h.update(|s, _| s.restart()),
-                _ => h.update(|s, tx| {
-                    tx.animated();
-                    s.show()
-                }),
-            },
-            TrayEvent::Activate { .. } => h.update(|s, tx| {
-                tx.animated();
-                s.show()
-            }),
-            _ => {}
-        },
-    )
-    .ok()
-}
-/// The menu-bar menu; `ready` is a newer version waiting for a restart.
-fn menu(ready: Option<&str>) -> Vec<TrayItem> {
-    let mut items = vec![];
-    if let Some(v) = ready {
-        items.push(TrayItem::action(
-            "restart",
-            format!("Restart to Update to {v}"),
-        ));
-        items.push(TrayItem::Separator);
-    }
-    items.extend([
-        TrayItem::action("open", "Open WheelAI"),
-        TrayItem::action("keys", "Keyboard Shortcuts…"),
-        TrayItem::Separator,
-        TrayItem::action("pause", "Pause or Resume"),
-        TrayItem::action("quit", "Quit WheelAI"),
-    ]);
-    items
-}
-impl State {
-    fn update_menu(&self) {
-        if let (Some(tray), update::Update::Ready(v)) = (&self.tray, &self.update) {
-            tray.set_menu(menu(Some(v)))
-        }
-    }
-}
 /// Whether this run only renders a preview (`--snap`).
 fn snapshot() -> bool {
     std::env::args().any(|a| a == "--snap")
 }
-/// The window's first size: half as much room again as the original 720 × 560.
-const WINDOW: (f32, f32) = (880., 690.);
+/// The window's first size, with room for the Insights page's figures and calendar.
+const WINDOW: (f32, f32) = (1200., 860.);
+/// The smallest the window can be, so a page never squeezes below its design.
+const SMALLEST: (f32, f32) = (1080., 780.);
 /// The title bar and borders around the window's content, with a little to spare.
 const FRAME: (f32, f32) = (16., 48.);
-/// The smallest the window can be: its first size, so a page never squeezes below its design.
-/// A screen with less room than that (a small laptop at a large scale) lowers it to what fits,
-/// never below Rune's own floor.
-fn min_window(work: Option<(f32, f32)>) -> (f32, f32) {
-    let Some((w, h)) = work else { return WINDOW };
+/// `size`, unless the screen has less room for windows (a small laptop at a large scale): then
+/// what fits, never below Rune's own floor.
+fn fit(size: (f32, f32), work: Option<(f32, f32)>) -> (f32, f32) {
+    let Some((w, h)) = work else { return size };
     (
-        WINDOW.0.min(w - FRAME.0).max(420.),
-        WINDOW.1.min(h - FRAME.1).max(400.),
+        size.0.min(w - FRAME.0).max(420.),
+        size.1.min(h - FRAME.1).max(400.),
     )
+}
+/// The window's first size on this screen.
+fn first_window(work: Option<(f32, f32)>) -> (f32, f32) {
+    fit(WINDOW, work)
+}
+/// The smallest the window can be on this screen.
+fn min_window(work: Option<(f32, f32)>) -> (f32, f32) {
+    fit(SMALLEST, work)
 }
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
@@ -400,8 +415,8 @@ const SCENES: &[Scene] = &[
             .into();
         #[cfg(debug_assertions)]
         providers::preview(s);
-        s.reorder = Some(providers::Reorder {
-            kind: ai::Kind::Codex,
+        s.reorder = Some(reorder::Reorder {
+            list: reorder::List::Ais,
             from: 0,
             to: 1,
             dy: 70.,
@@ -429,6 +444,39 @@ const SCENES: &[Scene] = &[
             s.links[k.index()] = providers::Link::Failed("Install Codex")
         }
     }),
+    // The Anthropic sign-in, signed out, with an Anthropic key below it as its backup.
+    ("anthropic-signin", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["anthropic-signin", "anthropic"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        let model = ai::Model {
+            id: "claude-haiku-5-5".into(),
+            name: "Claude Haiku 5.5".into(),
+            detail: String::new(),
+            cost: 0,
+            efforts: vec![],
+        };
+        s.links[ai::Kind::AnthropicSignIn.index()] =
+            providers::Link::Failed("Sign in to Anthropic");
+        s.links[ai::Kind::Anthropic.index()] = providers::Link::Ready(ai::Account {
+            label: "Key ending 1234".into(),
+            models: vec![model],
+            usage: None,
+        });
+        #[cfg(debug_assertions)]
+        providers::preview(s)
+    }),
+    // The Anthropic sign-in with no `ant` app installed yet.
+    ("anthropic-install", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["codex", "anthropic-signin"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        s.links[ai::Kind::AnthropicSignIn.index()] = providers::Link::Failed("Install the ant app");
+        #[cfg(debug_assertions)]
+        providers::preview(s)
+    }),
     // A free OpenRouter account first, with a Groq key being pasted as its backup.
     ("keys", |s| {
         s.tab = Tab::Ai;
@@ -438,6 +486,77 @@ const SCENES: &[Scene] = &[
         #[cfg(debug_assertions)]
         providers::preview(s);
         s.ask_key(ai::Kind::Groq)
+    }),
+    // Actions ▸ Library with Friendly's prompt rewritten and open; render it tall to reach it.
+    ("prompt", |s| {
+        s.tab = Tab::Actions;
+        let _ = s
+            .settings
+            .set_prompt("friendly", "Make this warm, and keep my sign-off.");
+        s.open_prompt("friendly")
+    }),
+    // A wheel action dragged two places down, mid-drag, with room for one more.
+    ("wheel-drag", |s| {
+        s.tab = Tab::Actions;
+        s.settings.wheel.truncate(6);
+        s.reorder = Some(reorder::Reorder {
+            list: reorder::List::Wheel,
+            from: 0,
+            to: 2,
+            dy: 86.,
+        });
+    }),
+    // The Create action dialog as the wheel's Add opens it, partly filled in.
+    ("create", |s| {
+        s.tab = Tab::Actions;
+        s.settings.wheel.truncate(5);
+        s.create_action(action_form::Origin::Wheel);
+        s.name = TextEdit::new("Say yes");
+        s.icon = "rocket-launch".into();
+    }),
+    // A full wheel, and a name that's taken.
+    ("create-full", |s| {
+        s.tab = Tab::Actions;
+        s.create_action(action_form::Origin::Library);
+        s.name = TextEdit::new("Shorten");
+        s.instruction = TextEdit::new("Cut it to one line.");
+        s.save_action();
+    }),
+    ("prompt-translate", |s| {
+        s.tab = Tab::Actions;
+        s.open_prompt("translate")
+    }),
+    // The Insights page with a month of sample use, with nothing counted, and switched off.
+    ("insights", |s| {
+        s.tab = Tab::Insights;
+        #[cfg(debug_assertions)]
+        insights_page::preview(s)
+    }),
+    ("insights-empty", |s| s.tab = Tab::Insights),
+    ("insights-off", |s| {
+        s.tab = Tab::Insights;
+        s.settings.keep_usage = false;
+        #[cfg(debug_assertions)]
+        insights_page::preview(s)
+    }),
+    // Its apps and kinds of text: a Try › tip open and every app listed, then apps not counted.
+    ("insights-apps", |s| {
+        s.tab = Tab::Insights;
+        s.insights_tip = Some(wheelai_core::Kind::Code);
+        s.insights_all_apps = true;
+        #[cfg(debug_assertions)]
+        insights_page::preview(s);
+        // No code yet, so Code offers its tip.
+        let st = &mut s.tally.stats;
+        for d in st.days.values_mut().chain([&mut st.total]) {
+            d.kinds.remove("code");
+        }
+    }),
+    ("insights-no-apps", |s| {
+        s.tab = Tab::Insights;
+        s.settings.count_apps = false;
+        #[cfg(debug_assertions)]
+        insights_page::preview(s)
     }),
     ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),
@@ -489,10 +608,11 @@ fn main() {
     // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again, as it
     // does after every update: then the window opens with the steps.
     let quiet = state.settings.onboarding_done && !state.needs_access();
+    let work = wheelai_platform::work_area();
     let mut app = App::new(AppSpec {
         scenes: SCENES,
-        min_size: Some(min_window(wheelai_platform::work_area())),
-        ..AppSpec::new("WheelAI", WINDOW, State::new, views::view)
+        min_size: Some(min_window(work)),
+        ..AppSpec::new("WheelAI", first_window(work), State::new, views::view)
     })
     .keep_running()
     .accessory()
@@ -509,15 +629,20 @@ fn main() {
         }
     })
     // ⌘Q and the Dock's Quit end here too.
-    .on_quit(|s, _| s.wind_down());
-    #[cfg(windows)]
-    {
-        app = app.on_reopen(|s, _, tx| {
+    .on_quit(|s, _| {
+        s.wind_down();
+        s.tray = None
+    })
+    // Opening WheelAI again while it runs, the way back in when its icon is hidden.
+    .on_reopen(|s, showing, tx| {
+        if showing {
+            s.handle().open()
+        } else {
             tx.animated();
-            s.show();
-            true
-        });
-    }
+            s.show()
+        }
+        true
+    });
     let h = app.handle();
     h.set_color_scheme(ui::scheme(&state.settings.appearance));
     let overlay = app.overlay(
@@ -539,23 +664,32 @@ fn main() {
             .on_key(panel::key),
         Panel::new(h.clone()),
     );
-    let tray = if snapshot() {
+    let tray = if snapshot() || !state.settings.menu_icon {
         None
     } else {
-        tray(h.clone()).map(std::sync::Arc::new)
+        tray::tray(h.clone(), &state)
     };
-    if quiet && tray.is_some() {
+    // How WheelAI was started is known only once it's launching, so a set-up one starts without
+    // its window and opens it then if need be.
+    if quiet && !snapshot() {
         app = app.windowless()
     } else {
         h.set_dock_icon(true)
     }
     let init = h.clone();
-    let shared = tray.clone();
-    let app = app.init(move || State {
-        app: Some(init),
-        overlay: Some(overlay),
-        tray: shared,
-        ..state
+    let app = app.init(move || {
+        // Staying out of sight is for people who hid the icon, not for one that wouldn't show.
+        let unseen = !state.settings.menu_icon && login::at_login();
+        let opens = tray::opens_window(quiet, tray.is_some(), unseen);
+        if quiet && opens && !snapshot() {
+            init.update(|s, _| s.show())
+        }
+        State {
+            app: Some(init),
+            overlay: Some(overlay),
+            tray,
+            ..state
+        }
     });
     h.update(|s, _| {
         s.refresh_all();
@@ -578,7 +712,7 @@ fn main() {
         loop {
             updates.update(|s, _| {
                 if s.settings.auto_update {
-                    s.check_update(false)
+                    s.check_update(update::Ask::Timer)
                 }
             });
             std::thread::sleep(update::EVERY);
@@ -593,7 +727,7 @@ fn main() {
                 if changed {
                     tx.animated()
                 }
-                changed
+                s.beat() || changed
             });
         }
     });
@@ -612,5 +746,4 @@ fn main() {
         }
     });
     app.run();
-    drop(tray);
 }

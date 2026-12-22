@@ -10,19 +10,31 @@ pub const WHEEL_HINT: &str = pick(
     "Choose an action · esc to close",
     "Choose an action · Esc to close",
 );
-pub const INPUT_HINT: &str = pick(
-    "return to run · ⇧ return for a new line",
-    "Enter to run · Shift+Enter for a new line",
+pub const SEARCH_HINT: &str = pick(
+    "↑↓ choose · return run · esc cancel",
+    "↑↓ choose · Enter run · Esc cancel",
 );
 pub const LIST_HINT: &str = pick(
     "↑↓ choose · return translate · esc cancel",
     "↑↓ choose · Enter translate · Esc cancel",
 );
+/// How a multi-line field, such as a prompt, is saved from the keyboard.
+pub const SAVE_HINT: &str = pick("⌘Return saves.", "Ctrl+Enter saves.");
 /// Where a person types the commands that install a provider.
 pub const SHELL: &str = pick("Terminal", "PowerShell");
 pub const STAYS: &str = pick(
     "WheelAI keeps running in the menu bar.",
     "WheelAI keeps running from the taskbar corner.",
+);
+/// The switch for WheelAI's icon beside the clock.
+pub const ICON: &str = pick("Show in menu bar", "Show in system tray");
+pub const ICON_NOTE: &str = pick(
+    "When off, WheelAI keeps running. Open it from Applications to get back here.",
+    "When off, WheelAI keeps running. Open it from the Start menu to get back here.",
+);
+pub const ICON_FAILED: &str = pick(
+    "macOS didn't show the icon. Try again.",
+    "Windows didn't show the icon. Try again.",
 );
 pub const APP_FOLDERS: &str = pick("Applications folders", "Start menu");
 pub const CHORD: &str = pick(

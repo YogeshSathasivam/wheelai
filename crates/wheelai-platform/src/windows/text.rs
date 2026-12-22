@@ -58,6 +58,7 @@ pub(super) struct Found {
     window: HWND,
     text: String,
     writable: bool,
+    app: wheelai_core::Source,
 }
 
 /// Chromium apps whose accessibility tree was already waited for.
@@ -218,6 +219,7 @@ pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Foun
     };
     let class = class_of(window);
     target::allowed(&names, &class, excluded)?;
+    let app = names.source();
     let edit_password = class.eq_ignore_ascii_case("Edit")
         && unsafe { GetWindowLongW(window, GWL_STYLE) } & ES_PASSWORD != 0;
     if edit_password || unsafe { element.CurrentIsPassword() }.is_ok_and(|p| p.as_bool()) {
@@ -285,6 +287,7 @@ pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Foun
         window,
         text,
         writable,
+        app,
     })
 }
 pub(super) fn marker(w: &Worker, excluded: &[String]) -> Check<Marker> {
@@ -332,8 +335,8 @@ pub(super) fn around(range: &IUIAutomationTextRange) -> (String, String) {
         side(false).unwrap_or_default(),
     )
 }
-/// A captured selection: the held handle, its text, whether it takes edits and its window.
-pub(super) type Captured = (u64, String, bool, isize);
+/// A captured selection: the held handle, its text, whether it takes edits, its window and app.
+pub(super) type Captured = (u64, String, bool, isize, wheelai_core::Source);
 pub(super) fn capture(w: &mut Worker, excluded: &[String]) -> Check<Captured> {
     let f = find(w, excluded, true)?;
     let content = lines(&f.text);
@@ -355,7 +358,7 @@ pub(super) fn capture(w: &mut Worker, excluded: &[String]) -> Check<Captured> {
         before,
         after,
     });
-    Ok((id, content, f.writable, src))
+    Ok((id, content, f.writable, src, f.app))
 }
 /// Whether the held range still reads `content` with the same text either side.
 pub(super) fn reads(held: &Held, range: &IUIAutomationTextRange, content: &str) -> bool {

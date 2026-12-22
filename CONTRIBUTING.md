@@ -15,7 +15,7 @@ ship.
 
 3. Grant Accessibility to the build you run (Home ▸ **Allow…**). To test as an installed app,
    which Open at login needs, run `scripts/install-macos.sh`. It signs with the release
-   certificate when that's in your keychain (see docs/release/README.md), so the permission lasts
+   certificate when that's in your keychain (see [docs/release](docs/release/README.md#signing)), so the permission lasts
    across reinstalls; otherwise each install asks again.
 
 On Windows, install the Visual Studio Build Tools with the C++ workload (it brings the Windows
@@ -27,6 +27,7 @@ To try the installer, install `rune-cli` at the Rune revision in `Cargo.lock`, t
 `rune bundle --bin-path ..\..\target\release\wheelai.exe --format win-setup --out-dir <folder>`
 from `crates\wheelai` and open the setup.exe. `wheelai.exe --uninstall` removes it again.
 
+[docs](docs/README.md) lists every document and says which describe the app as it is today.
 [docs/testing](docs/testing/README.md) explains headless snapshots, the tests that need a real
 TextEdit window and the traps of testing a menu-bar app by hand.
 
@@ -42,7 +43,7 @@ cargo build --workspace --locked
 ```
 
 CI runs them on macOS and Windows, and on Windows also lints the Arm build
-(`--target aarch64-pc-windows-msvc`) and renders every scene once. On Windows, the macOS code can
+(`--target aarch64-pc-windows-msvc`) and renders every page once. On Windows, the macOS code can
 be linted too: `rustup target add aarch64-apple-darwin`, then clippy with
 `--target aarch64-apple-darwin`. If you can, check the change in a real app as well: select
 some text, run an action and undo it.
@@ -54,12 +55,19 @@ some text, run an action and undo it.
 - **One canonical implementation.** Extend what exists instead of adding a parallel path.
 - **Small files.** Aim for 750 lines and never pass 1,000. Keep view nesting to three levels.
 - **Privacy first.** Never log drafts, AI output, credentials or window titles. Don't collect
-  general keystrokes, clipboard history or the screen.
+  general keystrokes, clipboard history or the screen. The counts behind Insights hold ids and
+  numbers only: recording never takes text, and nothing in `usage.json` leaves the computer. The kind of text
+  comes from the app: add an app to `wheelai-core/src/kinds.rs` with one line, by the id a real
+  install reports, and note it in `docs/windows/compatibility.md`.
+- **Saved files only grow.** In `preferences.json` and `usage.json`, add fields with defaults and
+  never rename or remove one. A change to `usage.json` raises `STATS_VERSION`, and a file from
+  every released version stays in `crates/wheelai-core/tests/fixtures/`, never edited, so each
+  build is tested against it.
 - **Fail closed.** On an unknown control, untrusted input or an ambiguous edit, change nothing and
   say why. Never send messages or press Enter in another app.
 - **Rune stays pinned.** Move the Rune revision on purpose and test both platforms.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
-  Codex, Copilot or Antigravity is started, or how an API is called. WheelAI runs whatever Codex
+  Codex, Copilot, Antigravity or `ant` is started, or how an API is called. WheelAI runs whatever Codex
   is installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
   wheelai-ai live_probe -- --ignored --nocapture` against it.
 
@@ -72,27 +80,31 @@ some text, run an action and undo it.
    and its model filter in `api/catalog.rs`; it should support JSON answers. One whose address
    differs per user returns the fields to ask for from `Kind::ask`, and `place.rs` checks what
    the user types: `https://` only, and the provider's own host names where it has them. An app
-   that speaks the Agent Client Protocol
-   is a `Recipe` for `acp.rs`, like `copilot.rs` or `antigravity.rs`: find the maker's signed
+   that speaks the Agent Client Protocol is a `Recipe` for `acp.rs`, like `copilot.rs` or `antigravity.rs`: find the maker's signed
    executable, start it with every tool off or denied in a throwaway folder, word its failures,
    and give it a warm slot (raise `SLOTS`). Anything else gets its own module, like `codex.rs`.
-   Add the app's install commands to `install.rs`.
-3. Give it an icon in `ai_page.rs` and a preview row in `providers::preview`.
-4. Test model filtering and reply parsing on recorded JSON, never with a real key in the
+   An app that only hands over a sign-in for a provider's API, like `ant.rs`, reuses that API's
+   request in `api.rs` (`wire`) with its token in place of a key. Add the app's install commands
+   to `install.rs`.
+3. Give it its own logo in `logos.rs`, whose top comment says where logos come from, and a preview
+   row in `providers::preview`.
+4. Add it to the README, [SECURITY.md](SECURITY.md) and the bug report form's list of AIs.
+5. Test model filtering and reply parsing on recorded JSON, never with a real key in the
    repository, then try it by hand with your own key.
 
 ## Commit messages and releases
 
 Every push to `main` that changes the app is released automatically, for macOS and Windows
-together with one version, and the commit messages decide the version (see [docs/release](docs/release/README.md)). Use
+together with one version, and the commit messages decide the version (see
+[docs/release](docs/release/README.md)). Use
 [Conventional Commits](https://www.conventionalcommits.org):
 
 | Subject | Release |
 | --- | --- |
 | `fix: keep the caret after Undo` | patch, 0.4.1 → 0.4.2 |
-| `feat: add a Summarize action` | minor, 0.4.1 → 0.5.0 |
+| `feat: search every action from the wheel` | minor, 0.4.1 → 0.5.0 |
 | `feat!: new preferences format` | major (minor while the version is 0.x) |
-| `docs:`, `ci:`, `build:`, `refactor:`, `test:` | patch, if the app changed |
+| `perf:`, `refactor:`, `build:`, `ci:`, `test:`, `docs:`, `chore:` | patch, if the app changed |
 | A `Release-As: 1.0.0` line in the body | exactly that version, for a deliberate jump |
 
 Write the subject in plain words for users; it becomes a line in the release notes. Keep each
@@ -103,7 +115,7 @@ commit to one change, and squash fix-ups before merging. The full rules are in
 ## Reporting bugs and ideas
 
 Use the [issue forms](https://github.com/YogeshSathasivam/wheelai/issues/new/choose). For bugs,
-include your OS and version, the WheelAI version (About) and the app you were writing
+include your OS and version, the WheelAI version (on the About page) and the app you were writing
 in. Don't paste private text: describe it instead.
 
 Security problems go through [SECURITY.md](SECURITY.md), not public issues.

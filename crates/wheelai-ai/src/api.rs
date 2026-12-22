@@ -1,7 +1,9 @@
 //! AIs reached over their official HTTPS APIs with the user's own key: OpenRouter, Groq, Gemini,
 //! OpenAI, Mistral and DeepSeek through the OpenAI-style chat API, xAI through its Responses API
-//! and Anthropic through its Messages API. Azure OpenAI, Cloudflare Workers AI and any other
-//! OpenAI-compatible service use the chat API at the address the user gave (see `place`).
+//! and Anthropic through its Messages API. The Anthropic sign-in sends the same Anthropic request
+//! with the `ant` app's token in place of a key (see `ant`). Azure OpenAI, Cloudflare Workers AI
+//! and any other OpenAI-compatible service use the chat API at the address the user gave (see
+//! `place`).
 //!
 //! Each request carries only the rules, the instruction and the selected text. No tools, files
 //! or history. The answer is checked by [`crate::rewrite`] like any other. Provider errors become
@@ -9,7 +11,7 @@
 mod catalog;
 
 use crate::place::{self, Place};
-use crate::{Account, Check, Kind, Model, RULES, Usage, cost, keys, net, reply};
+use crate::{Account, Check, Kind, Model, RULES, Usage, ant, cost, keys, net, reply};
 use catalog::{models, strict};
 use serde_json::{Value, json};
 use std::sync::{Mutex, atomic::AtomicBool};
@@ -59,6 +61,7 @@ fn words(kind: Kind) -> Words {
         Kind::Groq => words!("Groq"),
         Kind::Gemini => words!("Gemini"),
         Kind::Anthropic => words!("Anthropic"),
+        Kind::AnthropicSignIn => words!("Anthropic", ant::SIGNED_OUT, "Sign in to Anthropic again"),
         Kind::Mistral => words!("Mistral"),
         Kind::DeepSeek => words!("DeepSeek"),
         Kind::Xai => words!("xAI"),
@@ -80,9 +83,16 @@ fn words(kind: Kind) -> Words {
         _ => words!("OpenAI"),
     }
 }
+/// The API an AI speaks: the Anthropic sign-in speaks Anthropic's.
+fn wire(kind: Kind) -> Kind {
+    match kind {
+        Kind::AnthropicSignIn => Kind::Anthropic,
+        kind => kind,
+    }
+}
 /// The fixed address of an AI that has one.
 fn base(kind: Kind) -> &'static str {
-    match kind {
+    match wire(kind) {
         Kind::OpenRouter => "https://openrouter.ai/api/v1",
         Kind::Groq => "https://api.groq.com/openai/v1",
         Kind::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -93,12 +103,31 @@ fn base(kind: Kind) -> &'static str {
         _ => "https://api.openai.com/v1",
     }
 }
+/// How a request shows who is asking: a pasted key, or the `ant` sign-in's token.
+#[derive(Clone)]
+enum Auth {
+    Key(String),
+    Token(String),
+}
+const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// The headers that identify the user to the provider, and WheelAI to OpenRouter.
-fn headers(kind: Kind, key: &str) -> Vec<(&'static str, String)> {
+fn headers(kind: Kind, auth: &Auth) -> Vec<(&'static str, String)> {
+    let key = match auth {
+        // A sign-in's token goes as a bearer token, never as a key. `/v1/models` may need the
+        // OAuth beta header, and `/v1/messages` accepts it.
+        Auth::Token(token) => {
+            return vec![
+                ("Authorization", format!("Bearer {token}")),
+                ("anthropic-version", ANTHROPIC_VERSION.into()),
+                ("anthropic-beta", "oauth-2025-04-20".into()),
+            ];
+        }
+        Auth::Key(key) => key,
+    };
     match kind {
         Kind::Anthropic => vec![
             ("x-api-key", key.to_string()),
-            ("anthropic-version", "2026-10-21".into()),
+            ("anthropic-version", ANTHROPIC_VERSION.into()),
         ],
         Kind::OpenRouter => vec![
             ("Authorization", format!("Bearer {key}")),
@@ -117,7 +146,7 @@ fn headers(kind: Kind, key: &str) -> Vec<(&'static str, String)> {
 struct Client {
     kind: Kind,
     base: String,
-    key: String,
+    auth: Auth,
     model: Option<String>,
 }
 impl Client {
@@ -129,12 +158,21 @@ impl Client {
         Self {
             kind,
             base,
-            key: key.to_string(),
+            auth: Auth::Key(key.to_string()),
             model,
         }
     }
-    /// The AI's saved key, and its saved address when it has no fixed one.
-    fn saved(kind: Kind) -> Check<Self> {
+    /// The AI's saved key, and its saved address when it has no fixed one. The Anthropic sign-in
+    /// has the `ant` app's token instead, and no key at all.
+    fn saved(kind: Kind, cancel: &AtomicBool) -> Check<Self> {
+        if kind == Kind::AnthropicSignIn {
+            return Ok(Self {
+                kind,
+                base: base(kind).into(),
+                auth: Auth::Token(ant::token(cancel)?),
+                model: None,
+            });
+        }
         let missing = words(kind).missing;
         let key = keys::load(kind.id()).ok_or(missing)?;
         let place = match kind.ask() {
@@ -145,22 +183,47 @@ impl Client {
     }
 }
 /// Calls the API and returns the JSON of a successful reply, or the AI's fixed message. An
-/// address the user gave that isn't there asks for the details again.
+/// address the user gave that isn't there asks for the details again. A refused sign-in token is
+/// renewed and tried once more, only if `ant` has a different one.
 fn call(
+    c: &Client,
+    path: &str,
+    body: Option<&Value>,
+    limits: (u64, usize),
+    cancel: &AtomicBool,
+) -> Check<Value> {
+    let r = send(c, path, body, limits, cancel)?;
+    if r.status == 401
+        && let Auth::Token(refused) = &c.auth
+        && let Some(token) = ant::renew(refused, cancel)?
+    {
+        let c = Client {
+            auth: Auth::Token(token),
+            ..c.clone()
+        };
+        return judge(&c, send(&c, path, body, limits, cancel)?);
+    }
+    judge(c, r)
+}
+/// Sends one request.
+fn send(
     c: &Client,
     path: &str,
     body: Option<&Value>,
     (seconds, limit): (u64, usize),
     cancel: &AtomicBool,
-) -> Check<Value> {
-    let w = words(c.kind);
-    let h = headers(c.kind, &c.key);
+) -> Check<net::Response> {
+    let h = headers(c.kind, &c.auth);
     let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let url = format!("{}{path}", c.base);
-    let r = match net::request(&url, &h, body, seconds, limit, cancel) {
-        Err(net::OFFLINE) => return Err(w.offline),
-        r => r?,
-    };
+    match net::request(&url, &h, body, seconds, limit, cancel) {
+        Err(net::OFFLINE) => Err(words(c.kind).offline),
+        r => r,
+    }
+}
+/// The JSON of a successful reply, or the AI's fixed message.
+fn judge(c: &Client, r: net::Response) -> Check<Value> {
+    let w = words(c.kind);
     match r.status {
         200..=299 => serde_json::from_slice(&r.body).map_err(|_| w.failed),
         401 | 403 => Err(refusal(&r.body, &w)),
@@ -204,7 +267,10 @@ const RUN: (u64, usize) = (60, 256 << 10);
 fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
     let kind = c.kind;
     let w = words(kind);
-    let mut label = format!("Key ending {}", keys::tail(&c.key));
+    let mut label = match &c.auth {
+        Auth::Key(key) => format!("Key ending {}", keys::tail(key)),
+        Auth::Token(_) => "Signed in with ant".into(),
+    };
     let mut usage = None;
     if kind == Kind::OpenRouter {
         let info = call(c, "/key", None, LIST, cancel)?;
@@ -255,7 +321,7 @@ fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
             cost: cost(id),
             efforts: vec![],
         }],
-        None => models(kind, &list),
+        None => models(wire(kind), &list),
     };
     if models.is_empty() {
         return Err(w.failed);
@@ -278,7 +344,7 @@ fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
     })
 }
 pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
-    read(&Client::saved(kind)?, cancel)
+    read(&Client::saved(kind, cancel)?, cancel)
 }
 /// Checks a pasted key, and the address for an AI that needs one, by reading its models. Saves
 /// them only if the provider accepts them.
@@ -333,6 +399,7 @@ fn fallbacks(model: &str, free: &[String]) -> Vec<String> {
 }
 /// The request body for this AI.
 fn body(kind: Kind, model: &str, task: &str) -> Value {
+    let kind = wire(kind);
     if kind == Kind::Anthropic {
         return json!({
             "model": model,
@@ -390,7 +457,7 @@ fn answer(kind: Kind, r: &Value) -> Option<String> {
     fn text<'a>(items: &'a Value, of: &str) -> Option<&'a str> {
         items.as_array()?.iter().find(|c| c["type"] == of)?["text"].as_str()
     }
-    let text = match kind {
+    let text = match wire(kind) {
         Kind::Anthropic if r["stop_reason"] == "refusal" => None,
         Kind::Anthropic => text(&r["content"], "text"),
         Kind::Xai => {
@@ -409,7 +476,7 @@ fn answer(kind: Kind, r: &Value) -> Option<String> {
 }
 /// Where this AI takes a rewrite.
 fn path(kind: Kind) -> &'static str {
-    match kind {
+    match wire(kind) {
         Kind::Anthropic => "/messages",
         Kind::Xai => "/responses",
         _ => "/chat/completions",
@@ -434,7 +501,7 @@ pub fn rewrite(
     cancel: &AtomicBool,
 ) -> Check<String> {
     let w = words(kind);
-    let c = Client::saved(kind)?;
+    let c = Client::saved(kind, cancel)?;
     let task = json!({"instruction": instruction, "text": text}).to_string();
     let body = body(kind, &model_for(&c, model), &task);
     let mut tries = if kind == Kind::DeepSeek { 2 } else { 1 };
@@ -456,7 +523,7 @@ mod tests {
     fn fixed_messages_hand_over() {
         for kind in Kind::ALL
             .into_iter()
-            .filter(|k| k.door() != crate::Door::App)
+            .filter(|k| k.door() != crate::Door::App || *k == Kind::AnthropicSignIn)
         {
             let w = words(kind);
             for e in [w.missing, w.refused, w.limit, w.credit, w.offline, w.busy] {
@@ -466,6 +533,34 @@ mod tests {
         }
         assert_eq!(words(Kind::Groq).refused, "Your Groq key was refused");
         assert!(words(Kind::OpenRouter).missing.starts_with("Sign in"));
+        assert_eq!(words(Kind::AnthropicSignIn).missing, "Sign in to Anthropic");
+        assert_eq!(words(Kind::Anthropic).missing, "Add your Anthropic key");
+    }
+    #[test]
+    fn the_sign_in_sends_anthropics_request_with_a_token_not_a_key() {
+        let signed_in = Kind::AnthropicSignIn;
+        assert_eq!(base(signed_in), base(Kind::Anthropic));
+        assert_eq!(path(signed_in), "/messages");
+        assert_eq!(
+            body(signed_in, "claude-haiku-5-5", "{}"),
+            body(Kind::Anthropic, "claude-haiku-5-5", "{}")
+        );
+        let r = json!({"content": [{"type": "text", "text": "no"}], "stop_reason": "refusal"});
+        assert_eq!(answer(signed_in, &r), None);
+        let names =
+            |h: Vec<(&'static str, String)>| h.into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+        let token = headers(signed_in, &Auth::Token("sk-ant-oat01-token".into()));
+        assert_eq!(
+            token[0],
+            ("Authorization", "Bearer sk-ant-oat01-token".into())
+        );
+        assert_eq!(
+            names(token),
+            ["Authorization", "anthropic-version", "anthropic-beta"]
+        );
+        let key = headers(Kind::Anthropic, &Auth::Key("sk-ant-api03-key".into()));
+        assert_eq!(key[0], ("x-api-key", "sk-ant-api03-key".into()));
+        assert_eq!(names(key), ["x-api-key", "anthropic-version"]);
     }
     #[test]
     fn requests_ask_for_strict_json_only() {
@@ -552,7 +647,7 @@ mod tests {
         };
         let c = Client::new(Kind::Azure, "key-0123456789", Some(azure));
         assert_eq!(
-            headers(c.kind, &c.key)[0],
+            headers(c.kind, &c.auth)[0],
             ("api-key", "key-0123456789".into())
         );
         assert_eq!(model_for(&c, "stale"), "Rewriter-Prod");

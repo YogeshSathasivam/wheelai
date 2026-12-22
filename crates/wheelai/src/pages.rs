@@ -1,130 +1,111 @@
-//! The Actions page: the wheel's eight positions, how actions show and translate, custom
-//! actions and the action library.
+//! The Actions page: your wheel, the library of every action, and how the actions show and
+//! translate.
 use super::*;
-use crate::mascot::{Mood, orbit, turn_to};
 use crate::ui::*;
-use rune::{El, PopupItem, PopupMenu, Tx, col, el, icon, oklch, row, text};
+use rune::{El, PopupItem, PopupMenu, Tx, col, el, icon, row, text};
+use wheelai_core::WHEEL_MAX;
 
-const PLATE: f32 = 188.;
-/// Orbit a little larger than its plate, as on the overlay.
-const ART: f32 = 206.;
-/// The wedges' centres: 65 units of Orbit's 200, at this size.
-const RING: f32 = 67.;
-const SLOT: f32 = 36.;
-
-/// A model of the overlay's wheel, Orbit itself: pick a wedge, then an action for it.
-fn preview(s: &State, p: Paint) -> El {
-    let own = own_icons(&s.settings);
-    let c = PLATE / 2.;
-    let ink = oklch(0.29, 0.042, 224.);
-    let mut disc = el()
-        .key("disc")
-        .role("radiogroup")
-        .label("Wheel positions")
-        // The arrow keys go round the wheel, picking each position as they reach it.
-        .focus_group()
-        .focus_group_wrap(true)
-        .on_focus_group_move(|s: &mut State, mv: rune::FocusGroupMove, _: &mut Tx| {
-            s.pick_slot(mv.index)
-        })
-        .size(PLATE, PLATE)
-        .radius(c)
-        .fill(ink)
-        .child(
-            orbit(ART, Mood::Idle)
-                .bare()
-                .turn(s.slot_turn)
-                .gaze(std::f32::consts::FRAC_PI_4 * s.slot as f32)
-                .nudge(s.slot)
-                .el()
-                .absolute(c - ART / 2., c - ART / 2.)
-                .a11y_hidden(),
-        );
-    for (i, id) in s.settings.wheel.iter().enumerate() {
-        let a = std::f32::consts::FRAC_PI_4 * i as f32;
-        let on = s.slot == i;
-        disc = disc.child(
-            el().key(format!("slot{i}"))
-                .role("radio")
-                .label(format!("Position {}: {}", i + 1, s.settings.name(id)))
-                .checked(on)
-                .focusable(true)
-                .size(SLOT, SLOT)
-                .absolute(
-                    c + a.sin() * RING - SLOT / 2.,
-                    c - a.cos() * RING - SLOT / 2.,
-                )
-                .radius(SLOT / 2.)
-                // A ring as well as Orbit's coral wedge, so the pick doesn't rest on colour.
-                .border(2., if on { ink } else { rune::Color::TRANSPARENT })
-                .center()
-                .hover_scale(1.12)
-                .press_scale(0.9)
-                .help(s.settings.name(id))
-                .on_press(move |s: &mut State| s.pick_slot(i))
-                .child(
-                    icon(action_icon(id, &own), 16.)
-                        .color(ink)
-                        .scale(if on { 1.15 } else { 1. })
-                        .scale_motion(rune::Spring::new(0.3, 0.3)),
-                ),
-        )
-    }
-    let current = &s.settings.wheel[s.slot];
-    row().px(18.).py(18.).gap(24.).center_y().child(disc).child(
-        col()
-            .gap(4.)
-            .grow(1.)
-            .shrink()
-            .child(
-                text(format!("Position {}", s.slot + 1))
-                    .font(SMALL)
-                    .color(p.t.text_secondary),
-            )
-            .child(
-                text(s.settings.name(current))
-                    .key(current.as_str())
-                    .font(TITLE)
-                    .color(p.t.text)
-                    .transition(rise()),
-            )
-            .child(note(
-                p,
-                "Pick a position here, then choose an action below to put there. Picking doesn't run anything.",
-            )),
-    )
-}
-/// What an action does, in the words the wheel uses; a saved action's own instruction.
+/// What an action does, in the words the wheel uses; a saved action's own instruction, and the
+/// start of a built-in's prompt once it's rewritten.
 fn detail(s: &State, id: &str) -> String {
     match s.settings.saved.iter().find(|a| a.id == id) {
         Some(a) => a.instruction.clone(),
+        None if s.settings.edited(id) => format!(
+            "Your prompt: {}",
+            crate::reaction::first_line(s.settings.prompt(id).unwrap_or_default())
+        ),
         None => crate::reaction::blurb(id, &s.settings.language, None) + ".",
     }
 }
 pub fn actions(s: &State, p: Paint) -> Page {
     let own = own_icons(&s.settings);
     let mut library = vec![];
-    for (id, name) in s.settings.actions().into_iter().skip(2) {
+    let built_in = s
+        .settings
+        .actions()
+        .into_iter()
+        .skip(2)
+        .filter(|(id, _)| !id.starts_with("user-"));
+    for (id, name) in built_in {
         let about = detail(s, &id);
         let glyph = action_icon(&id, &own);
-        let control = match s.settings.wheel.iter().position(|v| *v == id) {
-            Some(k) if k == s.slot => status(p, "Here", p.good),
-            Some(k) => text(format!("Position {}", k + 1))
-                .font(SMALL)
-                .color(p.t.text_secondary),
-            None => button(p, "Use here", move |s: &mut State| {
-                let slot = s.slot;
-                let id = id.clone();
-                s.change(|p| p.wheel[slot] = id)
-            }),
+        // A built-in action's prompt opens under its row. Rows without one keep the pen's room,
+        // so every row's place lines up.
+        let pen = match wheelai_core::default_prompt(&id) {
+            Some(_) => crate::prompts::pen(s, p, &id, &name),
+            None => el().size(28., 28.),
         };
-        library.push(icon_item(p, glyph, name, &about, control))
+        let control = line().gap(6.).child(place(s, p, &id)).child(pen);
+        let on = s.settings.wheel.contains(&id);
+        let head = lead_item(p, mark(p, glyph, on), name.clone(), &about, control);
+        library.push(if s.prompt_for.as_deref() == Some(id.as_str()) {
+            col()
+                .key(id.as_str())
+                .child(head)
+                .child(crate::prompts::editor(s, p, &id, &name))
+        } else {
+            head.key(id.as_str())
+        })
     }
-    Page::new()
-        .child(group(p, "wheel", "", [preview(s, p)]))
-        .child(options(s, p))
-        .child(custom(s, p))
-        .child(group(p, "library", "Library", library))
+    let create = primary(p, "Create action", |s: &mut State, tx: &mut Tx| {
+        s.create_action(crate::action_form::Origin::Library);
+        tx.focus("action-name", true)
+    })
+    .h(24.);
+    let mut page = Page::new().child(crate::wheel_editor::section(s, p)).child(
+        col()
+            .key("library")
+            .gap(8.)
+            .child(
+                row()
+                    .justify_between()
+                    .center_y()
+                    .child(heading(p, "Library"))
+                    .child(create),
+            )
+            .child(group(p, "built-in", "", library)),
+    );
+    if !s.settings.saved.is_empty() {
+        page = page.child(yours(s, p))
+    }
+    page.child(options(s, p))
+}
+/// An action's icon in the Library: on mint when it's on the wheel, in a quiet outline when it
+/// isn't, so the actions you could add stand apart at a glance.
+fn mark(p: Paint, glyph: &'static rune::Icon, on: bool) -> El {
+    if on {
+        chip(p, glyph)
+    } else {
+        el().size(28., 28.)
+            .radius(14.)
+            .center()
+            .a11y_hidden()
+            .border(1., p.t.separator)
+            .child(icon(glyph, 15.).color(p.t.text_secondary))
+    }
+}
+/// Where action `id` stands with the wheel: on it, at a place; addable; or not, as it's full.
+fn place(s: &State, p: Paint, id: &str) -> El {
+    let wheel = &s.settings.wheel;
+    if let Some(k) = wheel.iter().position(|v| v == id) {
+        return text(format!("On the wheel · {}", k + 1))
+            .font(SMALL)
+            .color(p.t.text_secondary);
+    }
+    if !s.settings.wheelable(id) {
+        return el();
+    }
+    if wheel.len() >= WHEEL_MAX {
+        return text("Wheel full")
+            .font(SMALL)
+            .color(p.t.text_secondary)
+            .help("Remove an action from your wheel first");
+    }
+    let id = id.to_string();
+    button(p, "Add to wheel", move |s: &mut State| {
+        s.edit_wheel(|p| p.add_to_wheel(&id))
+    })
+    .h(24.)
 }
 /// How the actions show, and where Translate translates to.
 fn options(s: &State, p: Paint) -> El {
@@ -178,77 +159,15 @@ fn options(s: &State, p: Paint) -> El {
         ],
     )
 }
-fn custom(s: &State, p: Paint) -> El {
-    let editing = s.editing.is_some();
-    let mut form = row()
-        .px(14.)
-        .py(10.)
-        .gap(8.)
-        .center_y()
-        .child(field(p, "Action name", &s.name, "Name", |s| &mut s.name).w(130.))
-        .child(
-            field(
-                p,
-                "Instruction",
-                &s.instruction,
-                "What should it do?",
-                |s| &mut s.instruction,
-            )
-            .grow(1.)
-            .shrink(),
-        )
-        .child(button(
-            p,
-            if editing { "Update" } else { "Add" },
-            save_action,
-        ));
-    if editing {
-        form = form.child(tool(p, &CLOSE, "Stop editing", |s: &mut State| {
-            s.editing = None;
-            s.name = TextEdit::new("");
-            s.instruction = TextEdit::new("");
-            s.icon = String::new()
-        }))
-    }
-    // The icon the action gets, picked from a short row.
-    let picked = if s.icon.is_empty() {
-        "sparkle"
-    } else {
-        s.icon.as_str()
-    };
-    let mut icons = line()
-        .key("icons")
-        .px(14.)
-        .pb(10.)
-        .gap(4.)
-        .child(note(p, "Icon").w(40.));
-    for (name, glyph) in OWN_ICONS {
-        let on = name == picked;
-        icons = icons.child(
-            el().key(format!("icon-{name}"))
-                .role("radio")
-                .label(name.replace('-', " "))
-                .checked(on)
-                .focusable(true)
-                .size(28., 28.)
-                .radius(14.)
-                .center()
-                .fill(if on {
-                    p.brand
-                } else {
-                    rune::Color::TRANSPARENT
-                })
-                .hover_fill(if on { p.brand } else { p.t.control_track })
-                .press_scale(0.9)
-                .on_press(move |s: &mut State| s.icon = name.to_string())
-                .child(icon(glyph, 15.).color(if on { p.on_brand } else { p.t.text_secondary })),
-        )
-    }
-    let form = col().child(form).child(icons);
-    let mut rows = vec![form];
+/// Your own actions, under the built-in ones: each with where it stands with the wheel, its
+/// switch, and Edit and Delete.
+fn yours(s: &State, p: Paint) -> El {
+    let mut rows = vec![];
     for (i, a) in s.settings.saved.iter().enumerate() {
         let controls = line()
             .gap(2.)
+            .child(place(s, p, &a.id))
+            .child(el().w(6.))
             .child(switch(p, &a.name, a.enabled, move |s: &mut State| {
                 s.change(|p| {
                     let a = &mut p.saved[i];
@@ -260,32 +179,38 @@ fn custom(s: &State, p: Paint) -> El {
                 })
             }))
             .child(el().w(6.))
-            .child(tool(p, &PEN, "Edit", move |s: &mut State| {
-                let a = &s.settings.saved[i];
-                s.name = TextEdit::new(&a.name);
-                s.instruction = TextEdit::new(&a.instruction);
-                s.icon = a.icon.clone();
-                s.editing = Some(a.id.clone())
-            }))
-            .child(tool(p, &UP, "Move up", move |s: &mut State| {
-                s.change(|p| p.saved.swap(i, i.saturating_sub(1)))
-            }))
-            .child(tool(p, &TRASH, "Delete", move |s: &mut State| {
-                let confirm = format!("Click delete again to remove {}", s.settings.saved[i].name);
-                if s.status == confirm {
-                    s.change(|p| {
-                        let a = p.saved.remove(i);
-                        p.unpin(&a.id)
-                    });
-                    s.editing = None
-                } else {
-                    s.status = confirm
-                }
-            }));
-        rows.push(
-            icon_item(
+            .child(tool(
                 p,
-                own_icon(&a.icon),
+                &PEN,
+                &format!("Edit {}", a.name),
+                move |s: &mut State, tx: &mut Tx| {
+                    let id = s.settings.saved[i].id.clone();
+                    s.edit_action(&id);
+                    tx.focus("action-name", true)
+                },
+            ))
+            .child(tool(
+                p,
+                &TRASH,
+                &format!("Delete {}", a.name),
+                move |s: &mut State| {
+                    let confirm =
+                        format!("Click delete again to remove {}", s.settings.saved[i].name);
+                    if s.status == confirm {
+                        s.change(|p| {
+                            let a = p.saved.remove(i);
+                            p.unpin(&a.id)
+                        })
+                    } else {
+                        s.status = confirm
+                    }
+                },
+            ));
+        let on = s.settings.wheel.contains(&a.id);
+        rows.push(
+            lead_item(
+                p,
+                mark(p, own_icon(&a.icon), on),
                 a.name.clone(),
                 &a.instruction,
                 controls,
@@ -293,60 +218,8 @@ fn custom(s: &State, p: Paint) -> El {
             .key(a.id.as_str()),
         )
     }
-    group(p, "custom", "Your actions", rows)
+    group(p, "yours", "Yours", rows)
 }
-impl State {
-    /// Picks a position on the Actions page's wheel; its coral wedge turns the short way there.
-    fn pick_slot(&mut self, i: usize) {
-        self.slot = i;
-        self.slot_turn = turn_to(self.slot_turn, i)
-    }
-}
-pub fn save_action(s: &mut State) {
-    let id = s.editing.clone().unwrap_or_else(|| {
-        format!(
-            "user-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        )
-    });
-    let name = s.name.text.trim().to_string();
-    let instruction = s.instruction.text.trim().to_string();
-    // The spark is the default, which stays out of the file.
-    let icon = if s.icon == "sparkle" {
-        String::new()
-    } else {
-        s.icon.clone()
-    };
-    if name.is_empty() || instruction.is_empty() {
-        s.status = "Add a name and an instruction".into();
-        return;
-    }
-    s.change(|p| {
-        if let Some(a) = p.saved.iter_mut().find(|a| a.id == id) {
-            a.name = name;
-            a.instruction = instruction;
-            a.icon = icon
-        } else {
-            p.saved.push(wheelai_core::Saved {
-                id,
-                name,
-                instruction,
-                enabled: true,
-                icon,
-            })
-        }
-    });
-    if s.status == "Saved" {
-        s.editing = None;
-        s.name = TextEdit::new("");
-        s.instruction = TextEdit::new("");
-        s.icon = String::new()
-    }
-}
-
 impl State {
     /// The default translation language: ask each time, or always one language.
     fn pick_language(&mut self, tx: &mut Tx) {

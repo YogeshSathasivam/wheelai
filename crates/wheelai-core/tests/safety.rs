@@ -140,7 +140,7 @@ fn junction_refused() {
 #[test]
 fn catalog() {
     let mut p = Preferences::default();
-    for (id, _, _) in &ACTIONS[2..] {
+    for (id, _) in &ACTIONS[2..] {
         assert!(p.instruction(id, "Tamil").is_ok())
     }
     p.saved.push(Saved {
@@ -241,4 +241,246 @@ fn personality() {
     assert!(json.contains(r#""personality":"Calm""#));
     p.personality = "Wild".into();
     assert!(p.validate().is_err());
+}
+#[test]
+fn edited_prompts() {
+    let mut p = Preferences::default();
+    // Nothing edited is left out of the file, so older files load and are written unchanged.
+    assert!(!serde_json::to_string(&p).unwrap().contains("prompts"));
+    assert_eq!(
+        p.instruction("rephrase", "").unwrap(),
+        default_prompt("rephrase").unwrap()
+    );
+    assert!(
+        p.instruction("translate", "Tamil")
+            .unwrap()
+            .starts_with("Translate the text into Tamil.")
+    );
+    // Every default is one a person could type: tidy, within the limit, and Translate's keeps
+    // one {language}.
+    for (id, text) in DEFAULTS {
+        assert_eq!(tidy_prompt(text), text, "{id}");
+        check_prompt(id, text).unwrap();
+        assert!(p.instruction(id, "Tamil").is_ok(), "{id}");
+    }
+    // A rewritten prompt runs instead of the default, tidied as it's kept.
+    p.set_prompt("rephrase", "  Make it sound like me.\r\nKeep it short.  ")
+        .unwrap();
+    assert!(p.edited("rephrase"));
+    assert_eq!(
+        p.instruction("rephrase", "").unwrap(),
+        "Make it sound like me.\nKeep it short."
+    );
+    p.validate().unwrap();
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(json.contains("Make it sound like me."));
+    assert_eq!(serde_json::from_str::<Preferences>(&json).unwrap(), p);
+    // Setting the default again forgets the edit.
+    p.set_prompt("rephrase", default_prompt("rephrase").unwrap())
+        .unwrap();
+    assert!(!p.edited("rephrase") && p.prompts.is_empty());
+    // Translate keeps one {language}, which becomes the language.
+    assert!(p.set_prompt("translate", "Translate this").is_err());
+    assert!(p.set_prompt("translate", "{language} {language}").is_err());
+    p.set_prompt("translate", "Translate into {language}, keeping slang.")
+        .unwrap();
+    assert_eq!(
+        p.instruction("translate", "French").unwrap(),
+        "Translate into French, keeping slang."
+    );
+    // Only built-in actions with a prompt; nothing empty, too long or with control characters.
+    for id in ["custom", "wheel", "pause", "user-1", "nope"] {
+        assert!(p.set_prompt(id, "Do it").is_err(), "{id}");
+    }
+    assert!(p.set_prompt("shorten", "   ").is_err());
+    assert!(p.set_prompt("shorten", &"a".repeat(4001)).is_err());
+    assert!(p.set_prompt("shorten", "Cut\u{7}it").is_err());
+    p.set_prompt("shorten", "Cut it\tdown.").unwrap();
+    // Saved actions keep their own instruction.
+    p.saved.push(Saved {
+        id: "user-1".into(),
+        name: "Mine".into(),
+        instruction: "Rhyme it.".into(),
+        enabled: true,
+        icon: String::new(),
+    });
+    assert_eq!(p.instruction("user-1", "").unwrap(), "Rhyme it.");
+    p.validate().unwrap();
+    // A file from a build that offers another action loads, keeping that prompt unused.
+    p.prompts
+        .insert("future-action".into(), "Do the new thing.".into());
+    p.validate().unwrap();
+    assert_eq!(p.prompt("future-action"), None);
+    // Hand-edited files are checked like typed prompts.
+    for (id, bad) in [
+        ("rephrase", ""),
+        ("rephrase", " padded "),
+        ("translate", "No placeholder"),
+        ("../x", "Fine"),
+    ] {
+        let mut q = p.clone();
+        q.prompts.insert(id.into(), bad.into());
+        assert!(q.validate().is_err(), "{id}: {bad:?}");
+    }
+    // Reset forgets them.
+    assert!(Preferences::default().prompts.is_empty());
+}
+
+#[test]
+fn an_app_source_keeps_only_a_plain_id_and_a_short_name() {
+    let s = Source::new(" com.tinyspeck.slackmacgap ", "Slack\u{7}");
+    assert_eq!(
+        (s.id.as_str(), s.name.as_str()),
+        ("com.tinyspeck.slackmacgap", "Slack")
+    );
+    assert_eq!(Source::new("ms-teams.exe", "").name, "ms-teams.exe");
+    assert_eq!(Source::new("bad\nid", "App").id, "");
+    assert_eq!(
+        Source::new("x.exe", &"n".repeat(200)).name.chars().count(),
+        80
+    );
+}
+#[test]
+fn the_wheel_holds_one_to_seven_distinct_actions() {
+    let mut p = Preferences::default();
+    assert_eq!(
+        p.wheel,
+        [
+            "rephrase",
+            "shorten",
+            "grammar",
+            "professional",
+            "friendly",
+            "expand",
+            "translate"
+        ]
+    );
+    p.validate().unwrap();
+    // Full: nothing more goes on, and an action can't be there twice.
+    assert!(p.add_to_wheel("expand").is_err());
+    assert!(p.add_to_wheel("custom").is_err());
+    p.remove_from_wheel("expand").unwrap();
+    assert!(p.add_to_wheel("shorten").is_err());
+    for id in ["wheel", "pause", "custom", "user-9"] {
+        assert!(p.add_to_wheel(id).is_err(), "{id}");
+    }
+    p.add_to_wheel("expand").unwrap();
+    assert_eq!(p.wheel.last().map(String::as_str), Some("expand"));
+    // Moving keeps the others in order and clamps the place.
+    p.move_on_wheel("expand", 0);
+    assert_eq!(p.wheel[..2], ["expand", "rephrase"]);
+    p.move_on_wheel("expand", 99);
+    assert_eq!(p.wheel.last().map(String::as_str), Some("expand"));
+    // Down to one, which stays.
+    while p.wheel.len() > 1 {
+        let id = p.wheel[0].clone();
+        p.remove_from_wheel(&id).unwrap();
+    }
+    p.validate().unwrap();
+    let last = p.wheel[0].clone();
+    assert!(p.remove_from_wheel(&last).is_err());
+    // A file can't hold none, eight, duplicates or actions this build doesn't offer.
+    for wheel in [
+        vec![],
+        vec!["rephrase"; 2],
+        vec!["custom"],
+        vec!["wheel"],
+        vec!["summary"],
+    ] {
+        let mut q = p.clone();
+        q.wheel = wheel.iter().map(|s| s.to_string()).collect();
+        assert!(q.validate().is_err(), "{wheel:?}");
+    }
+    // Eight distinct actions: every built-in and one of your own.
+    let mut q = p.clone();
+    q.saved.push(Saved {
+        id: "user-1".into(),
+        name: "Mine".into(),
+        instruction: "Do it.".into(),
+        enabled: true,
+        icon: String::new(),
+    });
+    q.wheel = ACTIONS[2..].iter().map(|a| a.0.to_string()).collect();
+    q.validate().unwrap();
+    q.wheel.push("user-1".into());
+    assert!(q.validate().is_err());
+}
+#[test]
+fn a_saved_action_leaves_the_wheel_and_the_rest_close_up() {
+    let mut p = Preferences::default();
+    p.saved.push(Saved {
+        id: "user-1".into(),
+        name: "Mine".into(),
+        instruction: "Rhyme it.".into(),
+        enabled: true,
+        icon: String::new(),
+    });
+    p.wheel = vec!["shorten".into(), "user-1".into(), "grammar".into()];
+    p.unpin("user-1");
+    assert_eq!(p.wheel, ["shorten", "grammar"]);
+    // Rephrase comes back only when the last action leaves.
+    p.wheel = vec!["user-1".into()];
+    p.unpin("user-1");
+    assert_eq!(p.wheel, ["rephrase"]);
+}
+#[test]
+fn an_eight_action_wheel_and_custom_are_upgraded_on_load() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("preferences.json");
+    let load = |wheel: &[&str], extra: Option<(&str, &str)>| {
+        let mut json = serde_json::to_value(Preferences::default()).unwrap();
+        json["wheel"] = serde_json::json!(wheel);
+        if let Some((action, key)) = extra {
+            json["bindings"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({"action": action, "key": key, "enabled": true}));
+        }
+        std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+        Preferences::load(&file)
+    };
+    // The old default ends in Custom: dropping it gives the new default, and its shortcut goes.
+    let old: Vec<&str> = [
+        "rephrase",
+        "shorten",
+        "grammar",
+        "professional",
+        "friendly",
+        "expand",
+        "translate",
+        "custom",
+    ]
+    .into();
+    let p = load(&old, Some(("custom", "ctrl+alt+c"))).unwrap();
+    assert_eq!(p.wheel, Preferences::default().wheel);
+    assert!(p.bindings.iter().all(|b| b.action != "custom"));
+    assert_eq!(p.bindings.len(), 2);
+    // Actions WheelAI no longer has come off wherever they are; the others keep their order.
+    let mid = [
+        "summary", "custom", "rephrase", "shorten", "grammar", "bullets", "simple", "prompt",
+    ];
+    assert_eq!(
+        load(&mid, None).unwrap().wheel,
+        ["rephrase", "shorten", "grammar"]
+    );
+    let p = load(&["translate", "assertive"], Some(("summary", "ctrl+alt+s"))).unwrap();
+    assert_eq!(p.wheel, ["translate"]);
+    assert!(p.bindings.iter().all(|b| b.action != "summary"));
+    assert!(!p.actions().iter().any(|a| a.0 == "summary"));
+    // A wheel of nothing but removed actions gets the default.
+    assert_eq!(
+        load(&["custom", "prompt"], None).unwrap().wheel,
+        Preferences::default().wheel
+    );
+    // Eight that all remain: the eighth comes off.
+    let default = Preferences::default().wheel;
+    let mut eight: Vec<&str> = default.iter().map(String::as_str).collect();
+    eight.insert(0, "translate");
+    eight.pop();
+    eight.push("translate");
+    let p = load(&eight, None).unwrap();
+    assert_eq!(p.wheel, eight[..7]);
+    // Only an old file's eight are cut short; anything else is judged as it is.
+    let nine = [&eight[..], &["rephrase"]].concat();
+    assert!(load(&nine, None).is_err());
 }

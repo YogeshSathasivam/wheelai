@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "since": "2026-12-01",
+  "days": {
+    "2026-12-20": {
+      "actions": {
+        "rephrase": { "replaced": 3, "undone": 1, "kept": 2, "pick_ms": 1400, "done_ms": 9000 },
+        "translate": { "copied": 1, "kept": 1, "kept_copied": 1, "pick_ms": 4000, "done_ms": 5200 },
+        "user-1766212800000000000": { "replaced": 1, "kept": 1, "pick_ms": 9000, "done_ms": 6100 },
+        "future-action": { "failed": 1 }
+      },
+      "ais": {
+        "codex": { "answered": 4, "ms": 10400 },
+        "openrouter": { "answered": 1, "stood_in": 1, "ms": 2100 },
+        "copilot": { "unavailable": 1 }
+      },
+      "languages": { "Tamil": 1 },
+      "starts": { "wheel": 3, "shortcut": 2, "floating": 1 },
+      "words_in": 210,
+      "words_out": 180
+    },
+    "2026-12-21": {
+      "actions": {
+        "grammar": { "replaced": 1, "no_change": 1, "kept": 1, "pick_ms": 300, "done_ms": 2500 }
+      },
+      "ais": { "codex": { "answered": 2, "ms": 4000 } },
+      "starts": { "shortcut": 1, "try_it": 1 },
+      "words_in": 40,
+      "words_out": 38
+    }
+  },
+  "total": {
+    "actions": {
+      "rephrase": { "replaced": 9, "undone": 1, "kept": 8, "pick_ms": 5000, "done_ms": 30000 },
+      "translate": { "copied": 1, "kept": 1, "kept_copied": 1, "pick_ms": 4000, "done_ms": 5200 },
+      "user-1766212800000000000": { "replaced": 1, "kept": 1, "pick_ms": 9000, "done_ms": 6100 },
+      "future-action": { "failed": 1 },
+      "grammar": { "replaced": 1, "no_change": 1, "kept": 1, "pick_ms": 300, "done_ms": 2500 }
+    },
+    "ais": {
+      "codex": { "answered": 12, "ms": 30000 },
+      "openrouter": { "answered": 1, "stood_in": 1, "ms": 2100 },
+      "copilot": { "unavailable": 1 }
+    },
+    "languages": { "Tamil": 1 },
+    "starts": { "wheel": 9, "shortcut": 3, "floating": 1, "try_it": 1 },
+    "words_in": 900,
+    "words_out": 820
+  }
+}

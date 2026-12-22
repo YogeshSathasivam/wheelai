@@ -1,22 +1,13 @@
 //! The AI page: the user's AIs in the order they run, and the ones they can add.
 use super::*;
 use crate::install::{instructions, setup, version_note};
+use crate::logos::logo;
 use crate::providers::{Link, ROW, cost_word};
+use crate::reorder::{List, Reorder};
 use crate::ui::*;
 use ai::{Account, Door, Kind};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
 
-pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
-    match kind {
-        Kind::Codex | Kind::OpenAi => &CODEX,
-        Kind::Copilot => &COPILOT,
-        Kind::Gemini | Kind::Antigravity => &GOOGLE,
-        Kind::OpenRouter | Kind::Azure | Kind::Cloudflare | Kind::Compatible => &CLOUD,
-        Kind::Groq | Kind::Anthropic | Kind::Mistral | Kind::DeepSeek | Kind::Xai => {
-            &crate::icons::KEY
-        }
-    }
-}
 /// A link that opens a web page.
 fn web_link(p: Paint, words: &'static str, name: String, url: &'static str) -> El {
     text(words)
@@ -161,7 +152,7 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     } else if let Link::Failed(e) = s.link(kind) {
         if let Some(setup) = setup(kind, e) {
             instructions(p, kind, setup)
-        } else if let Some(n) = version_note(kind, e) {
+        } else if let Some(n) = version_note(kind, e).or_else(|| shared_note(kind, e)) {
             note(p, n).pl(44.).pr(14.).pb(14.)
         } else {
             return row;
@@ -174,44 +165,24 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .child(row)
         .child(under.ml(if of > 1 { GRIP_W } else { 0. }))
 }
+/// What signing in to Anthropic through `ant` also does, said before the person signs in.
+fn shared_note(kind: Kind, e: &str) -> Option<String> {
+    (kind == Kind::AnthropicSignIn && e.starts_with("Sign in")).then(|| {
+        "Signing in here signs in the ant app itself, which Anthropic's other tools on this Mac share. Use is billed to your Claude Console organization.".to_string()
+    })
+}
 /// How far the drag handle moves a row's name along.
 const GRIP_W: f32 = 28.;
 /// A handle to drag the AI at place `at` of `of` to a new place, or move it with the arrow keys.
 fn grip(p: Paint, kind: Kind, at: usize, of: usize) -> El {
-    if of < 2 {
-        return el();
-    }
-    el().key(format!("grip-{}", kind.id()))
-        .role("button")
-        .label(format!(
-            "Move {}, place {} of {of}. Drag, or use the up and down arrow keys.",
-            kind.name(),
-            at + 1
-        ))
-        .help("Drag to change the order")
-        .focusable(true)
-        .size(24., 24.)
-        .radius(6.)
-        .center()
-        .hover_fill(p.t.control_track)
-        .focus_border(p.accent)
-        .border(1., rune::Color::TRANSPARENT)
-        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| {
-            if s.drag_ai(kind, d) {
-                tx.animated()
-            }
-        })
-        .on_key(move |s: &mut State, k: &rune::KeyEvent, tx: &mut Tx| {
-            let up = match k.key {
-                rune::Key::Up => true,
-                rune::Key::Down => false,
-                _ => return false,
-            };
-            tx.animated();
-            s.move_ai(kind, up);
-            true
-        })
-        .child(icon(&GRIP, 14.).color(p.t.text_secondary).a11y_hidden())
+    crate::reorder::grip(
+        p,
+        format!("grip-{}", kind.id()),
+        kind.name(),
+        (at, of),
+        move |s, d| s.drag_ai(at, d),
+        move |s, up| s.move_ai(kind, up),
+    )
 }
 fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     let (detail, trailing) = match s.link(kind) {
@@ -274,7 +245,7 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .gap(12.)
         .center_y()
         .child(grip(p, kind, at, of))
-        .child(icon(glyph_for(kind), 18.).color(p.t.text))
+        .child(logo(p, kind, 20.))
         .child(
             col()
                 .gap(2.)
@@ -305,7 +276,7 @@ fn addable(p: Paint, kind: Kind) -> El {
         .py(8.)
         .gap(12.)
         .center_y()
-        .child(icon(glyph_for(kind), 18.).color(p.t.text))
+        .child(logo(p, kind, 20.))
         .child(
             col()
                 .gap(2.)
@@ -330,12 +301,9 @@ pub fn page(s: &State, p: Paint) -> Page {
         .map(|(at, k)| {
             let row = provider(s, p, *k, at, of);
             match s.reorder {
-                Some(r) if r.kind == *k => row
-                    .offset(0., r.dy - (r.to as f32 - r.from as f32) * ROW)
-                    .raise()
-                    .fill(p.t.card)
-                    .radius(10.)
-                    .shadow(8., 24., p.t.shadow),
+                Some(r) if Reorder::shown_at(s.reorder, List::Ais) == Some(at) => {
+                    crate::reorder::lifted(p, row, r, ROW)
+                }
                 _ => row,
             }
         })
@@ -376,7 +344,7 @@ pub fn page(s: &State, p: Paint) -> Page {
         ));
     let more: Vec<El> = Kind::ALL
         .into_iter()
-        .filter(|k| !listed.contains(k))
+        .filter(|k| k.offered() && !listed.contains(k))
         .map(|k| addable(p, k))
         .collect();
     if !more.is_empty() {

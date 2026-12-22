@@ -9,7 +9,11 @@ See "Progress" in section 11 for what was built and what was left out. Every fac
 provider was checked against that provider's own, current documentation on this date; links are
 at the end.*
 
-> **Where it ended up.** WheelAI now offers 14 AIs:
+> **Since then:** the [Anthropic sign-in](claude-sign-in-plan.md) was added on 22 December 2026,
+> which makes 15 AIs on a Mac and 14 on Windows. For how each one works today, see
+> [the architecture](../architecture/README.md#providers).
+
+> **Where it ended up.** This plan finished with 14 AIs:
 > - **AI apps:** Codex, Copilot (Copilot Free included) and Google Antigravity.
 > - **Sign-in:** OpenRouter.
 > - **Keys:** Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek, xAI, Azure OpenAI,

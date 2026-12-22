@@ -150,7 +150,7 @@ impl State {
             self.toggle_pause();
             return;
         }
-        self.activate(&id)
+        self.activate(&id, wheelai_core::Start::Shortcut)
     }
     fn begin_record(&mut self, id: String, old: Option<String>) {
         self.cancel();

@@ -9,7 +9,7 @@ use core_foundation::{
     url::CFURL,
 };
 use std::ptr;
-use wheelai_core::{Check, Selection, validate_text};
+use wheelai_core::{Check, Selection, Source, validate_text};
 #[path = "chromium.rs"]
 mod chromium;
 #[path = "paste.rs"]
@@ -49,6 +49,32 @@ pub fn work_area() -> Option<(f32, f32)> {
         .visibleFrame()
         .size;
     Some((size.width as f32, size.height as f32))
+}
+/// Whether macOS opened WheelAI as a login item, from the event that launched it. That event is
+/// current only while the app finishes launching, on the main thread; at any other time, or for
+/// any other launch, this is false.
+pub fn opened_at_login() -> bool {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    const OPEN_APP: u32 = u32::from_be_bytes(*b"oapp");
+    const PROP_DATA: u32 = u32::from_be_bytes(*b"prdt");
+    const LOGIN_ITEM: u32 = u32::from_be_bytes(*b"lgit");
+    if objc2::MainThreadMarker::new().is_none() {
+        return false;
+    }
+    // Standard Foundation calls: each returns an object or nil, or a four-character code.
+    unsafe {
+        let manager: Option<Retained<AnyObject>> =
+            msg_send![class!(NSAppleEventManager), sharedAppleEventManager];
+        let Some(manager) = manager else { return false };
+        let event: Option<Retained<AnyObject>> = msg_send![&*manager, currentAppleEvent];
+        let Some(event) = event else { return false };
+        let id: u32 = msg_send![&*event, eventID];
+        let data: Option<Retained<AnyObject>> =
+            msg_send![&*event, paramDescriptorForKeyword: PROP_DATA];
+        let Some(data) = data else { return false };
+        let how: u32 = msg_send![&*data, enumCodeValue];
+        id == OPEN_APP && how == LOGIN_ITEM
+    }
 }
 /// Asks macOS to list this exact build under Accessibility and show its permission prompt.
 /// Opening System Settings alone is not enough after a rebuild: the old entry stays matched to
@@ -144,6 +170,8 @@ pub struct Focus {
     pid: i32,
     field: CFType,
     writable: bool,
+    /// The app, by bundle ID (its executable when it has none), for the Insights page.
+    app: Source,
 }
 fn settable(field: &CFType, name: &str) -> bool {
     let mut yes = 0;
@@ -289,10 +317,12 @@ fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
     }
     // Some editors only expose their value as settable; those take the paste fallback.
     let writable = settable(&field, "AXSelectedText") || settable(&field, "AXValue");
+    let app = Source::new(if id.is_empty() { &exe } else { &id }, &name);
     Ok(Focus {
         pid,
         field,
         writable,
+        app,
     })
 }
 /// The text in `r`: by range where the app supports it, else the live selection.
@@ -454,6 +484,9 @@ impl Selection for Snapshot {
     fn writable(&self) -> bool {
         self.source.writable
     }
+    fn source(&self) -> Option<&Source> {
+        Some(&self.source.app)
+    }
     /// The field is still focused, or its app is still in front and reports no focus at all,
     /// as Chromium-based apps do while WheelAI's overlay has the keyboard (Windows checks the
     /// same way while the overlay is in front). Clicking another field, switching apps or
@@ -525,6 +558,7 @@ impl Selection for Snapshot {
                 pid: self.source.pid,
                 field: self.source.field.clone(),
                 writable: true,
+                app: self.source.app.clone(),
             },
             span,
             content: value.into(),
@@ -702,6 +736,10 @@ mod tests {
             }
         }
         let t = wheelai_core::Transaction::begin(capture(&[]).unwrap()).unwrap();
+        assert!(
+            t.source().is_some_and(|a| !a.name.is_empty()),
+            "app not reported"
+        );
         let start = std::time::Instant::now();
         let edited = format!("{} (edited)", t.text().trim());
         let undo = t.apply(&edited, 8).unwrap();

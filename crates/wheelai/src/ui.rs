@@ -202,12 +202,6 @@ pub fn action_icon(id: &str, own: &Own) -> &'static Icon {
         "friendly" => &SMILE,
         "expand" => &EXPAND,
         "translate" => &GLOBE,
-        "custom" => &PEN,
-        "summary" => &LINES,
-        "bullets" => &BULLETS,
-        "simple" => &BULB,
-        "prompt" => &PROMPT,
-        "assertive" => &ARROW,
         _ => &SPARK,
     }
 }
@@ -574,6 +568,19 @@ pub fn icon_item(
     detail: &str,
     control: El,
 ) -> El {
+    lead_item(p, chip(p, i), title, detail, control)
+}
+/// An icon on a soft accent chip.
+pub fn chip(p: Paint, i: &'static Icon) -> El {
+    el().size(28., 28.)
+        .radius(14.)
+        .center()
+        .fill(p.accent.alpha(if p.dark { 0.16 } else { 0.1 }))
+        .a11y_hidden()
+        .child(icon(i, 15.).color(p.accent))
+}
+/// A row like [`item`], led by `lead`: an icon or a picture, hidden from screen readers.
+pub fn lead_item(p: Paint, lead: El, title: impl Into<String>, detail: &str, control: El) -> El {
     let mut words = col().gap(2.).grow(1.).shrink().child(label(p, title));
     if !detail.is_empty() {
         words = words.child(note(p, detail))
@@ -584,14 +591,7 @@ pub fn icon_item(
         .py(8.)
         .gap(12.)
         .center_y()
-        .child(
-            el().size(28., 28.)
-                .radius(14.)
-                .center()
-                .fill(p.accent.alpha(if p.dark { 0.16 } else { 0.1 }))
-                .a11y_hidden()
-                .child(icon(i, 15.).color(p.accent)),
-        )
+        .child(lead)
         .child(words)
         .child(control)
 }
@@ -612,7 +612,7 @@ pub fn item(p: Paint, title: impl Into<String>, detail: &str, control: El) -> El
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[test]
     fn every_allowed_icon_is_drawn() {
         let names: Vec<_> = super::OWN_ICONS.iter().map(|(n, _)| *n).collect();
@@ -639,7 +639,7 @@ mod tests {
         let mix = |x: f32, y: f32| decode(encode(x) * c.a + encode(y) * (1. - c.a));
         0.2126 * mix(c.r, under.r) + 0.7152 * mix(c.g, under.g) + 0.0722 * mix(c.b, under.b)
     }
-    fn contrast(fg: rune::Color, bg: rune::Color, under: rune::Color) -> f32 {
+    pub(crate) fn contrast(fg: rune::Color, bg: rune::Color, under: rune::Color) -> f32 {
         let (a, b) = (luminance(fg, under), luminance(bg, under));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }

@@ -215,6 +215,7 @@ pub struct Snapshot {
     content: String,
     writable: bool,
     src: isize,
+    app: wheelai_core::Source,
 }
 impl Drop for Snapshot {
     fn drop(&mut self) {
@@ -224,7 +225,7 @@ impl Drop for Snapshot {
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
     hand_back();
     let excluded = excluded.to_vec();
-    let (id, content, writable, src) = worker::run(Duration::from_millis(2500), move |w| {
+    let (id, content, writable, src, app) = worker::run(Duration::from_millis(2500), move |w| {
         text::capture(w, &excluded)
     })?;
     Ok(Snapshot {
@@ -232,6 +233,7 @@ pub fn capture(excluded: &[String]) -> Check<Snapshot> {
         content,
         writable,
         src,
+        app,
     })
 }
 impl Selection for Snapshot {
@@ -240,6 +242,9 @@ impl Selection for Snapshot {
     }
     fn writable(&self) -> bool {
         self.writable
+    }
+    fn source(&self) -> Option<&wheelai_core::Source> {
+        Some(&self.app)
     }
     /// Checked every tick while the wheel is open or the AI works, so it waits briefly; an app
     /// slow to answer counts as changed.
@@ -276,6 +281,7 @@ impl Selection for Snapshot {
                 content: value.into(),
                 writable: true,
                 src: self.src,
+                app: self.app.clone(),
             }),
             // The app stopped answering partway: the edit may or may not have happened.
             Err(worker::BUSY) => Err("Edit uncertain. Check your text."),

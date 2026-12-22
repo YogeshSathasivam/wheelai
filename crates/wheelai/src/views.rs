@@ -11,10 +11,11 @@ pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
 }
 /// Each page, with its icon and the filled one it shows while chosen.
 type Icons = (&'static Icon, &'static Icon);
-const TABS: [(Tab, &str, Icons); 5] = [
+const TABS: [(Tab, &str, Icons); 6] = [
     (Tab::Home, "Home", (&HOME, &HOME_ON)),
     (Tab::Actions, "Actions", (&GRID, &GRID_ON)),
     (Tab::Ai, "AI", (&SPARK, &SPARK_ON)),
+    (Tab::Insights, "Insights", (&CHART, &CHART_ON)),
     (Tab::Shortcuts, "Shortcuts", (&KEYBOARD, &KEYBOARD_ON)),
     (Tab::Settings, "Settings", (&GEAR, &GEAR_ON)),
 ];
@@ -168,6 +169,12 @@ fn toast(s: &State, p: Paint) -> El {
             .transition(rise()),
     )
 }
+/// The widest a page grows, margins included: in a larger or full-screen window it stays this
+/// wide, in the middle of the room beside the sidebar.
+pub const PAGE_MAX: f32 = 960.;
+/// The sidebar and the line beside it.
+pub const SIDEBAR_W: f32 = 233.;
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     crate::mascot::settle(cx);
     let p = paint(s, cx);
@@ -177,6 +184,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Tab::Home => ("Home", home(s, p)),
         Tab::Actions => ("Actions", pages::actions(s, p)),
         Tab::Ai => ("AI", ai_page::page(s, p)),
+        Tab::Insights => (
+            "Insights",
+            insights_page::page(s, p, (cx.window_width() - SIDEBAR_W).min(PAGE_MAX)),
+        ),
         Tab::Shortcuts => ("Shortcuts", shortcuts::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
         Tab::About => ("About", about(s, p)),
@@ -185,13 +196,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // the window forward plays the cascade: the title, then each section a beat after it.
     let visit = format!("{}-{}", s.tab as u8, s.visits);
     let enter = arrive(s.forward);
-    let mut page = col().gap(24.).px(32.).pt(top - 4.).pb(8.).child(
-        text(title)
-            .font(TITLE)
-            .color(p.t.text)
-            .key(format!("title-{visit}"))
-            .transition(enter),
-    );
+    let mut page = col()
+        .w_full()
+        .max_w(PAGE_MAX)
+        .self_center()
+        .gap(24.)
+        .px(32.)
+        .pt(top - 4.)
+        .pb(8.)
+        .child(
+            text(title)
+                .font(TITLE)
+                .color(p.t.text)
+                .key(format!("title-{visit}"))
+                .transition(enter),
+        );
     for (i, section) in body.0.into_iter().enumerate() {
         page = page.child(
             col()
@@ -207,7 +226,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .flatten();
     let content = col().grow(1.).min_w(0.).h_full();
     let content = match session {
-        Some(card) => content.child(card.grow(1.)),
+        Some(card) => content.child(card.grow(1.).w_full().max_w(PAGE_MAX).self_center()),
         None => content
             .child(
                 col()
@@ -222,9 +241,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(p.t.bg)
+        .on_window_focus(|s: &mut State, on, _| s.active = on)
         .child(nav(s, p, top))
         .child(el().w(1.).h_full().fill(p.t.separator))
         .child(content)
+        .children(crate::action_form::dialog(s, p))
 }
 pub fn binding(s: &State, action: &str) -> Vec<String> {
     s.settings
@@ -415,7 +436,7 @@ fn settings(s: &State, p: Paint) -> Page {
                 ),
                 item(
                     p,
-                    "Orbit",
+                    "Orbit's animation",
                     how,
                     segmented(p, "personality", &moods, mood, |s: &mut State, v| {
                         // The sidebar's Orbit shows off the new personality straight away.
@@ -424,6 +445,7 @@ fn settings(s: &State, p: Paint) -> Page {
                     }),
                 ),
                 login::item_view(s, p),
+                tray::item_view(s, p),
                 item(
                     p,
                     "Undo available for",
@@ -452,11 +474,13 @@ fn settings(s: &State, p: Paint) -> Page {
                 item(
                     p,
                     "Reset all settings",
-                    "Shortcuts, actions and preferences return to their defaults, and saved AI keys are deleted.",
+                    "Shortcuts, actions and preferences return to their defaults, saved AI keys are deleted and insights are cleared.",
                     danger(p, "Reset…", |s: &mut State| {
                         if s.status == "Click Reset again to confirm" {
                             s.cancel();
+                            s.close_prompt();
                             s.change(|p| *p = Preferences::default());
+                            s.clear_usage();
                             s.key = Default::default();
                             if let Err(e) = ai::forget_all() {
                                 s.status = e.into()
@@ -484,7 +508,9 @@ fn updates(s: &State, p: Paint) -> El {
         update::Update::Unsupported => el(),
         update::Update::Ready(_) => primary(p, "Restart", State::restart),
         update::Update::Checking => button(p, "Checking…", |_: &mut State| {}),
-        _ => button(p, "Check now", |s: &mut State| s.check_update(true)),
+        _ => button(p, "Check now", |s: &mut State| {
+            s.check_update(update::Ask::Settings)
+        }),
     };
     // About shows the version; this row only says how updates stand.
     let title = match s.update {
@@ -614,5 +640,9 @@ fn about(s: &State, p: Paint) -> Page {
                     el(),
                 ),
             ],
+        ))
+        .child(note(
+            p,
+            "AI names and logos belong to their owners and only show which service you're using. WheelAI isn't affiliated with them.",
         ))
 }

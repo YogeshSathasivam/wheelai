@@ -4,7 +4,7 @@ WheelAI is a Rust workspace with four crates. The app is drawn with
 [Rune](https://github.com/anomalyco/rune), pinned to one revision in `crates/wheelai/Cargo.toml`.
 
 ```
-wheelai ──► wheelai-core       preferences, actions, edit transactions
+wheelai ──► wheelai-core       preferences, actions, edit transactions, usage counts
    │   └──► wheelai-platform   read and replace the selection (macOS AX / Windows UIA)
    └──────► wheelai-ai         run the AIs (apps, OpenRouter, keys), isolated
 ```
@@ -21,10 +21,10 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions
    (`wheelai-platform/src/chromium.rs`). They also hide their focus while the overlay has the
    keyboard, so the selection still counts as current then. An edit, Undo included, first hands
    the keyboard back to the app and waits for the field to be focused again.
-2. **Choose.** The overlay (`panel.rs`) shows the wheel, a list or the instruction prompt. Quick
-   Rephrase and per-action shortcuts skip this step.
+2. **Choose.** The overlay (`panel.rs`) shows the wheel or its list form, and from there Search
+   or, for Translate, the language picker. Quick Rephrase and per-action shortcuts skip this step.
 3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to
-   the first AI in the person's list (`Settings::ais`), and moves down the list when one is
+   the first AI in the person's list (`Preferences::ais`), and moves down the list when one is
    missing, signed out, out of usage or offline. **Use free options first** (`free_first`) puts
    plans and free AIs ahead of paid keys without changing the saved order. An AI that hits a
    limit rests ten minutes, and a busy or unreachable one a minute (`State::rest`); `route`
@@ -36,10 +36,10 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions
    Accessibility edits get a paste fallback (`wheelai-platform/src/paste.rs`) that restores the
    clipboard.
 5. **Undo.** The toast's Undo writes the original back under the same checks, for a few
-   seconds (Settings ▸ Undo available for). A coral ring round Orbit's face drains over that time, and the button counts
-   the seconds down (`State::tick` updates its `LiveText`, so the view isn't rebuilt). Status capsules show Orbit close
-   up (`Orbit::close_up`), its face filling the circle with the wedges' tips round the rim, so its
-   expression reads at capsule size.
+   seconds (Settings ▸ Undo available for). A coral ring round Orbit's face drains over that
+   time, and the button counts the seconds down (`State::tick` updates its `LiveText`, so the view
+   isn't rebuilt). Status capsules show Orbit close up (`Orbit::close_up`), its face filling the
+   circle with the wedges' tips round the rim, so its expression reads at capsule size.
 
 A message that has a known way forward offers it as a button and stays up for seven seconds:
 **Open AI settings** when an AI is missing, signed out, out of usage or unreachable, **Allow…**
@@ -55,8 +55,8 @@ how it's reached (`Door`: an installed app, an account to sign in to, or a paste
 costs (`Billing`), who sees the text and where to get a key. Adding an AI starts there; see
 [CONTRIBUTING](../../CONTRIBUTING.md#adding-an-ai).
 
-**Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never touches
-their credentials:
+**Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never reads their
+credential files:
 
 - **Codex:** OpenAI's signed `codex` CLI, any version, in a temporary folder. WheelAI reads its
   `features list` and switches off everything enabled, so features a later release adds are off
@@ -76,6 +76,17 @@ their credentials:
   replaced, its folder deleted. It also serves a local HTTP port guarded by a token kept in that
   folder. Signatures: Authenticode "Google LLC" on Windows; Developer ID team `EQHXZ8M8AV`,
   identifier `cli` on macOS.
+- **Anthropic sign-in** (macOS): Anthropic's `ant` app, found at `~/.local/bin`,
+  `/opt/homebrew/bin` or `/usr/local/bin` and signed with Developer ID team `Q6L2SF6YDW` (the
+  requirement Anthropic's install script checks), so Apache Ant or a `go install` build is passed
+  over. WheelAI runs only `ant auth print-credentials --access-token`, which Anthropic documents
+  for other HTTP clients, and `ant auth login` when the person clicks **Sign in…**; with the
+  cleared environment, `ANTHROPIC_API_KEY` and its kin never reach it. The short-lived token stays
+  in memory for ten minutes at most and goes to the Anthropic API as a bearer token (see APIs);
+  after a refusal it's asked for once more and used only if it changed. WheelAI never reads
+  `ant`'s files and never signs out, because the sign-in is shared with Anthropic's other tools,
+  and it asks `ant` for nothing until the entry is on the list. It isn't offered on Windows,
+  where `ant` has no signed build.
 
 **The ACP engine** (`acp.rs`). Apps that speak the
 [Agent Client Protocol](https://agentclientprotocol.com) share one client. Each app is a short
@@ -83,9 +94,11 @@ their credentials:
 what it keeps of a session. WheelAI offers the app no capabilities (no files, no terminal), and
 any tool call, plan, permission request, request from the app or unknown update ends the action
 and the process. One process per app stays warm, which keeps replies to about three seconds: it
-starts when the wheel or prompt opens, and a fresh session is prepared after each answer. It is
-replaced after ten idle minutes or the recipe's number of actions: 25 for Copilot, one for
-Antigravity, whose replacement starts as soon as an answer arrives.
+starts when the wheel opens, and a fresh session is prepared after each answer. It
+ends after two idle minutes, and is replaced after the recipe's number of actions: 25 for
+Copilot, one for Antigravity, whose replacement starts as soon as an answer arrives. Reading the
+account starts the app too, so only AIs on the list are checked (`State::looked_at`), and an app
+started just for that ends right after.
 
 **APIs.** OpenRouter, Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are called
 directly at their official addresses; Azure OpenAI, Cloudflare Workers AI and **Other** at the
@@ -108,19 +121,20 @@ address the user gives:
   OpenRouter the free ones first. Cloudflare uses a fixed list of Workers AI models that support
   JSON mode, narrowed to those its model search returns. Azure uses the deployment the user named,
   and **Other** the model the user named or the service's own list.
-- `api.rs` reads the account (OpenRouter's free uses left, or "Key ending 1234") and sends one
-  request with no tools and a JSON schema for the answer where the API takes one (plain JSON mode
+- `api.rs` reads the account (OpenRouter's free uses left, "Key ending 1234", or "Signed in
+  with ant") and sends one request with no tools and a JSON schema for the answer where the API takes one (plain JSON mode
   for Groq's other models, DeepSeek, Cloudflare and Other). xAI goes through its Responses API.
-  OpenAI and xAI requests set `store: false`; DeepSeek's thinking is off and it gets one retry if
-  it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
+  The Anthropic sign-in sends the Anthropic key entry's request with `Authorization: Bearer` and
+  `anthropic-beta: oauth-2025-04-20` in place of `x-api-key`. OpenAI and xAI requests set
+  `store: false`; DeepSeek's thinking is off and it gets one retry if it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
   shown or logged. A missing address or model (404) hands the action to the next AI.
 
 **Looked at, not added** (checked December 2026). The list of AIs above is complete: by the
-owner's decision, no more providers are planned. These were looked at and left out, or wait
-for the reason given:
+owner's decision, no more providers are planned beyond the Anthropic sign-in, added December
+2026. These were looked at and left out, or wait for the reason given:
 
 - **Claude Code:** Anthropic's terms are unclear on whether another app may drive a Claude plan
-  through it. Claude is reached with an Anthropic key instead.
+  through it. Claude is reached with an Anthropic key, or the Console sign-in in `ant`, instead.
 - **Kiro CLI:** it speaks ACP, but its sign-in is interactive in a terminal, its signer hasn't
   been checked, and the MCP servers Kiro ships start even in its untrusted mode.
 - **A faster Codex:** Codex's `app-server` would keep a process warm like the ACP apps, but it
@@ -138,27 +152,40 @@ for the reason given:
 
 | File | Role |
 | --- | --- |
-| `main.rs` | App state, the menu-bar menu, startup and timers |
+| `main.rs` | App state, startup and timers |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
-| `panel.rs` | The overlay: wheel, list and prompts, and its keys |
+| `insights_page.rs` | The Insights page: time saved, actions, words, the streak and its calendar (as many weeks as the window fits), each action and AI, how actions start, the old-way stepper, the switch and Clear |
+| `insights_apps.rs` | The Insights page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
+| `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
+| `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
+| `wheel_editor.rs` | Actions ▸ Your wheel: a model of the wheel beside its actions in order, which drag, move with ↑ ↓ and remove. The model turns to the row being dragged or under the pointer (`State::wheel_at`) |
+| `reorder.rs` | Dragging a row of a list by its handle, or moving it with the arrow keys: shared by the AI list and the wheel's actions |
+| `action_form.rs` | The Create action dialog (a Rune `.modal`), drawn once at the window's root so it opens over any page: from Library's **Create action**, a saved action's pen, or the wheel's Add |
+| `panel.rs` | The overlay: its state, its keys and the language picker |
+| `panel_wheel.rs`, `panel_search.rs` | The overlay's wheel and its list form; Search, which ranks every action by name |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
 | `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
-| `install.rs` | The install and update commands the AI page offers for Codex, Copilot and Antigravity |
+| `install.rs` | The install and update commands the AI page offers for Codex, Copilot, Antigravity and `ant` |
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
 | `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
 | `glyph.rs` | The menu-bar and tray glyph and its states: ready, working, done and paused |
-| `icons.rs` | Every icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
+| `tray.rs` | The menu-bar or tray icon's menu, what its items do, the switch that hides it, and whether the window opens at launch |
+| `logos.rs` | Each AI's own logo in its own colours, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and OpenRouter's brand page, with how to add one |
+| `icons.rs` | Every other icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
 | `ui.rs` | Orbit's palette, type scale, icons and shared controls; on Windows, the contrast-theme and Transparency-off palette (`for_system`) |
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
+| `beat.rs` | When Orbit blinks and its marks stir, so the window rests in between |
 | `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
 | `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed |
-| `update.rs` | Automatic updates from GitHub Releases |
+| `setup.rs` | Installing and uninstalling on Windows, through Rune's per-user installer |
+| `update.rs`, `update/win.rs` | Automatic updates from GitHub Releases, and the Windows half of them |
 
 ## Orbit
 
-WheelAI's mascot and logo is Orbit: the action wheel with a face. Its eight soft wedges are the
-eight actions, and the coral one is the action that's picked or running.
+WheelAI's mascot and logo is Orbit: the action wheel with a face. The logo has eight soft
+wedges, and the coral one is the action that's picked or running. On the wheel, Orbit has one
+wedge for each place (`Orbit::wedges`), spaced evenly from the top.
 
 | Colour | Hex | Where |
 | --- | --- | --- |
@@ -169,14 +196,19 @@ eight actions, and the coral one is the action that's picked or running.
 | Cream | `#FFF4DF` | Orbit's face, text on ink |
 | Coral | `#FF8C78` | The picked action in the overlay's wheel |
 
-The overlay's wheel is Orbit itself, on its ink plate in both appearances: each wedge holds an
-action, the coral wedge springs the short way round to the one picked, and Orbit's eyes follow
-it. The wedges bloom open one after another, and the picked action's name shows on a tag under
-the wheel, so the pointer stays at the wheel's centre. The arrow keys pull the pick one wedge
-towards their side of the wheel (Tab steps clockwise), and each wedge shows its number by its
-icon, so a pick by key needs no pointer. The Actions page uses the same Orbit to arrange the
-wheel, and the list view and prompts show a small Orbit looking at them. When the shortcut can't
-open the wheel (nothing selected, say), the message that says why holds the keyboard until any
+The overlay's wheel is Orbit itself, on its ink plate in both appearances. It has one place for
+each action on the wheel (one to seven, `WHEEL_MAX`), then two that are always there: **Add**,
+which opens the window's Create action dialog, and **Search**, which turns the overlay into a
+search of every action. The coral wedge springs the short way round to the place picked, and Orbit's eyes
+follow it. The wedges bloom open one after another, and the picked place's name shows on a tag
+under the wheel, so the pointer stays at the wheel's centre. → ↓ and Tab step clockwise, ← ↑ and
+Shift-Tab back, and every one keeps going round past the last place to the first, so one key
+reaches every place. Each place shows its number by its icon, so a pick by key needs no pointer,
+and typing a letter opens Search with it. With nothing typed, Search lists the actions that
+aren't on the wheel; once something is typed it ranks every action, names that start with it
+first, and offers **Create an action** when nothing matches. The Actions page shows the same
+Orbit as a model of the wheel beside the list that arranges it, and the list form, Search and the
+language picker show a small Orbit looking at them. When the shortcut can't open the wheel (nothing selected, say), the message that says why holds the keyboard until any
 key closes it, so a Return or digit meant for the wheel never reaches the app.
 
 `mascot.rs` draws Orbit from vector shapes (plate, wedges, face, eyes) so each part moves on its
@@ -184,22 +216,31 @@ own, at any size. Its moods:
 
 | Mood | Looks | Moves | Shown |
 | --- | --- | --- | --- |
-| Idle | Big eyes, small smile | Blinks every few seconds | Wheel, floating button, sidebar, Home |
+| Idle | Big eyes, small smile | Blinks every few seconds, except in a window behind another app | Wheel, floating button, sidebar, Home |
 | Thinking | Eyes up, flat mouth | The coral wedge hops round the ring; Orbit breathes | While an action runs |
 | Happy | Closed smiling eyes, open mouth | Spins once, bounces, sparkles twinkle | Text replaced or copied; tapping Orbit on About |
-| Oops | Worried eyes, wavy mouth | Shakes its head; a sweat drop comes and goes | Something failed; Home while Accessibility is off |
-| Puzzled | Eyes up to one side, crooked mouth | Tilts its head; a question mark bobs | Nothing to work on yet: no selection, the text moved, a read-only field |
-| Sleepy | Closed eyes, "z z" | The z's fade in and out | Paused |
+| Oops | Worried eyes, wavy mouth | Shakes its head; a sweat drop comes and goes every few seconds | Something failed; Home while Accessibility is off |
+| Puzzled | Eyes up to one side, crooked mouth | Tilts its head; a question mark bobs every few seconds | Nothing to work on yet: no selection, the text moved, a read-only field |
+| Sleepy | Closed eyes, "z z" | The z's fade out and in every few seconds | Paused |
 
-Happy acts out the action that finished (`Cheer`): Shorten, Summarize and Bullet points squish
-down and spring back, Expand puffs up, Fix grammar nods twice, Friendly bounces with hearts,
-Professional and Assertive tip over and snap upright, Translate turns twice. Other actions spin,
-wink or hop, picked at random. In a capsule's close-up the sparkles and hearts sit on the wedges
+Happy acts out the action that finished (`Cheer`): Shorten squishes down and springs back,
+Expand puffs up, Fix grammar nods twice, Friendly bounces with hearts, Professional tips over
+and snaps upright, Translate turns twice. Other actions spin, wink or hop, picked at random. In a capsule's close-up the sparkles and hearts sit on the wedges
 with a cream outline, clear of the coral one.
+
+### Rest
+
+WheelAI is open all day, so it should cost nothing while it waits. A window that draws holds
+about 100 MB of graphics memory, and Rune gives it back once nothing has been drawn for two
+seconds. So nothing on a page may loop forever: `beat.rs` starts one blink every 4.6 seconds from
+the app's tick, and the marks beside Orbit stir at every other one. A window behind another app
+(`State::active`) doesn't blink at all; the overlay does while it shows. Endless loops are only for
+work in progress (Thinking, spinners) and the few seconds of a celebration.
+`every_page_comes_to_rest` fails if a page keeps moving.
 
 ### Personality
 
-**Settings ▸ General ▸ Orbit** sets how much every Orbit moves (`mascot::Personality`, kept in
+**Settings ▸ General ▸ Orbit's animation** sets how much every Orbit moves (`mascot::Personality`, kept in
 a process-wide atomic that `State::commit` updates, so each Orbit needn't be told):
 
 | Personality | Moves |
@@ -208,7 +249,11 @@ a process-wide atomic that `State::commit` updates, so each Orbit needn't be tol
 | Calm | Happy is a gentle nod whatever the action: no spins, sparkles or hearts. Oops and Puzzled show their marks without the shake or tilt |
 | Minimal | Faces change but nothing moves except the thinking hop: no blinking, celebrations, bloom or loops. Taps get no reply, so Orbit isn't a button |
 
-Minimal also asks both windows for reduced motion (`mascot::settle` calls `Cx::reduced_motion`), so pages and capsules appear in place instead of sliding. The system's Reduce Motion setting (macOS) or animation setting (Windows) already reaches Rune, which then stops Orbit's loops and transitions except the essential thinking hop. Picking a personality in Settings plays one tap reply on the sidebar's Orbit as a preview (`tips::show_off`).
+Minimal also asks both windows for reduced motion (`mascot::settle` calls `Cx::reduced_motion`),
+so pages and capsules appear in place instead of sliding. The system's Reduce Motion setting
+(macOS) or animation setting (Windows) already reaches Rune, which then stops Orbit's loops and
+transitions except the essential thinking hop. Picking a personality in Settings plays one tap
+reply on the sidebar's Orbit as a preview (`tips::show_off`).
 
 `Preferences::personality` is left out of the file while Lively, so files from before it load
 and are written unchanged.
@@ -223,7 +268,7 @@ and are written unchanged.
   2.5 s ("Trimming it down…"), "Almost there…" at 5.5 s and "Taking a little longer…" from 9 s.
   `State::tick` advances the phase.
 - **Done.** The capsule says what changed instead of "Replaced": "8 words shorter", "3 fixes"
-  (a word-level diff), "In Tamil", "2 points", "Friendlier". It's worked out from the text before
+  (a word-level diff), "In Tamil", "Friendlier". It's worked out from the text before
   and after when the result arrives, and neither is kept or logged.
 
 Under Reduce Motion the moods hold still, except the thinking hop, which shows work is going on.
@@ -285,6 +330,26 @@ adds Window ▸ Close ⌘W and the Edit keys, which Rune hands to text fields fi
 ⌘Q, the Dock, the tray, Settings or a restart, runs `State::wind_down` (cancel the action, stop
 the AI) through `on_quit`.
 
+Either click on the icon opens its menu (`tray.rs`), which `State::update_menu` rebuilds when
+pausing or updates change: Pause or Resume, and Check for Updates and Restart, or Restart to
+Update in their place once one is ready. A check asked for there (`update::Ask::Menu`) answers in
+Orbit's message, so the window stays closed; it stays silent rather than cover the wheel, an
+action or its result. Restart uses Rune's `relaunch` unless an update is waiting on Windows or
+WheelAI runs from an app bundle on macOS, which `State::restart` reopens itself.
+
+Settings ▸ General can hide the icon (`Preferences::menu_icon`, left out of the file while on).
+`State::commit` drops or remakes the `Tray`, and refuses the change if it can't be made. Opening
+WheelAI again (`on_reopen`) is then the way back, so:
+
+- it always shows the window. Rune's own reopening skips accessory apps on macOS;
+- a start without the icon opens the window, unless the system started WheelAI at login
+  (`tray::opens_window`). macOS says so in the launch event (`keyAELaunchedAsLogInItem`), which
+  can be read only while the app finishes launching, when Rune calls `init`. Windows passes
+  `--login`, which `login.rs` writes in the Run entry.
+
+An older WheelAI can't read a preferences file with the icon hidden: it leaves the file alone and
+says settings are unavailable.
+
 `glyph.rs` draws the menu-bar glyph as a template, from alpha alone, in four states: ready (eyes
 open), working (the ring dimmed and one wedge lit, hopping clockwise once a second), done (a
 check in place of the eyes, for 2.5 s) and paused (eyes shut, ring faded). The eleven images
@@ -295,10 +360,36 @@ small-icon size without scaling it, and the unlit wedges are less faint so the h
 
 ## Your actions
 
+Your own actions are made and changed in the Create action dialog: a name of up to 40
+characters, a multi-line instruction (4,096 bytes at most, tidied as an edited prompt is), an icon
+and whether it goes on the wheel. Problems show in the dialog, not the status line. Switching an
+action off or deleting it takes it off the wheel and the rest close up; Rephrase comes back only
+if the wheel would be empty. WheelAI ships seven built-in actions, all on the wheel at first;
+anything else is one of your own. Preferences that name an action WheelAI no longer has
+(Custom, Summarize, Bullet points, Simplify, Improve prompt and Assertive) load without it: it
+comes off the wheel, its shortcut and rewritten prompt go, an old eight-action wheel loses its
+eighth if eight remain, and a wheel left empty gets the default (`Preferences::upgrade_wheel`).
+
 A saved action can have one of fourteen Phosphor icons (`wheelai_core::ICONS`, drawn by
 `ui::OWN_ICONS`), shown on the wheel, in the list, on the busy badge and on the Actions page.
 `Saved::icon` is optional and left out of the file when empty, so preferences written before
 icons existed load unchanged; an icon outside the list fails validation.
+
+**Rewritten prompts.** The seven built-in actions in `wheelai_core::DEFAULTS` can have their
+prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each action's shipped prompt, which says only what to do with the text: `RULES` already says how to
+answer. Rephrase's is a list of editing rules, kept from a text-improver prompt a WheelAI user
+shared. Translate's is a template with `{language}`, and a rewritten one must keep `{language}`
+exactly once. The ignored `live_probe` test in `wheelai-ai` runs every default on a few samples
+with a signed-in AI (`WHEELAI_PROBE=codex`). `Preferences::prompts` holds only prompts that
+differ from the default (`set_prompt` forgets one set back to it), so a person who never edits gets improved defaults
+with each release, and the field stays out of the file while empty. `Preferences::instruction`
+reads `prompt(id)`, so a rewritten prompt is the action's instruction everywhere it runs. Only
+that instruction changes: `wheelai-ai` still sends `RULES` around it, and the answer is checked by
+the action's id (`workflow::condense`), not its words. Ids are checked for form only, so a file
+from a build that offers another action loads and keeps that prompt unused. Once rewritten, the
+wheel's tag and the Library row show the prompt's first line instead of the shipped one
+(Translate keeps naming its language). The field adds a line on Return and saves on ⌘Return or
+Ctrl+Enter (Rune's `return_inserts_newline`), so Return still confirms an IME word.
 
 **Never use in ▸ Choose apps…** (`apps.rs`) opens a picker in the same card: a search box over
 a scrolling list of every app in `/Applications`, `/System/Applications` and `~/Applications`,
@@ -316,8 +407,8 @@ which AppKit allows off the main thread) twelve at a time, so the list shows at 
 fill in; they're kept for the run. Settings reads the list once per launch when there are
 exclusions, so they show with their names and icons.
 
-When Codex, Copilot or Antigravity isn't installed, or isn't the signed build, the AI page shows the makers'
-own install commands to copy: their installer scripts first, which put the command in
+When Codex, Copilot, Antigravity or `ant` isn't installed, or isn't the signed build, the AI page
+shows the makers' own install commands to copy: their installer scripts first, which put the command in
 `~/.local/bin`, then Homebrew. On Windows they're the makers' PowerShell installers and WinGet
 (`OpenAI.Codex`, `GitHub.Copilot`); a Codex too old for its Windows sandbox gets the same
 commands under "Update Codex". `watch_ai` looks again every four seconds and only changes the
@@ -325,11 +416,65 @@ row when the result does. AIs that need nothing installed have no install help: 
 offers **Sign in**, and the key-based AIs a masked field (Rune's `SecretInput`) and a link to
 their key page.
 
+## Insights
+
+The Insights page shows what WheelAI did, counted on this computer only. `wheelai_core::Stats`
+(`usage.rs`) keeps, per local day and in an all-time total, ids and numbers only: how each
+action's runs ended (replaced, copied, already fine, turned down, failed, cancelled, undone),
+each AI's answers, stand-ins, failures and reply time, Translate's languages, how actions
+started, word counts, and the inputs to time saved. Recording takes no text argument, so text
+can't reach the file; the app counts words where the text already is and passes the counts.
+
+**Apps and kinds of text.** Capture already identifies the app in front, to refuse terminals and
+excluded apps; `Selection::source` now keeps it with the selection as a `Source` (id and name,
+`transaction.rs`): the bundle ID on macOS (the executable without one), the Store package family
+or lower-case executable on Windows, the ids Never use in keeps. Nothing about the field or its
+window is kept. `kinds.rs` sorts each kept result into a kind by a fixed table of app ids,
+matched whole and without regard to case (web apps a browser installs match by prefix, as browser
+use), and anything else is Other. Browsers count
+as one kind, since WheelAI never reads the site's address. The kind is stored with the result, so
+a later table change never rewrites history. `Preferences::count_apps` off keeps the kinds and
+no app; **Forget apps** removes the apps already counted. The Insights page loads app icons with the
+same code as Settings ▸ Never use in.
+
+`tally.rs` hooks into the rewrite flow: `activate` notes how the action started and when choosing
+began; `run` closes the choosing time before the AI is asked; the worker times each AI and hands
+back numbers; `finish`, `copied`, the failure path and `cancel` record how the run ended, once;
+`restore` takes an undone result back out of the day it was counted on (kept with the result, so
+an Undo after midnight still finds it). Try it runs count as practice, never as time saved.
+
+The **streak** and the calendar count a day as used when any action ran to an end other than
+cancelled (`Day::used`): a result, "Already looks good", an answer turned down or no AI
+answering, Try it included.
+
+**Time saved** is `kept × old way − time spent choosing − 2 s per copied result`, never below
+zero per action. The old way defaults to 30 s (`OLD_WAY_S`); people set their own from 5 to 120 s
+(`Preferences::old_way_s`). The file keeps the inputs rather than seconds, so changing it
+recalculates all of history. Choosing is capped at 120 s per action.
+
+**The file** is `usage.json` beside `preferences.json`, written by the same guarded atomic write
+(`files.rs`: no links, at most 1 MiB, replaced whole). The page was first called Usage; saved
+names such as `usage.json` and `keep_usage` stay, so counts already kept still load. It's saved at most every 15 s from the
+tick, and on quit. Days older than 400 are pruned; the total keeps everything. A damaged file is
+never overwritten: counting stops and the page offers **Start over**, which keeps it as
+`usage.json.bad`. Previews and tests never read or write it. **Reset all settings** and
+**Clear** empty it; `Preferences::keep_usage` stops counting without clearing.
+
+**Format rules.** The format only grows: fields are added with defaults, never renamed or
+removed, and every change, even an added field, raises `STATS_VERSION`. A file from a newer
+WheelAI is left untouched rather than read with fields dropped. `tests/fixtures/usage-v1.json`
+is what the first release writes; it's never edited, and every build must load it. Action and AI
+ids are checked for form only, so counts for a deleted action or an AI a later build drops stay,
+shown as "Removed action" or "Removed AI".
+
 ## Window motion
 
-The window opens at 880 × 690 points and can grow but not shrink below that (`min_window` in
-`main.rs`). On a screen with less room for windows (`wheelai_platform::work_area`: the visible
-frame on macOS, the primary monitor's work area on Windows), the floor drops to what fits.
+The window opens at 1200 × 860 points (`first_window` in `main.rs`) and can grow, but never
+shrink below 1080 × 780 (`min_window`). On a screen with less room for windows
+(`wheelai_platform::work_area`: the visible frame on macOS, the primary monitor's work area on
+Windows), both drop to what fits. A page grows with the window up to 960 points, margins
+included (`views::PAGE_MAX`); in a larger or full-screen window it stays that wide, centred in
+the room beside the sidebar.
 
 A page is a list of sections (`ui::Page`). Each is keyed by the tab and the window's visit, so
 switching page or bringing the window forward plays a cascade: the title, then each section
@@ -419,9 +564,9 @@ The exe is its own installer and uninstaller (`setup.rs`).
 **Providers** (`wheelai-ai/src/win.rs`): each Codex, Copilot or Antigravity run, and the warm
 ACP processes, lives in a Job Object that kills everything it started when the run ends or WheelAI
 exits. The job holds one process, so an AI app can't start any other program; only sign-in,
-which opens the browser, may. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
-OpCo, LLC", "GitHub, Inc." or "Google LLC"), checked with revocation; npm copies, signed by none of them, are
-refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11
+which opens the browser, may. An executable runs only with a valid Authenticode signature from
+its maker ("OpenAI OpCo, LLC", "GitHub, Inc." or "Google LLC"), checked with revocation; npm
+copies, signed by none of them, are refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11
 24H2 and a recent Codex; otherwise Codex shows why and Copilot stays available. The API AIs use
 the signed `curl.exe` in System32 and keep keys in Credential Manager as generic credentials
 named `WheelAI/<id>`, readable only by the signed-in user.

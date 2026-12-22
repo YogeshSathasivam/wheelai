@@ -1,5 +1,6 @@
 //! AI providers. Apps: the Codex CLI, the GitHub Copilot CLI and the Google Antigravity CLI, each a
-//! signed executable run with every tool switched off or denied. Keys: OpenRouter, Groq, Gemini,
+//! signed executable run with every tool switched off or denied, and Anthropic's signed `ant` app,
+//! which only hands over its sign-in's token for the Anthropic API. Keys: OpenRouter, Groq, Gemini,
 //! OpenAI, Anthropic, Mistral, DeepSeek and xAI over their official HTTPS APIs. Addresses as well
 //! as keys: Azure OpenAI, Cloudflare Workers AI and any OpenAI-compatible service, HTTPS only.
 //! Keys and addresses are kept in the system's key safe.
@@ -8,6 +9,7 @@
 //! cleared environment, and replies are checked before use: a reply that is malformed, uses a
 //! tool or changes protected details is rejected.
 mod acp;
+mod ant;
 mod antigravity;
 mod api;
 mod codex;
@@ -108,6 +110,7 @@ pub fn sign_in(kind: Kind, open: &dyn Fn(String), cancel: &AtomicBool) -> Check<
         Kind::Copilot => copilot::sign_in(cancel),
         Kind::Antigravity => antigravity::sign_in(cancel),
         Kind::OpenRouter => openrouter::sign_in(open, cancel),
+        Kind::AnthropicSignIn => ant::sign_in(cancel),
         _ => Err("Add a key instead"),
     }
 }
@@ -508,11 +511,30 @@ fn stop(child: &mut Proc) {
 /// Checks a provider executable's Developer ID signature.
 #[cfg(target_os = "macos")]
 fn signed(path: &Path, team: &str, identifier: &str) -> bool {
+    meets(
+        path,
+        &format!(
+            "anchor apple generic and certificate leaf[subject.OU] = \"{team}\" and identifier \"{identifier}\""
+        ),
+    )
+}
+/// Checks that a provider executable is signed with a Developer ID certificate of `team`, for a
+/// maker that sets no fixed signing identifier. This is the requirement Anthropic's own install
+/// script checks for `ant`.
+#[cfg(target_os = "macos")]
+fn signed_by(path: &Path, team: &str) -> bool {
+    meets(
+        path,
+        &format!(
+            "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\""
+        ),
+    )
+}
+#[cfg(target_os = "macos")]
+fn meets(path: &Path, requirement: &str) -> bool {
     Command::new("/usr/bin/codesign")
         .args(["--verify", "--strict"])
-        .arg(format!(
-            "-R=anchor apple generic and certificate leaf[subject.OU] = \"{team}\" and identifier \"{identifier}\""
-        ))
+        .arg(format!("-R={requirement}"))
         .arg(path)
         .stderr(Stdio::null())
         .status()
@@ -573,10 +595,21 @@ mod tests {
         assert_eq!(fit("  hi there\n", "Hello there."), "  Hello there.\n");
     }
     #[test]
-    #[ignore = "Sends a synthetic sentence using the signed-in accounts"]
+    #[ignore = "Sends synthetic samples using the signed-in accounts"]
     fn live_probe() {
         let cancel = AtomicBool::new(false);
+        // One AI by id, such as `codex` or `groq`; every signed-in one when unset.
         let only = std::env::var("WHEELAI_PROBE").ok();
+        let samples = [
+            "hey can u send me the report by 5pm thx, i need it for the call tmrw",
+            "Dear Ms Rao, I am writing to inform you that the invoice which was sent on 3 March \
+             has not yet been paid, and we would be grateful if this matter could be looked into.",
+            "// loop over users and skip the ones who's account is disabled, then save",
+            "Hola equipo, mañana la reunión empieza a las 10 y necesitamos el informe antes.",
+            "write me a blog post about remote work make it good and not too long",
+            "Thanks for the update. I'll review the draft today and reply by Friday.",
+        ];
+        let prefs = wheelai_core::Preferences::default();
         for kind in Kind::ALL {
             if only.as_deref().is_some_and(|o| o != kind.id()) {
                 continue;
@@ -590,20 +623,18 @@ mod tests {
             );
             let Ok(account) = account else { continue };
             let m = cheapest(&account.models).unwrap();
-            for text in [
-                "hey can u send me the report by 5pm thx",
-                "pls review the deck b4 the call tmrw",
-            ] {
-                let start = Instant::now();
-                let out = rewrite(
-                    kind,
-                    m,
-                    "Improve clarity and natural wording.",
-                    text,
-                    false,
-                    &cancel,
+            // Every built-in prompt on every sample, condensing as the app does.
+            for (id, _) in wheelai_core::DEFAULTS {
+                let instruction = prefs.instruction(id, "French").unwrap();
+                let condense = !matches!(
+                    id,
+                    "rephrase" | "grammar" | "professional" | "friendly" | "translate"
                 );
-                eprintln!("{kind:?} {}: {out:?} in {:?}", m.id, start.elapsed())
+                for text in samples {
+                    let start = Instant::now();
+                    let out = rewrite(kind, m, &instruction, text, condense, &cancel);
+                    eprintln!("{kind:?} {id} {:?}: {out:?} in {:?}", m.id, start.elapsed())
+                }
             }
         }
         shutdown();

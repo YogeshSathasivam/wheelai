@@ -1,7 +1,11 @@
 [package]
 name = "wheelai-ai"
+description = "Runs the AIs for WheelAI, without tools or access to files"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 publish.workspace = true
 
 [dependencies]

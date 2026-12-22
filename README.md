@@ -22,21 +22,33 @@
 WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
 document, select it, and run an action without copying, switching apps or typing a prompt. It uses
 the AI you already have: your **ChatGPT** plan through Codex, your **GitHub Copilot** plan
-(Copilot Free included), a free **OpenRouter** account, or your own key for **Groq**, **Google
-Gemini**, **OpenAI**, **Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**,
-**Cloudflare Workers AI** or any OpenAI-compatible service. There is no WheelAI account, server or
+(Copilot Free included), a free **OpenRouter** account, your **Claude Console** sign-in through
+Anthropic's `ant` app on a Mac, or your own key for **Groq**, **Google Gemini**, **OpenAI**,
+**Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**, **Cloudflare Workers
+AI** or any OpenAI-compatible service. There is no WheelAI account, server or
 subscription.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wheel-dark.png">
+    <img src="docs/images/wheel-light.png" width="380" alt="The action wheel with Orbit's face in the middle. Shorten is picked, and a label reads: Cut it down, keep the meaning.">
+  </picture>
+</p>
 
 ## Features
 
-- **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>Space</kbd> to open a wheel of eight
-  actions at the pointer: Rephrase, Shorten, Fix grammar, Professional, Friendly, Expand,
-  Translate and Custom.
+- **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>Space</kbd> to open the wheel at the pointer.
+  It holds one to seven actions you choose (Rephrase, Shorten, Fix grammar, Professional,
+  Friendly, Expand and Translate to start), then **Add**, which creates a new action, and
+  **Search**, which finds any other action. Every place has a number.
 - **Quick rephrase.** Double-tap <kbd>Right ⇧ Shift</kbd> to rephrase the selection straight away.
 - **In-place replacement with Undo.** The result replaces your selection. WheelAI checks that the
   text it replaces is still the text you selected, and Undo puts the original back.
-- **Your own actions.** Save custom instructions, arrange the wheel and give any action its own
-  shortcut.
+- **Your own actions.** Create an action with its own instruction and icon, put it on the wheel
+  and give any action its own shortcut.
+- **Your own prompts.** Rewrite the prompt behind any built-in action, such as Rephrase or
+  Friendly, and restore the default whenever you like. WheelAI's safety rules and its checks on
+  every answer stay the same.
 - **Translate.** Pick a language each time or always use one.
 - **Works where you write.** Native text fields, browsers and apps built on Chromium, such as
   Teams, Slack and Claude.
@@ -44,7 +56,26 @@ subscription.
   handle, or use the arrow keys), each with the cheapest model by default. When the first is
   offline, signed out, busy or out of usage, the next one runs the action. **Use free options
   first** tries plans and free AIs before paid ones.
+- **Insights.** See the time WheelAI saved you, how many actions ran and words it rewrote, your
+  streak, which actions and AIs you use most and how you start them, what kind of text you
+  rewrite (AI prompts, messages, emails, documents, code) and which apps you use it in, over 7
+  days, 30 days or all time. Counted on this computer only: switch it off or clear it on the page.
+- **Light on your computer.** With its window closed, WheelAI does next to nothing until you use it.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/actions-dark.png">
+    <img src="docs/images/actions-light.png" width="760" alt="The Actions page: the wheel beside its seven actions in order, with the library of actions below.">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/insights-dark.png">
+    <img src="docs/images/insights-light.png" width="760" alt="The Insights page with sample numbers: time saved, actions run, a streak calendar and the kinds of text rewritten.">
+  </picture>
+</p>
 
 ## Install
 
@@ -69,6 +100,10 @@ Then:
      ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
      Copilot Free included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
      (`agy`, with a Google account and its free weekly allowance).
+   - **Your Claude Console sign-in (Mac):** add **Anthropic sign-in** and sign in through
+     Anthropic's [`ant` app](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
+     No key to paste; Claude is billed per use to your Console organization, apart from Claude
+     plans. The sign-in is the one `ant` shares with Anthropic's other tools on your Mac.
    - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
      [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
      from [OpenAI](https://platform.openai.com/api-keys),
@@ -86,8 +121,8 @@ Then:
 
 Download **WheelAI-*version*-macos.dmg** from the
 [latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest), open it and drag
-**WheelAI** onto **Applications**. (A `.zip` of the same app is there too.) WheelAI isn't notarized by Apple, so before opening it the first
-time, clear the download flag macOS puts on it:
+**WheelAI** onto **Applications**. (A `.zip` of the same app is there too.) WheelAI isn't
+notarized by Apple, so before opening it the first time, clear the download flag macOS puts on it:
 
 ```bash
 xattr -cr /Applications/WheelAI.app
@@ -100,6 +135,10 @@ Security**. Either way you do it once; updates install without it.
 
 WheelAI lives in the menu bar. While its window is open it also shows in the Dock; close it
 with ⌘W whenever you like and the shortcuts keep working. ⌘Q quits WheelAI.
+
+Click the icon for its menu: open the window, pause, check for updates, restart or quit. To hide
+the icon, turn off **Settings ▸ General ▸ Show in menu bar** (**Show in system tray** on Windows).
+WheelAI and its shortcuts keep running; open WheelAI again to bring the window back.
 
 ### Windows
 
@@ -122,7 +161,8 @@ Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later),
 `winget install GitHub.Copilot`, or Antigravity with Google's installer
 (`irm https://antigravity.google/cli/install.ps1 | iex`); copies installed with npm aren't signed
 by their makers and are refused. OpenRouter and the key-based AIs need nothing installed.
-[docs/windows](docs/windows/README.md) has the plan and what's been tested.
+The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
+[Windows compatibility](docs/windows/compatibility.md) lists what has been tested and what hasn't.
 
 ## Use
 
@@ -130,21 +170,25 @@ by their makers and are refused. OpenRouter and the key-based AIs need nothing i
 | --- | --- |
 | Select text, press <kbd>⌃</kbd> <kbd>Space</kbd> | Open the action wheel at the pointer |
 | Select text, double-tap <kbd>Right ⇧</kbd> | Rephrase right away |
-| On the wheel: arrows, <kbd>1</kbd>–<kbd>8</kbd>, <kbd>Return</kbd> | Move towards a side, pick by number, run the picked action |
+| On the wheel: arrows or <kbd>Tab</kbd>, <kbd>1</kbd>–<kbd>9</kbd>, <kbd>Return</kbd> | Go round the wheel (→ and ↓ clockwise, ← and ↑ back, past the last place to the first), run a place by its number, run the picked one |
+| On the wheel: type a letter | Search every action by name, starting with that letter |
 | Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
-| **Actions** page | Arrange the wheel (click a position or move round it with the arrow keys), show it as a list, pick a translation language and save your own actions, each with its own icon |
-| **Settings ▸ General ▸ Orbit** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
+| **Actions** page | **Your wheel**: drag the wheel's actions into order by their handles (or use ↑ and ↓ on a handle) and remove them; point at one to see its place on the wheel. **Library**: actions off the wheel show an outlined icon and **Add to wheel**, which adds them in one step; **Create action** makes your own, each with its own icon. **Options**: show the wheel as a list and pick a translation language |
+| **Insights** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
+| **Actions ▸ Library**, the pen on a row | Rewrite that action's prompt. <kbd>⌘ Return</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd> on Windows) saves; **Restore default** puts the original back. Translate's prompt keeps `{language}` where the language goes |
+| **Settings ▸ General ▸ Orbit's animation** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
 AI, and try a first rewrite in the **Try it here** box. If no AI app is found, the Connect step
 offers **Sign in free…** with OpenRouter, so you can start without a plan or installing
-anything. If Codex, Copilot or Antigravity isn't installed,
-the AI page shows the install command to copy and picks the app up as soon as it's there. Under
+anything. If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
+command to copy and picks the app up as soon as it's there. Under
 **Add an AI**, each AI says what it costs and who sees your text before you add it. An AI that
 is out of uses says when it's back, and the one running actions in its place reads
 **Standing in**.
+
 After that, Home greets you and shows a new tip each time you open it.
 
 The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
@@ -158,7 +202,10 @@ WheelAI can read your selection; WheelAI tells you when it's off.
 
 Release builds check GitHub every few hours, download a new version, verify it and install it
 over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu (the taskbar
-corner on Windows) and on the Home page. Turn this off, or check by hand, in **Settings ▸ Updates**.
+corner on Windows) and on the Home page. Turn this off in **Settings ▸ Updates**. Check by hand
+there, or with **Check for Updates…** in the menu.
+
+Updates replace only the app: your preferences, edited prompts and insights are kept.
 
 If macOS asks for Accessibility again after an update, WheelAI opens with the steps on Home:
 remove the old WheelAI from the Accessibility list, then click **Allow…** and switch it on.
@@ -167,11 +214,19 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
 
 - WheelAI reads text only when you run an action, and sends only that text and the action's
   instruction to the AI running it.
-- It keeps no history and does no clipboard monitoring, keystroke logging or analytics.
+- It keeps no history of your text and does no clipboard monitoring, keystroke logging or
+  analytics. The Insights page counts actions and AIs on this computer only, as ids and numbers per
+  day (`usage.json` beside the preferences), with the name and ID of each app you used WheelAI in.
+  The kind of text comes from the app, never from reading the text. It never keeps your text, the
+  AI's answers, what you type, window titles, web addresses or the time of day. Switch off
+  **Count which apps** to keep app names out (and forget those already counted), or switch
+  counting off or clear it on that page.
 - Every AI runs without tools, web search or access to your files.
 - Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
   in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when
   you remove that AI or reset WheelAI.
+- For the Anthropic sign-in, WheelAI asks `ant` for a short-lived token, holds it in memory only
+  and sends it only to Anthropic. `ant` keeps the sign-in itself.
 - Password fields are never read.
 - Update checks ask GitHub for the latest release; nothing about you or your text is sent.
 
@@ -214,10 +269,11 @@ As on the Mac, source builds don't update themselves.
 | Path | What's there |
 | --- | --- |
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
-| `crates/wheelai-core` | Preferences, actions and the edit transaction with verified Undo |
+| `crates/wheelai-core` | Preferences, actions, usage counts and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
-| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, OpenRouter and the key-based APIs, isolated from tools and your files |
-| `docs/` | [Architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md) and the [product requirements](docs/product/WheelAI_PRD_v0.4.md) |
+| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
+| `docs/` | Start at the [index](docs/README.md): [architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md), Windows and the plans behind each feature |
+| `scripts/` | Installers, packaging, icons and release helpers |
 
 ## Contributing
 
@@ -229,7 +285,10 @@ Please report security issues privately, as [SECURITY.md](SECURITY.md) describes
 ## License
 
 [MIT](LICENSE). WheelAI is built with [Rune](https://github.com/anomalyco/rune), and its icons
-are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI, GitHub,
-OpenRouter, Groq, Google, Anthropic, Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
+are [Phosphor Icons](https://phosphoricons.com) (MIT). The AIs' logos come from
+[Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and
+[OpenRouter](https://openrouter.ai/brand). They belong to their owners and only show which service
+you're using. WheelAI isn't affiliated with OpenAI, GitHub, OpenRouter, Groq, Google, Anthropic,
+Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
 
 <p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a> · <a href="https://wheelai.yogeshdesign.com/">wheelai.yogeshdesign.com</a></p>

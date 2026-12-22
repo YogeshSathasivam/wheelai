@@ -1,7 +1,23 @@
-use super::ACTIONS;
+use super::files::{ReadError, WriteError, read_capped, write_atomic};
+use super::{ACTIONS, LANGUAGE, OLD_WAY_S, check_prompt, default_prompt, tidy_prompt};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs, io::Write, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+};
 type Check<T> = Result<T, &'static str>;
+/// The most actions the wheel holds. Add and Search always follow them, so it shows at most
+/// nine places.
+pub const WHEEL_MAX: usize = 7;
+/// Built-in actions WheelAI used to have. Settings that name one are read without it.
+const REMOVED: [&str; 6] = [
+    "custom",
+    "summary",
+    "bullets",
+    "simple",
+    "prompt",
+    "assertive",
+];
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
@@ -52,6 +68,11 @@ pub struct Preferences {
     pub language: String,
     pub excluded: Vec<String>,
     pub saved: Vec<Saved>,
+    /// Prompts rewritten for built-in actions, by action id; only those that differ from the
+    /// default. Left out of the file while empty, so files from before it load and are written
+    /// unchanged. An id this build doesn't offer is kept but never used.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub prompts: BTreeMap<String, String>,
     pub wheel: Vec<String>,
     pub list: bool,
     pub appearance: String,
@@ -84,6 +105,20 @@ pub struct Preferences {
     /// Install new releases from GitHub automatically.
     #[serde(default = "yes")]
     pub auto_update: bool,
+    /// Count actions and AIs on this computer for the Insights page. Left out of the file while
+    /// on, so files from before it load, and are written, unchanged.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub keep_usage: bool,
+    /// Whether usage also notes which apps results went to; kinds of text are kept either way.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub count_apps: bool,
+    /// How long the old way took, copying text to an AI chat and back, in seconds: what time
+    /// saved is worked out from. Left out of the file while it's the default.
+    #[serde(default = "old_way", skip_serializing_if = "is_old_way")]
+    pub old_way_s: u64,
+    /// Whether WheelAI shows in the menu bar or system tray. Left out of the file while it does.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub menu_icon: bool,
 }
 fn yes() -> bool {
     true
@@ -96,6 +131,15 @@ fn is_lively(p: &String) -> bool {
 }
 fn is_false(b: &bool) -> bool {
     !b
+}
+fn is_true(b: &bool) -> bool {
+    *b
+}
+fn old_way() -> u64 {
+    OLD_WAY_S
+}
+fn is_old_way(s: &u64) -> bool {
+    *s == OLD_WAY_S
 }
 /// One AI in the ordered list and the model chosen for it.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -118,7 +162,7 @@ impl Ai {
 }
 /// The most AIs the list holds.
 pub const MOST_AIS: usize = 32;
-/// An AI id: short, lowercase letters, digits and dashes.
+/// An AI or action id as the file keeps them: short, lowercase letters, digits and dashes.
 fn ai_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 32
@@ -155,7 +199,11 @@ impl Default for Preferences {
             language: String::new(),
             excluded: vec![],
             saved: vec![],
-            wheel: ACTIONS[2..10].iter().map(|a| a.0.to_owned()).collect(),
+            prompts: BTreeMap::new(),
+            wheel: ACTIONS[2..2 + WHEEL_MAX]
+                .iter()
+                .map(|a| a.0.to_owned())
+                .collect(),
             list: false,
             appearance: "System".into(),
             personality: lively(),
@@ -169,6 +217,10 @@ impl Default for Preferences {
             fallback: None,
             recent_languages: vec![],
             auto_update: true,
+            keep_usage: true,
+            count_apps: true,
+            old_way_s: OLD_WAY_S,
+            menu_icon: true,
         }
     }
 }
@@ -195,7 +247,6 @@ impl Preferences {
     pub fn instruction(&self, id: &str, input: &str) -> Check<String> {
         let value = match id {
             "wheel" | "pause" => return Err("Choose a transformation"),
-            "custom" => input.trim().into(),
             "translate" => {
                 let lang = if input.trim().is_empty() {
                     self.language.as_str()
@@ -205,12 +256,13 @@ impl Preferences {
                 if !language(lang) {
                     return Err("Choose a language");
                 }
-                format!("Translate into {lang}")
+                self.prompt("translate")
+                    .unwrap_or_default()
+                    .replace(LANGUAGE, lang)
             }
-            _ => ACTIONS
-                .iter()
-                .find(|a| a.0 == id)
-                .map(|a| a.2.to_owned())
+            _ => self
+                .prompt(id)
+                .map(str::to_owned)
                 .or_else(|| {
                     self.saved
                         .iter()
@@ -224,16 +276,77 @@ impl Preferences {
         }
         Ok(value)
     }
+    /// The prompt a built-in action runs with: the person's own when they rewrote it. `None` for
+    /// actions whose prompt can't be rewritten.
+    pub fn prompt(&self, id: &str) -> Option<&str> {
+        let default = default_prompt(id)?;
+        Some(self.prompts.get(id).map_or(default, String::as_str))
+    }
+    /// Whether the person rewrote this built-in action's prompt.
+    pub fn edited(&self, id: &str) -> bool {
+        default_prompt(id).is_some() && self.prompts.contains_key(id)
+    }
+    /// Keeps `text` as the prompt for built-in action `id`, or forgets it when it's the default.
+    pub fn set_prompt(&mut self, id: &str, text: &str) -> Check<()> {
+        let default = default_prompt(id).ok_or("Action unavailable")?;
+        let text = tidy_prompt(text);
+        check_prompt(id, &text)?;
+        if text == default {
+            self.prompts.remove(id);
+        } else {
+            self.prompts.insert(id.into(), text);
+        }
+        Ok(())
+    }
+    /// Takes an action off the wheel and its shortcuts away, when it's deleted or switched off.
+    /// The rest of the wheel closes up; Rephrase comes back only if it was the last action, so
+    /// the wheel always holds one.
     pub fn unpin(&mut self, id: &str) {
-        if let Some(i) = self.wheel.iter().position(|key| key == id) {
-            self.wheel[i] = ACTIONS[2..]
-                .iter()
-                .find(|a| !self.wheel.iter().any(|k| k == a.0))
-                .unwrap()
-                .0
-                .into();
+        self.wheel.retain(|key| key != id);
+        if self.wheel.is_empty() {
+            self.wheel.push(ACTIONS[2].0.into())
         }
         self.bindings.retain(|b| b.action != id);
+    }
+    /// Puts action `id` at the end of the wheel, when it has room.
+    pub fn add_to_wheel(&mut self, id: &str) -> Check<()> {
+        if self.wheel.iter().any(|k| k == id) {
+            return Err("Already on the wheel");
+        }
+        if self.wheel.len() >= WHEEL_MAX {
+            return Err("The wheel is full. Remove an action to make room.");
+        }
+        if !self.wheelable(id) {
+            return Err("Action unavailable");
+        }
+        self.wheel.push(id.into());
+        Ok(())
+    }
+    /// Takes action `id` off the wheel, unless it's the last one there.
+    pub fn remove_from_wheel(&mut self, id: &str) -> Check<()> {
+        let i = self
+            .wheel
+            .iter()
+            .position(|k| k == id)
+            .ok_or("Not on the wheel")?;
+        if self.wheel.len() == 1 {
+            return Err("The wheel needs at least one action");
+        }
+        self.wheel.remove(i);
+        Ok(())
+    }
+    /// Moves action `id` to place `to` on the wheel, counted from 0 and kept in range.
+    pub fn move_on_wheel(&mut self, id: &str, to: usize) {
+        if let Some(i) = self.wheel.iter().position(|k| k == id) {
+            let a = self.wheel.remove(i);
+            let to = to.min(self.wheel.len());
+            self.wheel.insert(to, a)
+        }
+    }
+    /// Whether `id` is an action the wheel can hold: a rewrite this build offers, built in or an
+    /// enabled saved action.
+    pub fn wheelable(&self, id: &str) -> bool {
+        id != "wheel" && id != "pause" && self.actions().iter().any(|a| a.0 == id)
     }
     /// Puts `lang` first among the recent languages.
     pub fn used_language(&mut self, lang: &str) {
@@ -251,6 +364,8 @@ impl Preferences {
             || !(200..=600).contains(&self.tap_ms)
             || !(100..=2000).contains(&self.delay_ms)
             || !(3..=30).contains(&self.undo_seconds)
+            || !(5..=120).contains(&self.old_way_s)
+            || !self.old_way_s.is_multiple_of(5)
             || !matches!(self.appearance.as_str(), "System" | "Dark" | "Light")
             || !matches!(self.personality.as_str(), "Lively" | "Calm" | "Minimal")
             || (!self.language.is_empty() && !language(&self.language))
@@ -294,16 +409,21 @@ impl Preferences {
                 return Err("Check saved action details");
             }
         }
+        // Ids are checked for form only, so a file from a build that offers more actions loads.
+        if self.prompts.len() > 32
+            || self.prompts.iter().any(|(id, text)| {
+                !ai_id(id) || tidy_prompt(text) != *text || check_prompt(id, text).is_err()
+            })
+        {
+            return Err("Check edited prompts");
+        }
         let available = self.actions();
         let known = |id: &str| available.iter().any(|a| a.0 == id);
-        if self.wheel.len() != 8
-            || self.wheel.iter().collect::<HashSet<_>>().len() != 8
-            || self
-                .wheel
-                .iter()
-                .any(|id| !known(id) || id == "wheel" || id == "pause")
+        if !(1..=WHEEL_MAX).contains(&self.wheel.len())
+            || self.wheel.iter().collect::<HashSet<_>>().len() != self.wheel.len()
+            || self.wheel.iter().any(|id| !self.wheelable(id))
         {
-            return Err("Choose eight distinct actions");
+            return Err("Choose one to seven distinct actions");
         }
         let mut keys = HashSet::new();
         for b in &self.bindings {
@@ -319,21 +439,16 @@ impl Preferences {
         Ok(())
     }
     pub fn load(path: &Path) -> Check<Self> {
-        if !path.try_exists().map_err(|_| "Cannot read preferences")? {
-            return Ok(Self::default());
-        }
-        if path.is_symlink()
-            || fs::metadata(path)
-                .map_err(|_| "Cannot inspect preferences")?
-                .len()
-                > 1_048_576
-        {
-            return Err("Unsafe preferences file");
-        }
-        let data = fs::read(path).map_err(|_| "Cannot read preferences")?;
+        let data = match read_capped(path) {
+            Ok(Some(data)) => data,
+            Ok(None) => return Ok(Self::default()),
+            Err(ReadError::Unsafe) => return Err("Unsafe preferences file"),
+            Err(ReadError::Unreadable) => return Err("Cannot read preferences"),
+        };
         let mut value: Self = serde_json::from_slice(&data)
             .map_err(|_| "Invalid preferences. Original file preserved.")?;
         value.upgrade()?;
+        value.upgrade_wheel();
         value.validate()?;
         Ok(value)
     }
@@ -369,6 +484,24 @@ impl Preferences {
         }
         Ok(())
     }
+    /// Reads a wheel from before it held one to seven actions, and settings that name an action
+    /// WheelAI no longer has (`REMOVED`). Removed actions come off the wheel, their shortcuts go
+    /// and their rewritten prompts are forgotten. Older files have exactly eight on the wheel: if
+    /// eight remain, the last one comes off too, staying in the library. A wheel left empty gets
+    /// the default. Anything else is left for `validate` to judge.
+    fn upgrade_wheel(&mut self) {
+        let gone = |id: &str| REMOVED.contains(&id);
+        let eight = self.wheel.len() == 8;
+        self.wheel.retain(|id| !gone(id));
+        if eight {
+            self.wheel.truncate(WHEEL_MAX)
+        }
+        if self.wheel.is_empty() {
+            self.wheel = Self::default().wheel
+        }
+        self.bindings.retain(|b| !gone(&b.action));
+        self.prompts.retain(|id, _| !gone(id));
+    }
     /// The model chosen for an AI; empty means the cheapest available.
     pub fn model(&self, id: &str) -> &str {
         self.ais
@@ -378,20 +511,13 @@ impl Preferences {
     }
     pub fn save(&self, path: &Path) -> Check<()> {
         self.validate()?;
-        let parent = path.parent().ok_or("Invalid settings location")?;
-        fs::create_dir_all(parent).map_err(|_| "Cannot create settings directory")?;
-        let mut tmp =
-            tempfile::NamedTempFile::new_in(parent).map_err(|_| "Cannot prepare preferences")?;
         let data = serde_json::to_vec_pretty(self).map_err(|_| "Invalid preferences")?;
-        if data.len() > 1_048_576 {
-            return Err("Preferences exceed size limit");
-        }
-        tmp.write_all(&data)
-            .and_then(|_| tmp.as_file().sync_all())
-            .map_err(|_| "Cannot save preferences")?;
-        tmp.persist(path)
-            .map_err(|_| "Previous settings preserved")?;
-        Ok(())
+        write_atomic(path, &data).map_err(|e| match e {
+            WriteError::Folder => "Cannot create settings directory",
+            WriteError::TooBig => "Preferences exceed size limit",
+            WriteError::Write => "Cannot save preferences",
+            WriteError::Replace => "Previous settings preserved",
+        })
     }
 }
 /// A language name safe to put in an instruction: letters, spaces and a little punctuation.

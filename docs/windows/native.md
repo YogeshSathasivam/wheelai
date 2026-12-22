@@ -226,9 +226,9 @@ The plan for Windows:
 | Overlay state | Key policy | Why |
 | --- | --- | --- |
 | Floating button, busy, Done, Copy and message capsules | `KeyPolicy::None` (non-activating) | Clicking Undo, Cancel, Copy or the button mustn't take the user's caret away |
-| Wheel and list (Picking) | Takes keys (`request_keys`) | Arrows, 1–8, Tab, Enter and Esc must reach the wheel |
+| Wheel and list (Picking) | Takes keys (`request_keys`) | Arrows, 1–9, Tab, Enter, Esc and typed letters (which open Search) must reach the wheel |
 | A message the wheel shortcut opened instead of the wheel ("Select some text first") | Takes keys until any key closes it | The person expects the wheel: Enter or a digit must not reach the app and replace the selection |
-| Custom instruction and Translate prompts | Takes keys | The person types into the overlay |
+| Search and the Translate language search | Takes keys | The person types into the overlay |
 
 The flow:
 - **Capture:** record the foreground window `hwnd_src`.
@@ -341,8 +341,10 @@ and nothing needs doing.
   - Draw each of the 11 states at 16, 20, 24 and 32 px (100–200 % scale) and add them with
     `TrayIcon::with_representation`. The wedge hop stays legible at 16 px: make the lit wedge a
     full-opacity block, with the others at 40 %.
-- **Clicks:** a left click (or Enter on the focused icon) opens the window; a right click opens
-  the menu. That's the Windows convention, and Rune already does it.
+- **Clicks:** either button (or Enter on the focused icon) opens the menu, as on macOS. Users
+  expected the options there, not the window; **Open WheelAI** is the first of them.
+- **Hiding it:** Settings ▸ General ▸ Show in system tray. The Start menu then opens the window,
+  and the Run entry's `--login` keeps it closed at sign-in (`tray.rs`, `login.rs`).
 - **Menu:** the same items. Windows menus follow dark mode (Rune, 1903+).
 - **Overflow:** new tray icons go to the overflow (^) by default. The first run tells people how to
   keep it in view (§11.1).
@@ -356,8 +358,9 @@ and nothing needs doing.
 - **Backdrop (D12):** the same solid palette as macOS, so the window looks the same on both
   systems and the contrast test holds. No Mica; revisit only if macOS gets a translucent window
   too.
-- **Size:** the same 880×690 logical px (Rune is DPI-aware), and the same floor as macOS: it
-  can grow but not shrink below that, unless the work area is smaller (`min_window`).
+- **Size:** the same 1200×860 logical px to start (Rune is DPI-aware), and the same 1080×780
+  floor as macOS: it can grow but not shrink below that, unless the work area is smaller
+  (`first_window`, `min_window`).
 - **Taskbar:** `.accessory()`, `set_dock_icon` and `.standard_menus()` are macOS only and do
   nothing on Windows (checked in Rune `a2945c9`), so `State::show`, `on_close` and
   `finish_first_run` need no Windows branch. While the window is open it has a taskbar button (the
@@ -390,6 +393,8 @@ macOS keeps a single copy through LaunchServices; Windows does not.
   - `RequiresApproval` (turned off in Task Manager or Settings): "Turn WheelAI on in Settings ▸
     Apps ▸ Startup", with an **Open Settings** button that opens `ms-settings:startupapps`.
     `login_item::open_settings` isn't supported on Windows, so use `open_url`.
+  - The entry passes `--login`, so WheelAI knows the system started it. With the tray icon hidden,
+    an entry from before that is rewritten at the next check.
   - Never overwrite `StartupApproved`: the person's choice wins.
   - The error text: "macOS didn't change Open at login" → "Windows didn't change Open at login".
 

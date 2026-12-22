@@ -3,8 +3,12 @@
 //! text before and after, which is never kept or logged.
 use crate::mascot::{Cheer, Mood};
 
-/// A line under an action's name on the wheel, so new users learn what it does.
+/// A line under an action's name on the wheel, so new users learn what it does. An `instruction`
+/// (a saved action's, or a built-in's rewritten prompt) says it in the person's own words.
 pub fn blurb(id: &str, language: &str, instruction: Option<&str>) -> String {
+    if let Some(i) = instruction {
+        return first_line(i);
+    }
     let words = match id {
         "rephrase" => "Say it more clearly",
         "shorten" => "Cut it down, keep the meaning",
@@ -14,17 +18,12 @@ pub fn blurb(id: &str, language: &str, instruction: Option<&str>) -> String {
         "expand" => "Add clarity and detail",
         "translate" if !language.is_empty() => return format!("Into {language}"),
         "translate" => "Into another language",
-        "custom" => "Describe your own change",
-        "summary" => "Just the main points",
-        "bullets" => "Turn it into a list",
-        "simple" => "Plain, easy words",
-        "prompt" => "Sharpen a prompt for AI",
-        "assertive" => "Direct and confident",
-        _ => return instruction.map(first_line).unwrap_or_default(),
+        _ => "",
     };
     words.into()
 }
-fn first_line(s: &str) -> String {
+/// The first line of an instruction, cut to fit the wheel's tag.
+pub fn first_line(s: &str) -> String {
     let line = s.lines().next().unwrap_or("").trim();
     match line.char_indices().nth(48) {
         Some((i, _)) => format!("{}…", line[..i].trim_end()),
@@ -37,14 +36,12 @@ pub fn busy_words(id: &str, name: &str, phase: usize) -> String {
     match phase {
         0 => format!("{name}…"),
         1 => match id {
-            "shorten" | "summary" => "Trimming it down…",
+            "shorten" => "Trimming it down…",
             "grammar" => "Checking every word…",
             "translate" => "Finding the right words…",
             "friendly" => "Warming it up…",
             "professional" => "Tidying the tone…",
             "expand" => "Filling in the detail…",
-            "bullets" => "Sorting the points…",
-            "simple" => "Making it plain…",
             _ => "Thinking it over…",
         }
         .into(),
@@ -70,18 +67,12 @@ pub fn summary(id: &str, language: &str, before: &str, after: &str) -> String {
             1 => "1 fix".into(),
             n => format!("{n} fixes"),
         },
-        "bullets" => match after.lines().filter(|l| !l.trim().is_empty()).count() {
-            1 => "1 point".into(),
-            n => format!("{n} points"),
-        },
         _ if shorter >= 2 => format!("{} shorter", words(shorter)),
-        _ if longer >= 2 && matches!(id, "expand" | "simple" | "prompt") => {
+        _ if longer >= 2 && id == "expand" => {
             format!("{} longer", words(longer))
         }
         "professional" => "More professional".into(),
         "friendly" => "Friendlier".into(),
-        "assertive" => "More confident".into(),
-        "simple" => "Simpler".into(),
         "rephrase" => "Reworded".into(),
         _ => "Replaced".into(),
     }
@@ -120,11 +111,11 @@ fn changed(before: &str, after: &str) -> usize {
 /// at random for the rest, so it never feels canned.
 pub fn cheer(id: &str, seed: u32) -> Cheer {
     match id {
-        "shorten" | "summary" | "bullets" => Cheer::Squish,
+        "shorten" => Cheer::Squish,
         "expand" => Cheer::Puff,
         "grammar" => Cheer::Nod,
         "friendly" => Cheer::Hearts,
-        "professional" | "assertive" => Cheer::Straighten,
+        "professional" => Cheer::Straighten,
         "translate" => Cheer::Globe,
         _ => [Cheer::Spin, Cheer::Wink, Cheer::Hop][seed as usize % 3],
     }
@@ -140,12 +131,15 @@ pub fn seed() -> u32 {
 pub fn mood(msg: &str) -> Mood {
     match msg {
         "WheelAI paused" => Mood::Sleepy,
-        "WheelAI resumed" => Mood::Happy,
+        "WheelAI resumed" | "WheelAI is up to date" => Mood::Happy,
+        "Checking for updates…" => Mood::Thinking,
+        _ if msg.ends_with(crate::update::RESTART) => Mood::Happy,
         _ if msg.starts_with("Already looks good") => Mood::Happy,
         // Nothing went wrong: there was nothing to work on, or the text moved underneath.
         _ if msg.starts_with("Select")
             || msg.starts_with("Text changed")
-            || msg.starts_with("Choose") =>
+            || msg.starts_with("Choose")
+            || msg.starts_with("A development build") =>
         {
             Mood::Puzzled
         }
@@ -178,12 +172,11 @@ mod tests {
             "2 fixes"
         );
         assert_eq!(summary("grammar", "", "its fine", "it's fine"), "1 fix");
-        assert_eq!(summary("bullets", "", "a, b", "- a\n- b\n"), "2 points");
         assert_eq!(
             summary("friendly", "", "Send it.", "Could you send it?"),
             "Friendlier"
         );
-        assert_eq!(summary("custom", "", "a b", "c d"), "Replaced");
+        assert_eq!(summary("user-1", "", "a b", "c d"), "Replaced");
         assert_eq!(summary("rephrase", "", "a b c", "a b"), "Reworded");
     }
     #[test]
@@ -204,11 +197,21 @@ mod tests {
             "Make it rhyme"
         );
         assert!(blurb("mine", "", Some(&"word ".repeat(30))).ends_with('…'));
+        // A rewritten built-in prompt replaces the shipped line.
+        assert_eq!(
+            blurb("friendly", "", Some("Talk like a pirate")),
+            "Talk like a pirate"
+        );
+        assert_eq!(blurb("friendly", "", None), "Warm and conversational");
     }
     #[test]
     fn faces_match_the_message() {
         assert_eq!(mood("Select some text first"), Mood::Puzzled);
         assert_eq!(mood("Cannot reach the AI"), Mood::Oops);
         assert_eq!(mood("WheelAI paused"), Mood::Sleepy);
+        assert_eq!(
+            mood("WheelAI 1.2.3 is ready. Restart to use it."),
+            Mood::Happy
+        );
     }
 }

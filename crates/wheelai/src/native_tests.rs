@@ -76,11 +76,23 @@ fn newer_edits_survive_undo() {
     assert_eq!(s.scratch.text, "rewritten by hand");
 }
 #[test]
-fn window_never_shrinks_below_its_first_size_unless_the_screen_is_smaller() {
-    assert_eq!(min_window(None), WINDOW);
-    assert_eq!(min_window(Some((2560., 1400.))), WINDOW);
+fn window_opens_larger_than_its_floor_and_both_fit_the_screen() {
+    assert_eq!(first_window(None), WINDOW);
+    assert_eq!(min_window(None), SMALLEST);
+    assert!(WINDOW.0 > SMALLEST.0 && WINDOW.1 > SMALLEST.1);
+    assert_eq!(first_window(Some((2560., 1400.))), WINDOW);
+    assert_eq!(min_window(Some((2560., 1400.))), SMALLEST);
+    // A 13-inch laptop with the Dock shown: both give way in height to fit.
+    assert_eq!(first_window(Some((1440., 780.))), (1200., 732.));
+    assert_eq!(min_window(Some((1440., 780.))), (1080., 732.));
     // 1080p at 150 %, taskbar left out: the height gives way so the window still fits.
-    assert_eq!(min_window(Some((1280., 672.))), (880., 624.));
+    assert_eq!(min_window(Some((1280., 672.))), (1080., 624.));
+    assert_eq!(first_window(Some((1280., 672.))), (1200., 624.));
+    // 1366 × 768 at 100 %: both narrow to the screen as well.
+    assert_eq!(first_window(Some((1366., 728.))), (1200., 680.));
+    assert_eq!(min_window(Some((1366., 728.))), (1080., 680.));
+    // A screen narrower than the floor: the width gives way too.
+    assert_eq!(min_window(Some((1000., 728.))), (984., 680.));
     assert_eq!(min_window(Some((300., 200.))), (420., 400.));
 }
 
@@ -132,6 +144,54 @@ fn tired_ais_wait_while_another_can_run() {
     assert_eq!(kinds(&s), [Codex]);
 }
 #[test]
+fn the_anthropic_sign_in_stands_beside_the_key_and_leaves_it_alone() {
+    use ai::Kind::{Anthropic, AnthropicSignIn};
+    let (mut s, _dir) = scratch_state();
+    s.settings.free_first = false;
+    // `ant` isn't asked for anything until the sign-in is on the list.
+    s.settings.ais = vec![wheelai_core::Ai::new(Anthropic.id())];
+    assert!(s.looked_at(Anthropic) && !s.looked_at(AnthropicSignIn));
+    s.settings.ais = vec![
+        wheelai_core::Ai::new(AnthropicSignIn.id()),
+        wheelai_core::Ai::new(Anthropic.id()),
+    ];
+    assert_eq!(s.looked_at(AnthropicSignIn), AnthropicSignIn.offered());
+    let kinds = |s: &State| {
+        s.route()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.0)
+            .collect::<Vec<_>>()
+    };
+    // Signed out, it hands actions to the key below it.
+    s.links[AnthropicSignIn.index()] = providers::Link::Failed("Sign in to Anthropic");
+    s.links[Anthropic.index()] = ready("claude-haiku-5-5", None);
+    assert_eq!(kinds(&s), [Anthropic]);
+    s.links[AnthropicSignIn.index()] = ready("claude-haiku-5-5", None);
+    if AnthropicSignIn.offered() {
+        assert_eq!(kinds(&s), [AnthropicSignIn, Anthropic]);
+    } else {
+        assert_eq!(s.listed(), [Anthropic]);
+    }
+    // Taking it off the list keeps the key entry as it was.
+    s.remove_ai(AnthropicSignIn);
+    assert_eq!(s.listed(), [Anthropic]);
+    assert!(matches!(s.link(Anthropic), providers::Link::Ready(_)));
+}
+#[test]
+fn an_ai_app_is_looked_at_only_once_its_on_the_list() {
+    use ai::{Door, Kind};
+    let (mut s, _dir) = scratch_state();
+    s.settings.ais = vec![wheelai_core::Ai::new(Kind::OpenRouter.id())];
+    for kind in Kind::ALL {
+        assert_eq!(s.looked_at(kind), kind.door() != Door::App, "{kind:?}");
+    }
+    for kind in [Kind::Codex, Kind::Copilot, Kind::Antigravity] {
+        s.settings.ais.push(wheelai_core::Ai::new(kind.id()));
+        assert!(s.looked_at(kind), "{kind:?}");
+    }
+}
+#[test]
 fn a_reset_reads_in_hours_and_minutes() {
     use crate::ai_page::wait;
     let now = ai::now();
@@ -151,22 +211,288 @@ fn the_clearest_failure_is_shown() {
     let kept = "Important details changed. Original kept.";
     assert_eq!(last_word(&[(OpenRouter, busy), (Codex, kept)]), kept);
 }
+/// A state whose preferences go to a throwaway folder, never the real file.
+fn scratch_state() -> (State, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = State::new();
+    s.settings = Preferences::default();
+    s.location = Some(dir.path().join("preferences.json"));
+    (s, dir)
+}
 #[test]
-fn a_dragged_ai_lands_where_it_is_dropped() {
-    use ai::Kind::{Codex, Copilot, Groq, OpenRouter};
-    let list = [Codex, Copilot, OpenRouter, Groq];
-    let drop = |kind, from, to| {
-        let mut l = list.to_vec();
-        providers::Reorder {
-            kind,
-            from,
-            to,
-            dy: 0.,
+fn a_rewritten_prompt_is_saved_runs_and_restores() {
+    let (mut s, dir) = scratch_state();
+    s.open_prompt("friendly");
+    assert_eq!(
+        s.prompt_text.text,
+        wheelai_core::default_prompt("friendly").unwrap()
+    );
+    s.prompt_text = TextEdit::new("Talk like a pirate.");
+    s.save_prompt();
+    assert_eq!(s.status, "Saved");
+    assert!(s.prompt_for.is_none());
+    assert_eq!(
+        s.settings.instruction("friendly", "").unwrap(),
+        "Talk like a pirate."
+    );
+    // The wheel's tag follows the new prompt; Translate's keeps naming the language.
+    assert_eq!(s.blurb("friendly"), "Talk like a pirate.");
+    let saved = Preferences::load(&dir.path().join("preferences.json")).unwrap();
+    assert!(saved.edited("friendly"));
+    // A prompt that can't be kept stays open with the reason, and nothing changes.
+    s.open_prompt("translate");
+    s.prompt_text = TextEdit::new("Translate it");
+    s.save_prompt();
+    assert_eq!(s.prompt_for.as_deref(), Some("translate"));
+    assert!(s.status.contains("{language}"));
+    assert!(!s.settings.edited("translate"));
+    s.close_prompt();
+    // Restore default forgets the edit.
+    s.open_prompt("friendly");
+    s.restore_prompt();
+    assert!(!s.settings.edited("friendly") && s.prompt_for.is_none());
+    // Only built-in actions with a prompt open.
+    s.open_prompt("pause");
+    assert!(s.prompt_for.is_none());
+}
+/// Starts a counted run of `id` in the Try it field, as a shortcut would.
+fn counted_try(s: &mut State, id: &str) {
+    local(s, "keep this. fix me. keep that.", 11, 18);
+    s.local = Some(workflow::Local::new(11, "fix me."));
+    s.count_began(id, wheelai_core::Start::Shortcut);
+    s.doing = (id.into(), String::new());
+    s.count_start("fix me.");
+}
+#[test]
+fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
+    let (mut s, _dir) = scratch_state();
+    counted_try(&mut s, "rephrase");
+    s.finish_for_test("Fixed it now.");
+    let day = s.tally.stats.total.clone();
+    let a = &day.actions["rephrase"];
+    assert_eq!(
+        (a.replaced, a.kept),
+        (1, 0),
+        "Try it is practice, never time saved"
+    );
+    assert_eq!((day.words_in, day.words_out), (2, 3));
+    assert_eq!(day.starts.try_it, 1);
+    s.restore();
+    assert_eq!(s.tally.stats.total.actions["rephrase"].undone, 1);
+    // A run stopped before its answer counts as cancelled, once.
+    counted_try(&mut s, "shorten");
+    s.cancel();
+    s.cancel();
+    assert_eq!(s.tally.stats.total.actions["shorten"].cancelled, 1);
+    // Why every AI failed.
+    for (e, id) in [
+        ("Already looks good. Nothing to change.", "grammar"),
+        ("Sign in to Copilot to continue", "friendly"),
+        ("Important details changed. Original kept.", "expand"),
+    ] {
+        counted_try(&mut s, id);
+        s.count_failed(e);
+    }
+    let t = &s.tally.stats.total.actions;
+    assert_eq!(
+        (
+            t["grammar"].no_change,
+            t["friendly"].failed,
+            t["expand"].refused
+        ),
+        (1, 1, 1)
+    );
+    // Each AI's part, except a cancelled try.
+    s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
+    s.count_ais(&[
+        (
+            ai::Kind::Codex,
+            Err("Codex limit reached. Try again later."),
+            10,
+        ),
+        (ai::Kind::Copilot, Ok(()), 1200),
+        (ai::Kind::Groq, Err("Cancelled"), 5),
+    ]);
+    let ais = &s.tally.stats.total.ais;
+    assert_eq!(ais["codex"].unavailable, 1);
+    assert_eq!((ais["copilot"].answered, ais["copilot"].ms), (1, 1200));
+    assert!(!ais.contains_key("groq"));
+    // Nothing is counted while stats are off, and what's there stays.
+    s.settings.keep_usage = false;
+    counted_try(&mut s, "professional");
+    s.finish_for_test("Polished.");
+    assert!(!s.tally.stats.total.actions.contains_key("professional"));
+    assert_eq!(s.tally.stats.total.actions["rephrase"].replaced, 1);
+    // Clear empties it.
+    s.clear_usage();
+    assert!(s.tally.stats.total.actions.is_empty());
+}
+#[test]
+fn usage_figures_read_plainly() {
+    use insights_page::{commas, comparison, saved_words};
+    assert_eq!(saved_words(59_999), "Less than a minute");
+    assert_eq!(saved_words(165_000), "About 2 min");
+    assert_eq!(saved_words(38 * 60_000 + 59_000), "About 38 min");
+    assert_eq!(saved_words(70 * 60_000), "About 1 h 10 min");
+    assert_eq!(saved_words(120 * 60_000), "About 2 h");
+    assert_eq!(saved_words(12 * 3_600_000 + 1), "About 12 hours");
+    assert_eq!(commas(0), "0");
+    assert_eq!(commas(3410), "3,410");
+    assert_eq!(commas(1_234_567), "1,234,567");
+    assert_eq!(comparison(499), None);
+    assert_eq!(comparison(1_750).as_deref(), Some("about 7 pages"));
+    assert_eq!(comparison(50_000).as_deref(), Some("as much as a novella"));
+}
+#[test]
+fn the_create_action_dialog_saves_to_the_library_and_the_wheel() {
+    use crate::action_form::Origin;
+    let (mut s, _dir) = scratch_state();
+    s.settings.wheel.truncate(5);
+    // From the wheel's Add, a new action goes on the wheel, its instruction tidied.
+    s.create_action(Origin::Wheel);
+    assert!(s.form.as_ref().unwrap().on_wheel);
+    s.name = TextEdit::new("Say yes");
+    s.instruction = TextEdit::new("Reply yes.\r\nAsk one question.  ");
+    s.save_action();
+    assert!(s.form.is_none());
+    let mine = s.settings.saved.last().unwrap().clone();
+    assert_eq!(mine.instruction, "Reply yes.\nAsk one question.");
+    assert_eq!(s.settings.wheel.last(), Some(&mine.id));
+    // From the Library it's only saved there, unless the switch is turned on.
+    s.create_action(Origin::Library);
+    assert!(!s.form.as_ref().unwrap().on_wheel);
+    s.name = TextEdit::new("Haiku");
+    s.instruction = TextEdit::new("Turn it into a haiku.");
+    s.save_action();
+    assert_eq!((s.settings.saved.len(), s.settings.wheel.len()), (2, 6));
+    // A problem keeps the dialog open, saying why, and changes nothing.
+    s.create_action(Origin::Library);
+    s.save_action();
+    assert_eq!(
+        s.form.as_ref().unwrap().error,
+        Some("Give the action a name")
+    );
+    s.close_form();
+    assert_eq!(s.settings.saved.len(), 2);
+    // Editing takes it off the wheel, and the rest close up.
+    s.edit_action(&mine.id);
+    assert!(s.form.as_ref().unwrap().on_wheel);
+    assert_eq!(s.name.text, "Say yes");
+    s.form.as_mut().unwrap().on_wheel = false;
+    s.save_action();
+    assert!(!s.settings.wheel.contains(&mine.id));
+    // From a full wheel, Add only saves to the library.
+    while s.settings.wheel.len() < wheelai_core::WHEEL_MAX {
+        let next = s
+            .settings
+            .actions()
+            .into_iter()
+            .map(|a| a.0)
+            .find(|id| s.settings.wheelable(id) && !s.settings.wheel.contains(id))
+            .unwrap();
+        s.settings.wheel.push(next)
+    }
+    s.create_action(Origin::Wheel);
+    assert!(!s.form.as_ref().unwrap().on_wheel);
+}
+#[test]
+fn the_actions_page_adds_moves_and_removes_wheel_actions() {
+    let (mut s, _dir) = scratch_state();
+    s.settings.wheel = vec!["rephrase".into(), "shorten".into()];
+    s.edit_wheel(|p| p.add_to_wheel("grammar"));
+    assert_eq!(s.settings.wheel, ["rephrase", "shorten", "grammar"]);
+    // A keyboard move goes a place at a time and stops at the ends.
+    s.step_wheel("grammar", true);
+    s.step_wheel("rephrase", true);
+    assert_eq!(s.settings.wheel, ["rephrase", "grammar", "shorten"]);
+    s.step_wheel("shorten", false);
+    assert_eq!(s.settings.wheel, ["rephrase", "grammar", "shorten"]);
+    // Removing leaves the action in the library; the last one stays.
+    s.edit_wheel(|p| p.remove_from_wheel("grammar"));
+    s.edit_wheel(|p| p.remove_from_wheel("shorten"));
+    s.edit_wheel(|p| p.remove_from_wheel("rephrase"));
+    assert_eq!(s.settings.wheel, ["rephrase"]);
+    assert_eq!(s.status, "The wheel needs at least one action");
+    assert!(s.settings.actions().iter().any(|a| a.0 == "grammar"));
+}
+/// A window that never stops drawing never gives its graphics memory back, so a page may not
+/// keep an endless loop. Spinners are the exception: they end with the work they wait for.
+#[test]
+fn every_page_comes_to_rest() {
+    use ai::Kind;
+    for tab in [
+        Tab::Home,
+        Tab::Actions,
+        Tab::Ai,
+        Tab::Insights,
+        Tab::Shortcuts,
+        Tab::Settings,
+        Tab::About,
+    ] {
+        for (done, paused) in [(true, false), (true, true), (false, false)] {
+            let (mut s, _dir) = scratch_state();
+            s.settings.onboarding_done = done;
+            s.settings.ais = vec![wheelai_core::Ai::new(Kind::Codex.id())];
+            s.links[Kind::Codex.index()] = ready("gpt-6-luna", None);
+            (s.trusted, s.paused, s.tab) = (done, paused, tab);
+            s.login = login::Login::Off;
+            let mut r = rune::Runtime::new(s, views::view, (1200., 860.), rune::Env::new(true, 1.));
+            r.frame(0.);
+            for _ in 0..360 {
+                r.frame(1. / 60.);
+            }
+            let page = tab as usize;
+            assert!(
+                !r.animating(),
+                "page {page}, set up {done}, paused {paused}"
+            );
         }
-        .apply(&mut l);
-        l
-    };
-    assert_eq!(drop(Codex, 0, 2), [Copilot, OpenRouter, Codex, Groq]);
-    assert_eq!(drop(Groq, 3, 0), [Groq, Codex, Copilot, OpenRouter]);
-    assert_eq!(drop(Copilot, 1, 9), [Codex, OpenRouter, Groq, Copilot]);
+    }
+}
+#[test]
+fn hiding_the_icon_is_kept_and_a_reset_brings_it_back() {
+    let (mut s, dir) = scratch_state();
+    let file = dir.path().join("preferences.json");
+    let saved = || std::fs::read_to_string(&file).unwrap();
+    s.change(|p| p.menu_icon = false);
+    assert_eq!(s.status, "Saved");
+    assert!(!Preferences::load(&file).unwrap().menu_icon);
+    s.change(|p| *p = Preferences::default());
+    assert!(Preferences::load(&file).unwrap().menu_icon);
+    // Left out while it shows, so files from before it read, and are written, unchanged.
+    assert!(!saved().contains("menu_icon"));
+}
+#[test]
+fn the_wheel_turns_to_the_row_under_the_pointer() {
+    let (mut s, _dir) = scratch_state();
+    s.point_at("shorten", true);
+    // The pointer reaches the next row before it's said to have left this one.
+    s.point_at("grammar", true);
+    s.point_at("shorten", false);
+    assert_eq!(s.wheel_at.as_deref(), Some("grammar"));
+    s.point_at("grammar", false);
+    assert_eq!(s.wheel_at, None);
+}
+#[test]
+fn orbit_rests_while_another_app_is_in_front() {
+    let (mut s, _dir) = scratch_state();
+    let due = |s: &mut State| s.beaten = Instant::now() - Duration::from_secs(60);
+    due(&mut s);
+    assert!(!s.beat(), "blinked in a window nobody is using");
+    // It's still due, so Orbit blinks as soon as the window is in use again.
+    let mut r = rune::Runtime::new(s, views::view, (1200., 860.), rune::Env::new(true, 1.));
+    r.frame(0.);
+    r.window_focus(true);
+    r.frame(1. / 60.);
+    r.update(|s, _| assert!(s.beat(), "didn't blink in the window in use"));
+    r.window_focus(false);
+    r.frame(1. / 60.);
+    r.update(move |s, _| {
+        due(s);
+        assert!(!s.beat(), "kept blinking behind another app");
+        // The wheel shows over other apps, so it keeps its beat without redrawing the window.
+        s.stage = workflow::Stage::Picking;
+        assert!(!s.beat());
+        assert!(s.beaten.elapsed() < Duration::from_secs(1));
+    });
 }

@@ -1,5 +1,11 @@
 # WheelAI for Windows: the plan
 
+> **Built, and shipped with macOS since 1.0.0.** This is the plan it was built from, kept for its
+> reasoning and decisions. [§17](#17-phases-and-exit-criteria) and the
+> [scenarios](app.md#15-scenarios) are kept current: they list what still needs testing. For how
+> the app works today, read [the architecture](../architecture/README.md#windows); for what was
+> checked and where the build departs from this plan, [compatibility.md](compatibility.md).
+
 The goal is to ship WheelAI on Windows with the same design, animation, workflow and use cases as
 the macOS app. On Windows, someone selects text in any app, presses a shortcut (or clicks the
 floating button), picks an action on Orbit's wheel, and the text is replaced in place with an Undo,
@@ -50,9 +56,8 @@ macOS.
 
 ## 1. Where things stand
 
-**Update, 19 December 2026:** phases W1–W5 are implemented in the working tree; what's left is
-by hand: W0's per-app matrix and arm64, the manual scenarios, signing secrets and the W6 field
-checks. **20 December 2026:** Windows ships as a full release with macOS from 1.0.0, without a
+**Update:** phases W1–W5 are built and have shipped since 1.0.0; what's left is by hand: W0's
+per-app matrix and arm64, the manual scenarios, signing secrets and the W6 field checks. **20 December 2026:** Windows ships as a full release with macOS from 1.0.0, without a
 separate beta.
 [§17](#17-phases-and-exit-criteria) marks each item done or to do. What was built, what was checked and
 where it departs from this plan is in [compatibility.md](compatibility.md). The table below is
@@ -95,7 +100,7 @@ match:
 | Change on macOS | Commit | What it means for Windows | Where |
 | --- | --- | --- | --- |
 | The open window shows a Dock icon and the app menu (`set_dock_icon(true)` in `State::show`); closing it or finishing the first run goes back to the menu bar only. `standard_menus()` adds ⌘W and the Edit keys | `cecb493` | All three Rune calls (`accessory`, `set_dock_icon`, `standard_menus`) are macOS only and do nothing on Windows. The window's own taskbar button is the Windows equivalent; Alt+F4 and the close button go through the same `on_close` | [§9.2](native.md#92-the-main-window) |
-| Every quit (⌘Q, the Dock, the tray, Settings, Restart to Update) runs `State::wind_down`: cancel the action, then `ai::shutdown`, through `on_quit` | `cecb493` | Rune's `on_quit` also fires on a Windows sign-out or shutdown (`WM_QUERYENDSESSION`/`WM_ENDSESSION`), and Windows may end the process as soon as it returns, so `wind_down` must stay synchronous and quick. The Job Object (§12.3) is the backstop if it doesn't finish | [§9.2](native.md#92-the-main-window), [§12.3](app.md#123-running-them-spawnrs), [§14.4](app.md#144-the-updater-on-windows-updatewindowsrs) |
+| Every quit (⌘Q, the Dock, the tray, Settings, Restart to Update) runs `State::wind_down`: cancel the action, then `ai::shutdown`, through `on_quit` | `cecb493` | Rune's `on_quit` also fires on a Windows sign-out or shutdown (`WM_QUERYENDSESSION`/`WM_ENDSESSION`), and Windows may end the process as soon as it returns, so `wind_down` must stay synchronous and quick. The Job Object (§12.3) is the backstop if it doesn't finish | [§9.2](native.md#92-the-main-window), [§12.3](app.md#123-running-them-spawnrs), [§14.4](app.md#144-the-updater-on-windows-updatewinrs) |
 | After an update macOS stops trusting the new build: WheelAI opens its window at launch and Home shows **Allow Accessibility again** (`welcome::regrant`, the `access` scene). First-run step 1 tells people to remove the old entry once they've clicked Allow… (`asked_access`) | `cecb493`, `16d6789` | No Accessibility switch on Windows. `needs_access()` is already `cfg!(target_os = "macos") && !trusted`, so Windows always starts quietly in the tray after setup and never shows the card. The step 1 hint goes with the macOS step 1 when W1 swaps in "Check your shortcut" | [§11.1](app.md#111-first-run-welcomers) |
 | Codex: any signed version runs. The `--version` pin is gone; WheelAI switches off every feature the installed Codex lists as enabled, accepts dotted feature names, and its `exec --json` reader skips notices, reasoning, streamed updates and commentary, takes one final answer and refuses any tool | `16d6789` | One rule on both systems, so there's no Codex pin to keep in step. But switching off every enabled feature would also switch off `prefer_mxc`, Codex's Windows sandbox preference, which is a feature flag. D6 settles it: on Windows WheelAI requests MXC itself with a config override, which no feature flag decides. Both parsers already accept CRLF output | [§12.1–12.3](app.md#12-providers-the-ai-apps-on-windows) |
 | Copilot keeps its tested-version check; `version_note` now applies to Copilot only | `16d6789` | Unchanged for Windows | [§12.2](app.md#122-finding-and-trusting-the-binary) |
@@ -126,6 +131,10 @@ match:
    WheelAI only until a new pin lands (AGENTS.md: pin Rune, test both platforms).
 
 ## 3. Parity matrix
+
+As planned in December 2026, before key-based AIs, the Insights page, editable prompts and the
+flexible wheel. Those are shared code and work the same on Windows. The Anthropic sign-in is the
+one feature offered only on macOS, since `ant` has no signed Windows build.
 
 "Same" means the shared code already does it on Windows once the platform layer works.
 
@@ -255,9 +264,9 @@ and its own Conventional Commit(s) on `main`, released by CI.
 Features that would expose unfinished Windows paths stay behind the existing "unsupported"
 messages until their phase ships.
 
-**Status, 19 December 2026:** W1–W5 are built in the working tree, uncommitted. Each phase below has a
-status line, and `[x]` marks what's built or checked; `[ ]` marks what's still to do. Results are
-in [compatibility.md](compatibility.md).
+**Status:** W1–W5 are built and have shipped since 1.0.0. Each phase below has a status line,
+and `[x]` marks what's built or checked; `[ ]` marks what's still to do. Results are in
+[compatibility.md](compatibility.md).
 
 | Phase | Status |
 | --- | --- |
@@ -270,7 +279,7 @@ in [compatibility.md](compatibility.md).
 | W6 Field checks | Windows ships from 1.0.0 without a separate beta; the checks below are still to run |
 
 Also done, outside the phases, on both systems:
-- the main window can't be resized below its first size (capped to the screen's work area);
+- the main window can't be resized below 1080 × 780 (or the screen's work area, if smaller);
 - each wedge of the wheel shows its number beside its icon all the time, not only once the keyboard
   is used.
 
@@ -374,7 +383,7 @@ arm64 (D3):
 - [ ] Narrator audit.
 
 **Exit:**
-- [ ] S1–S9 and L1–L20 pass (by hand).
+- [ ] S1–S9 and L1–L23 pass (by hand).
 - [ ] Windows snapshots for every scene in both themes and with every `--prefer` setting are
   reviewed and committed (on Windows the `access` scene should match `ready`). They render and
   were reviewed in light and dark; not committed.
@@ -500,6 +509,9 @@ Moving the Rune pin means re-running every check on both systems, a snapshot rev
 manual cases.
 
 ## 21. Docs to update
+
+**Done.** Kept as the list the plan set; [docs/README.md](../README.md) says which documents are
+kept current now.
 
 Update these as each phase ships (AGENTS.md: keep docs current):
 - **README.md:** platform badge ("macOS 13+ · Windows 11"); Windows install (PowerShell line,

@@ -108,6 +108,8 @@ pub struct Orbit {
     corner: Option<f32>,
     /// Where the coral wedge points, clockwise from the top, unwrapped so it turns the short way.
     turn: f32,
+    /// How many wedges ring the face: 8 for the logo, one per place on the wheel.
+    wedges: usize,
     gaze: Option<f32>,
     bloom: bool,
     nudge: Option<usize>,
@@ -122,6 +124,7 @@ pub fn orbit(size: f32, mood: Mood) -> Orbit {
         mood,
         corner: Some(0.5),
         turn: FRAC_PI_4,
+        wedges: 8,
         gaze: None,
         bloom: false,
         nudge: None,
@@ -144,6 +147,12 @@ impl Orbit {
     /// Points the coral wedge, springing round when it changes.
     pub fn turn(mut self, turn: f32) -> Self {
         self.turn = turn;
+        self
+    }
+    /// Rings the face with `n` wedges, evenly spaced from the top, one for each place on the
+    /// wheel. Orbit is drawn with 8 everywhere else.
+    pub fn wedges(mut self, n: usize) -> Self {
+        self.wedges = n.max(1);
         self
     }
     /// Looks towards an angle, clockwise from the top.
@@ -208,11 +217,12 @@ impl Orbit {
                 ring = ring.looping(LoopSpec::sequence(Sequence::new(spin)))
             }
         }
-        for k in 0..8 {
+        let (n, half) = (self.wedges, spread(self.wedges));
+        for k in 0..n {
             let mut w = layer(a)
                 .key(format!("wedge-{k}"))
-                .rotate(k as f32 * FRAC_PI_4)
-                .shape(wedge(76., 54., 15., mint(), u));
+                .rotate(angle(k, n))
+                .shape(wedge(76., 54., half, mint(), u));
             if self.bloom && !still {
                 w = w
                     .transition(
@@ -227,7 +237,7 @@ impl Orbit {
         let mut pick = layer(a)
             .key(format!("pop-{}", self.nudge.unwrap_or(0)))
             .transition(Transition::none())
-            .shape(wedge(77.5, 52.5, 16.2, coral(), u));
+            .shape(wedge(77.5, 52.5, half + 1.2, coral(), u));
         if mood == Mood::Thinking {
             pick = pick.looping(LoopSpec::sequence(Sequence::new(HOP).repeating()).essential(true))
         } else if self.nudge.is_some() {
@@ -333,9 +343,19 @@ impl Orbit {
     }
 }
 
-/// The coral wedge's turn for wedge `i`, unwrapped from `turn` so it goes the short way round.
-pub fn turn_to(turn: f32, i: usize) -> f32 {
-    let delta = (i as f32 * FRAC_PI_4 - turn).rem_euclid(TAU);
+/// Where place `i` of `n` sits round the wheel, clockwise from the top, in radians.
+pub fn angle(i: usize, n: usize) -> f32 {
+    TAU / n.max(1) as f32 * i as f32
+}
+/// Half a wedge's width, in degrees, when `n` share the ring: a third of the room each has, as
+/// the logo's 8 have, but no wider than the logo's would be at 6, so a few wedges stay wedges.
+fn spread(n: usize) -> f32 {
+    (120. / n.max(1) as f32).min(20.)
+}
+/// The coral wedge's turn for place `i` of `n`, unwrapped from `turn` so it goes the short way
+/// round.
+pub fn turn_to(turn: f32, i: usize, n: usize) -> f32 {
+    let delta = (angle(i, n) - turn).rem_euclid(TAU);
     turn + if delta > TAU / 2. { delta - TAU } else { delta }
 }
 /// A drawing layer covering the whole Orbit, drawn on the 200-unit grid.
@@ -434,9 +454,8 @@ fn eyes(mood: Mood, cheer: Cheer, still: bool, s: f32, u: f32) -> El {
             if still {
                 return eyes.shape(open(rx, ry));
             }
-            let blink = |b: &'static [Beat]| LoopSpec::sequence(Sequence::new(b).repeating());
-            eyes.child(layer(s).shape(open(rx, ry)).looping(blink(BLINK_OPEN)))
-                .child(layer(s).shape(shut()).looping(blink(BLINK_SHUT)))
+            let closed = || layer(s).shape(shut());
+            crate::beat::blink(eyes, layer(s).shape(open(rx, ry)), closed)
         }
     }
 }
@@ -472,7 +491,7 @@ fn sparkles(s: f32, u: f32, close: bool) -> El {
             cy - r
         )
     };
-    cue(
+    twinkle(
         s,
         if close {
             haloed(
@@ -490,8 +509,6 @@ fn sparkles(s: f32, u: f32, close: bool) -> El {
                 .fill_svg(&star(178., 62., 6.5), gold())
                 .fill_svg(&star(30., 150., 7.), gold())
         },
-        TWINKLE,
-        false,
     )
     .transition(
         Transition::scale(0.3)
@@ -519,7 +536,7 @@ fn hearts(s: f32, u: f32) -> El {
             cy + r * 0.9
         )
     };
-    cue(
+    twinkle(
         s,
         haloed(
             &[
@@ -530,8 +547,6 @@ fn hearts(s: f32, u: f32) -> El {
             coral(),
             u,
         ),
-        TWINKLE,
-        false,
     )
     .transition(
         Transition::scale(0.3)
@@ -540,15 +555,20 @@ fn hearts(s: f32, u: f32) -> El {
     )
     .enter_delay(0.3)
 }
-/// A mood's extra mark, which keeps moving while the mood lasts.
-/// A mark beside Orbit (a question mark, a drop, the z's) that moves on its own unless `still`.
-/// Each loop starts fully shown: Reduce Motion holds a loop's first pose, so the mark stays.
+/// Marks that twinkle for as long as a celebration lasts, which is a few seconds.
+fn twinkle(s: f32, shape: Shape) -> El {
+    layer(s)
+        .shape(shape)
+        .looping(LoopSpec::sequence(Sequence::new(TWINKLE).repeating()))
+}
+/// A mark beside Orbit (a question mark, a drop, the z's) that stirs every few seconds unless
+/// `still`. Its beats start and end fully shown, so it stays while Orbit rests.
 fn cue(s: f32, shape: Shape, beats: &'static [Beat], still: bool) -> El {
     let mark = layer(s).shape(shape);
     if still {
         mark
     } else {
-        mark.looping(LoopSpec::sequence(Sequence::new(beats).repeating()))
+        crate::beat::stir(mark, beats)
     }
 }
 
@@ -663,22 +683,6 @@ const BREATHE: &[Beat] = &[
     Beat::new(0.8).scale(0.95),
     Beat::new(1.6).scale(1.),
 ];
-const BLINK_OPEN: &[Beat] = &[
-    Beat::new(0.),
-    Beat::new(3.9),
-    Beat::new(3.96).opacity(0.).easing(Easing::LINEAR),
-    Beat::new(4.08).opacity(0.),
-    Beat::new(4.14).easing(Easing::LINEAR),
-    Beat::new(4.6),
-];
-const BLINK_SHUT: &[Beat] = &[
-    Beat::new(0.).opacity(0.),
-    Beat::new(3.9).opacity(0.),
-    Beat::new(3.96).easing(Easing::LINEAR),
-    Beat::new(4.08),
-    Beat::new(4.14).opacity(0.).easing(Easing::LINEAR),
-    Beat::new(4.6).opacity(0.),
-];
 const TWINKLE: &[Beat] = &[
     Beat::new(0.),
     Beat::new(0.6).opacity(0.45).scale(0.75),
@@ -700,10 +704,27 @@ mod tests {
     #[test]
     fn the_coral_wedge_turns_the_short_way() {
         let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
-        assert!(close(turn_to(0., 1), FRAC_PI_4));
+        assert!(close(turn_to(0., 1, 8), FRAC_PI_4));
         // From the top to the last wedge is one step back, not seven forward.
-        assert!(close(turn_to(0., 7), -FRAC_PI_4));
+        assert!(close(turn_to(0., 7, 8), -FRAC_PI_4));
         // Unwrapped turns keep going round.
-        assert!(close(turn_to(TAU - FRAC_PI_4, 0), TAU));
+        assert!(close(turn_to(TAU - FRAC_PI_4, 0, 8), TAU));
+        // Any number of places the wheel can have: one step back from the top is the last, a
+        // place's width away.
+        for n in 3..=9 {
+            let step = TAU / n as f32;
+            assert!(close(turn_to(0., n - 1, n), -step));
+            assert!(close(angle(n - 1, n) + step, TAU));
+        }
+    }
+    #[test]
+    fn wedges_share_the_ring_and_keep_a_gap() {
+        // The logo's 8 are 30° wide with 15° between.
+        assert_eq!(spread(8), 15.);
+        for n in 1..=9 {
+            let room = 360. / n as f32;
+            assert!(spread(n) * 2. < room * 0.75, "{n}");
+        }
+        assert_eq!(spread(3), spread(6));
     }
 }
