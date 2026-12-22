@@ -370,6 +370,10 @@ back numbers; `finish`, `copied`, the failure path and `cancel` record how the r
 `restore` takes an undone result back out of the day it was counted on (kept with the result, so
 an Undo after midnight still finds it). Try it runs count as practice, never as time saved.
 
+The **streak** and the calendar count a day as used when any action ran to an end other than
+cancelled (`Day::used`): a result, "Already looks good", an answer turned down or no AI
+answering, Try it included.
+
 **Time saved** is `kept × old way − time spent choosing − 2 s per copied result`, never below
 zero per action. The old way defaults to 30 s (`OLD_WAY_S`); people set their own from 5 to 120 s
 (`Preferences::old_way_s`). The file keeps the inputs rather than seconds, so changing it

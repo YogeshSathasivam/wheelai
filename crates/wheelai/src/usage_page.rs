@@ -177,7 +177,7 @@ fn tinted(p: Paint, value: String, what: &str, color: Color) -> El {
         .child(text(what.to_string()).font(SMALL).color(p.t.text_secondary))
 }
 
-/// The run of days in three figures, then a calendar as wide as the card, shaded by results,
+/// The run of days in three figures, then a calendar as wide as the card, shaded by actions used,
 /// with the busiest day and a key.
 fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
     // As many weeks as fit at about STEP each; the columns then share the width exactly.
@@ -295,10 +295,10 @@ fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
             "Busiest day: {} {d} {}, {busy} {}",
             DAYS[weekday(busiest) as usize],
             MONTHS[m as usize - 1],
-            plural(busy, "result", "results")
+            plural(busy, "action", "actions")
         )
     } else {
-        "No results yet".into()
+        "No actions yet".into()
     };
     let mut key = row()
         .gap(4.)
@@ -313,7 +313,7 @@ fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
         .gap(6.)
         .role("img")
         .label(format!(
-            "Results each day for the last {months_shown} months. {busiest_words}"
+            "Actions each day for the last {months_shown} months. {busiest_words}"
         ))
         .child(row().child(el().w(NAMES_W)).child(months))
         .child(row().child(names.w(NAMES_W)).child(weeks.a11y_hidden()));

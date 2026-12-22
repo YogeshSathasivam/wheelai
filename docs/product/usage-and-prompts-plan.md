@@ -20,7 +20,9 @@ editable prompts first. Every file and line count below was read from `main` at 
 > scenes. As built, it differs from the plan in a few ways:
 > - The summary shows four figures: time saved, actions run, words rewritten and the most used
 >   action. The AI that did most of the work is the top row of the AIs group.
-> - The streak counts days with a result, Try it included, so it matches the calendar.
+> - The streak and calendar count days WheelAI was used: any action that ran, Try it included,
+>   whether or not it changed the text ("Already looks good", turned down or failed count;
+>   cancelled doesn't). Time saved still counts only kept results.
 > - Day records already hold `apps` and `kinds` (empty until phase E), so format v1 is complete
 >   at release. Any later change, even an added field, raises the version.
 > - A newer WheelAI's file is left untouched, but isn't shown.

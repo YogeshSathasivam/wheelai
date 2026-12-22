@@ -184,15 +184,26 @@ fn streaks_end_after_a_missed_day() {
     ] {
         s.record(d, &run("rephrase", Outcome::Replaced, Start::Wheel, 0));
     }
-    // A failed run isn't a day used.
+    // A cancelled run isn't a day used.
     s.record(
         "2026-12-19",
-        &run("rephrase", Outcome::Failed, Start::Wheel, 0),
+        &run("rephrase", Outcome::Cancelled, Start::Wheel, 0),
     );
     assert_eq!(s.streak(DAY), (2, 4));
     assert_eq!(s.streak("2026-12-21"), (2, 4));
     assert_eq!(s.streak("2026-12-23"), (0, 4));
     assert_eq!(s.daily(DAY, 3), vec![1, 1, 0]);
+    // But a run with no result is: "Already looks good", turned down, or no AI answering.
+    for (d, outcome) in [
+        ("2026-12-22", Outcome::NoChange),
+        ("2026-12-19", Outcome::Failed),
+        ("2026-12-18", Outcome::Refused),
+    ] {
+        s.record(d, &run("rephrase", outcome, Start::TryIt, 0));
+    }
+    assert_eq!(s.streak(DAY), (5, 5));
+    assert_eq!(s.daily(DAY, 3), vec![1, 1, 1]);
+    assert_eq!(s.span(DAY, Some(1)).results(), 0);
     // Across the end of a year.
     let mut y = Stats::new("2026-12-30");
     for d in ["2026-12-30", "2026-12-31", "2027-01-01"] {
@@ -344,4 +355,28 @@ fn apps_can_be_left_out_or_forgotten_and_kinds_stay() {
     s.record(DAY, &r);
     assert!(!s.has_apps());
     assert!(s.validate().is_ok());
+}
+
+#[test]
+fn counts_with_apps_save_and_load_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("usage.json");
+    let mut s = Stats::new(DAY);
+    for (id, name, action) in [
+        ("com.tinyspeck.slackmacgap", "Slack", "rephrase"),
+        (
+            "com.apple.Safari.WebApp.EC662CFC-DD12-4B11-AFC9-85C7BDEAC488",
+            "ChatGPT - Personal",
+            "prompt",
+        ),
+        ("com.example.unknown", "Some App", "shorten"),
+    ] {
+        let app = Source::new(id, name);
+        let mut r = run(action, Outcome::Replaced, Start::Shortcut, 500);
+        r.app = Some(&app);
+        r.kind = Some(kind_of(action, &app.id));
+        s.record(DAY, &r);
+    }
+    s.save(&path).unwrap();
+    assert_eq!(Stats::load(&path, DAY).unwrap(), s);
 }

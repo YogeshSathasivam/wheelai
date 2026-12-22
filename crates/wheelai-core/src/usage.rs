@@ -323,6 +323,14 @@ impl Day {
             .map(Act::results)
             .fold(0, u32::saturating_add)
     }
+    /// Actions that ran to an end other than being cancelled: a result, "already looks good",
+    /// an answer turned down or no AI able to answer. Each means WheelAI was used that day.
+    pub fn used(&self) -> u32 {
+        self.actions
+            .values()
+            .map(|a| a.runs().saturating_sub(a.cancelled))
+            .fold(0, u32::saturating_add)
+    }
     /// Time saved over the old way, in milliseconds.
     pub fn saved_ms(&self, old_way_s: u64) -> u64 {
         self.actions
@@ -611,16 +619,17 @@ impl Stats {
         }
         sum
     }
-    /// Results on each of the last `days` days, oldest first.
+    /// Actions used ([`Day::used`]) on each of the last `days` days, oldest first.
     pub fn daily(&self, today: &str, days: i64) -> Vec<u32> {
         let Some(n) = day_number(today) else {
             return vec![];
         };
         (n - days + 1..=n)
-            .map(|i| self.days.get(&day_key(i)).map_or(0, Day::results))
+            .map(|i| self.days.get(&day_key(i)).map_or(0, Day::used))
             .collect()
     }
-    /// The run of days with a result that ends today or yesterday, and the longest run kept.
+    /// The run of days WheelAI was used ([`Day::used`]) that ends today or yesterday, and the
+    /// longest run kept.
     pub fn streak(&self, today: &str) -> (u32, u32) {
         let Some(today) = day_number(today) else {
             return (0, 0);
@@ -628,7 +637,7 @@ impl Stats {
         let active: Vec<i64> = self
             .days
             .iter()
-            .filter(|(_, d)| d.results() > 0)
+            .filter(|(_, d)| d.used() > 0)
             .filter_map(|(k, _)| day_number(k))
             .filter(|n| *n <= today)
             .collect();
