@@ -1,5 +1,6 @@
 //! The AIs that run actions: linking them, choosing a model for each and the order they run in.
 use super::*;
+use crate::reorder::{self, List};
 use crate::ui::*;
 use ai::{Account, Billing, Door, Kind, Model};
 use rune::{El, PopupItem, PopupMenu, SecretInput, TextEdit, Tx};
@@ -23,26 +24,8 @@ pub struct KeyEntry {
     pub busy: bool,
     pub error: Option<&'static str>,
 }
-/// An AI being dragged by its handle: where it was, where it would land and how far it moved.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Reorder {
-    pub kind: Kind,
-    pub from: usize,
-    pub to: usize,
-    pub dy: f32,
-}
 /// About one AI row with its hairline, the distance a drag travels to pass one place.
 pub const ROW: f32 = 57.;
-impl Reorder {
-    /// The list as it would be if the AI landed now.
-    pub fn apply(&self, listed: &mut Vec<Kind>) {
-        if let Some(i) = listed.iter().position(|k| *k == self.kind) {
-            let k = listed.remove(i);
-            listed.insert(self.to.min(listed.len()), k)
-        }
-    }
-}
-
 impl State {
     pub fn link(&self, kind: Kind) -> &Link {
         &self.links[kind.index()]
@@ -320,44 +303,15 @@ impl State {
             p.ais.insert(j, a)
         })
     }
-    /// Follows a drag on an AI's handle: the list makes way as it passes, and it lands on
-    /// release. A cancelled drag (Esc, or the window losing the pointer) leaves the order alone.
-    /// Says whether the list changed shape, so the rows slide rather than jump.
-    pub fn drag_ai(&mut self, kind: Kind, d: &rune::Drag) -> bool {
-        let of = self.listed().len();
-        match d.phase {
-            rune::Phase::Down => {
-                self.reorder = self
-                    .listed()
-                    .iter()
-                    .position(|k| *k == kind)
-                    .map(|from| Reorder {
-                        kind,
-                        from,
-                        to: from,
-                        dy: 0.,
-                    });
-                false
-            }
-            rune::Phase::Move => {
-                let Some(r) = self.reorder.as_mut().filter(|r| r.kind == kind) else {
-                    return false;
-                };
-                let to =
-                    (r.from as f32 + (d.dy / ROW).round()).clamp(0., of.saturating_sub(1) as f32);
-                let moved = to as usize != r.to;
-                r.to = to as usize;
-                r.dy = d.dy;
-                moved
-            }
-            rune::Phase::Up => {
-                let r = self.reorder.take().filter(|r| r.kind == kind);
-                if let Some(r) = r.filter(|r| !d.cancelled() && r.to != r.from) {
-                    self.move_ai_to(kind, r.to)
-                }
-                true
-            }
+    /// Follows a drag on the handle of the AI at place `at`: the list makes way as it passes,
+    /// and it lands on release. Says whether the list changed shape, so the rows slide.
+    pub fn drag_ai(&mut self, at: usize, d: &rune::Drag) -> bool {
+        let listed = self.listed();
+        let step = reorder::follow(&mut self.reorder, List::Ais, at, listed.len(), ROW, d);
+        if let Some((from, to)) = step.landed {
+            self.move_ai_to(listed[from], to)
         }
+        step.reshaped
     }
 }
 pub fn cost_word(cost: u8) -> &'static str {

@@ -2,6 +2,7 @@
 use super::*;
 use crate::install::{instructions, setup, version_note};
 use crate::providers::{Link, ROW, cost_word};
+use crate::reorder::{List, Reorder};
 use crate::ui::*;
 use ai::{Account, Door, Kind};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
@@ -178,40 +179,14 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
 const GRIP_W: f32 = 28.;
 /// A handle to drag the AI at place `at` of `of` to a new place, or move it with the arrow keys.
 fn grip(p: Paint, kind: Kind, at: usize, of: usize) -> El {
-    if of < 2 {
-        return el();
-    }
-    el().key(format!("grip-{}", kind.id()))
-        .role("button")
-        .label(format!(
-            "Move {}, place {} of {of}. Drag, or use the up and down arrow keys.",
-            kind.name(),
-            at + 1
-        ))
-        .help("Drag to change the order")
-        .focusable(true)
-        .size(24., 24.)
-        .radius(6.)
-        .center()
-        .hover_fill(p.t.control_track)
-        .focus_border(p.accent)
-        .border(1., rune::Color::TRANSPARENT)
-        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| {
-            if s.drag_ai(kind, d) {
-                tx.animated()
-            }
-        })
-        .on_key(move |s: &mut State, k: &rune::KeyEvent, tx: &mut Tx| {
-            let up = match k.key {
-                rune::Key::Up => true,
-                rune::Key::Down => false,
-                _ => return false,
-            };
-            tx.animated();
-            s.move_ai(kind, up);
-            true
-        })
-        .child(icon(&GRIP, 14.).color(p.t.text_secondary).a11y_hidden())
+    crate::reorder::grip(
+        p,
+        format!("grip-{}", kind.id()),
+        kind.name(),
+        (at, of),
+        move |s, d| s.drag_ai(at, d),
+        move |s, up| s.move_ai(kind, up),
+    )
 }
 fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     let (detail, trailing) = match s.link(kind) {
@@ -330,12 +305,9 @@ pub fn page(s: &State, p: Paint) -> Page {
         .map(|(at, k)| {
             let row = provider(s, p, *k, at, of);
             match s.reorder {
-                Some(r) if r.kind == *k => row
-                    .offset(0., r.dy - (r.to as f32 - r.from as f32) * ROW)
-                    .raise()
-                    .fill(p.t.card)
-                    .radius(10.)
-                    .shadow(8., 24., p.t.shadow),
+                Some(r) if Reorder::shown_at(s.reorder, List::Ais) == Some(at) => {
+                    crate::reorder::lifted(p, row, r, ROW)
+                }
                 _ => row,
             }
         })

@@ -163,25 +163,6 @@ fn the_clearest_failure_is_shown() {
     let kept = "Important details changed. Original kept.";
     assert_eq!(last_word(&[(OpenRouter, busy), (Codex, kept)]), kept);
 }
-#[test]
-fn a_dragged_ai_lands_where_it_is_dropped() {
-    use ai::Kind::{Codex, Copilot, Groq, OpenRouter};
-    let list = [Codex, Copilot, OpenRouter, Groq];
-    let drop = |kind, from, to| {
-        let mut l = list.to_vec();
-        providers::Reorder {
-            kind,
-            from,
-            to,
-            dy: 0.,
-        }
-        .apply(&mut l);
-        l
-    };
-    assert_eq!(drop(Codex, 0, 2), [Copilot, OpenRouter, Codex, Groq]);
-    assert_eq!(drop(Groq, 3, 0), [Groq, Codex, Copilot, OpenRouter]);
-    assert_eq!(drop(Copilot, 1, 9), [Codex, OpenRouter, Groq, Copilot]);
-}
 /// A state whose preferences go to a throwaway folder, never the real file.
 fn scratch_state() -> (State, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();

@@ -14,6 +14,7 @@ mod panel;
 mod prompts;
 mod providers;
 mod reaction;
+mod reorder;
 #[cfg(windows)]
 mod setup;
 mod shortcuts;
@@ -67,7 +68,7 @@ struct State {
     resting: [Option<Instant>; ai::Kind::ALL.len()],
     key: providers::KeyEntry,
     /// The AI being dragged to a new place on the list.
-    reorder: Option<providers::Reorder>,
+    reorder: Option<reorder::Reorder>,
     login: login::Login,
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
@@ -437,8 +438,8 @@ const SCENES: &[Scene] = &[
             .into();
         #[cfg(debug_assertions)]
         providers::preview(s);
-        s.reorder = Some(providers::Reorder {
-            kind: ai::Kind::Codex,
+        s.reorder = Some(reorder::Reorder {
+            list: reorder::List::Ais,
             from: 0,
             to: 1,
             dy: 70.,
