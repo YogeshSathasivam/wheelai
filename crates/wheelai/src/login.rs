@@ -54,6 +54,19 @@ fn checked(status: Status) -> Login {
         now => now,
     }
 }
+/// What Windows passes WheelAI when it starts with the system. macOS takes no arguments.
+const AT_LOGIN: &str = "--login";
+fn options() -> login_item::LoginItemOptions {
+    login_item::LoginItemOptions::new().arg(AT_LOGIN)
+}
+/// Whether the system opened WheelAI at login rather than a person. macOS only knows while the
+/// app finishes launching, which is when Rune builds the state.
+pub fn at_login() -> bool {
+    #[cfg(target_os = "macos")]
+    return wheelai_platform::opened_at_login();
+    #[cfg(not(target_os = "macos"))]
+    std::env::args().any(|a| a == AT_LOGIN)
+}
 /// Where the person allows WheelAI to start with the system.
 fn open_settings() {
     #[cfg(windows)]
@@ -65,8 +78,13 @@ fn open_settings() {
 impl State {
     pub fn check_login(&mut self) {
         let h = self.handle();
+        let hidden = !self.settings.menu_icon;
         std::thread::spawn(move || {
             let now = checked(login_item::status());
+            // An entry from before the icon was hidden doesn't say it's a login start.
+            if cfg!(windows) && hidden && now == Login::On {
+                let _ = login_item::enable_with(&options());
+            }
             h.update(move |s, tx| {
                 tx.animated();
                 s.login_set(now)
@@ -78,7 +96,7 @@ impl State {
         self.login = Login::Checking;
         let h = self.handle();
         std::thread::spawn(move || {
-            let (now, failed) = match login_item::set_enabled(want) {
+            let (now, failed) = match login_item::set_enabled_with(want, &options()) {
                 Ok(status) => (checked(status), false),
                 Err(_) => (checked(login_item::status()), true),
             };

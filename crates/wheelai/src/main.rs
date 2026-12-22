@@ -82,7 +82,8 @@ struct State {
     update: update::Update,
     /// Who asked for the latest update check.
     update_ask: update::Ask,
-    tray: Option<std::sync::Arc<Tray>>,
+    /// The icon beside the clock, unless it's hidden. Dropping it takes it away.
+    tray: Option<Tray>,
     paused: bool,
     registered: Vec<ShortcutId>,
     editor: Editor,
@@ -329,6 +330,14 @@ impl State {
         if shortcuts {
             self.install(&p)?;
         }
+        // Put back before saving, so the switch never says the icon shows when it doesn't.
+        let icon = p.menu_icon != self.settings.menu_icon;
+        let tray = match &self.app {
+            Some(h) if icon && p.menu_icon => {
+                Some(tray::tray(h.clone(), self).ok_or(os::ICON_FAILED)?)
+            }
+            _ => None,
+        };
         if let Err(e) = p.save(&path) {
             if shortcuts {
                 self.install(&self.settings.clone())?;
@@ -342,6 +351,9 @@ impl State {
             && let Some(h) = &self.app
         {
             h.set_color_scheme(ui::scheme(&p.appearance))
+        }
+        if icon {
+            self.tray = tray
         }
         mascot::set_personality(&p.personality);
         self.settings = p;
@@ -611,15 +623,20 @@ fn main() {
         }
     })
     // ⌘Q and the Dock's Quit end here too.
-    .on_quit(|s, _| s.wind_down());
-    #[cfg(windows)]
-    {
-        app = app.on_reopen(|s, _, tx| {
+    .on_quit(|s, _| {
+        s.wind_down();
+        s.tray = None
+    })
+    // Opening WheelAI again while it runs, the way back in when its icon is hidden.
+    .on_reopen(|s, showing, tx| {
+        if showing {
+            s.handle().open()
+        } else {
             tx.animated();
-            s.show();
-            true
-        });
-    }
+            s.show()
+        }
+        true
+    });
     let h = app.handle();
     h.set_color_scheme(ui::scheme(&state.settings.appearance));
     let overlay = app.overlay(
@@ -641,23 +658,32 @@ fn main() {
             .on_key(panel::key),
         Panel::new(h.clone()),
     );
-    let tray = if snapshot() {
+    let tray = if snapshot() || !state.settings.menu_icon {
         None
     } else {
-        tray::tray(h.clone(), &state).map(Arc::new)
+        tray::tray(h.clone(), &state)
     };
-    if quiet && tray.is_some() {
+    // How WheelAI was started is known only once it's launching, so a set-up one starts without
+    // its window and opens it then if need be.
+    if quiet && !snapshot() {
         app = app.windowless()
     } else {
         h.set_dock_icon(true)
     }
     let init = h.clone();
-    let shared = tray.clone();
-    let app = app.init(move || State {
-        app: Some(init),
-        overlay: Some(overlay),
-        tray: shared,
-        ..state
+    let app = app.init(move || {
+        // Staying out of sight is for people who hid the icon, not for one that wouldn't show.
+        let unseen = !state.settings.menu_icon && login::at_login();
+        let opens = tray::opens_window(quiet, tray.is_some(), unseen);
+        if quiet && opens && !snapshot() {
+            init.update(|s, _| s.show())
+        }
+        State {
+            app: Some(init),
+            overlay: Some(overlay),
+            tray,
+            ..state
+        }
     });
     h.update(|s, _| {
         s.refresh_all();
@@ -714,5 +740,4 @@ fn main() {
         }
     });
     app.run();
-    drop(tray);
 }

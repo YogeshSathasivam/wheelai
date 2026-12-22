@@ -1,20 +1,17 @@
 //! The menu-bar (or system tray) icon's menu and what its items do. `glyph.rs` draws the icon.
 //! Either mouse button opens the menu; the main window opens only from its own item.
 use super::*;
+use crate::ui::{Paint, item, switch};
 use crate::update::{Ask, Update};
-use rune::{TrayEvent, TrayItem, TraySpec};
+use rune::{El, TrayEvent, TrayItem, TraySpec};
 
-/// The icon, with its menu as `s` stands. On macOS this must run on the main thread, as every
+/// The icon, as `s` stands: its glyph and its menu. On macOS this must run on the main thread, as every
 /// state update does.
 pub fn tray(h: AppHandle<State>, s: &State) -> Option<Tray> {
-    let spec = TraySpec::new(
-        "app.wheelai.desktop",
-        "WheelAI",
-        glyph::icon(glyph::Glyph::Idle),
-    )
-    .tooltip("WheelAI")
-    .menu(menu(s.paused, &s.update))
-    .menu_on_primary_click(true);
+    let spec = TraySpec::new("app.wheelai.desktop", "WheelAI", glyph::icon(s.glyph))
+        .tooltip("WheelAI")
+        .menu(menu(s.paused, &s.update))
+        .menu_on_primary_click(true);
     Tray::new(spec, move |event| match event {
         TrayEvent::Menu(id) => h.update(move |s, tx| s.pick(&id, tx)),
         // Only a menu with nothing in it would send this.
@@ -83,12 +80,32 @@ impl State {
             }
         }
     }
+    fn toggle_icon(&mut self) {
+        self.change(|p| p.menu_icon = !p.menu_icon);
+        if !self.settings.menu_icon {
+            self.check_login()
+        }
+    }
     /// Brings the menu in step with pausing and updates.
     pub fn update_menu(&self) {
         if let Some(tray) = &self.tray {
             tray.set_menu(menu(self.paused, &self.update))
         }
     }
+}
+/// The switch in Settings that hides the icon while WheelAI keeps running.
+pub fn item_view(s: &State, p: Paint) -> El {
+    item(
+        p,
+        crate::os::ICON,
+        crate::os::ICON_NOTE,
+        switch(p, crate::os::ICON, s.settings.menu_icon, State::toggle_icon),
+    )
+}
+/// Whether the window opens as WheelAI starts. Once set up it stays closed, with the icon to
+/// show it's running; without the icon, only a start at login keeps it closed.
+pub fn opens_window(set_up: bool, icon: bool, at_login: bool) -> bool {
+    !set_up || !(icon || at_login)
 }
 
 #[cfg(test)]
@@ -125,6 +142,15 @@ mod tests {
         );
         assert!(words(true, Update::Idle).contains(&"Resume WheelAI".into()));
         assert!(words(false, Update::Checking).contains(&"(Checking for Updates…)".into()));
+    }
+    #[test]
+    fn a_start_without_the_icon_always_shows_something() {
+        for at_login in [false, true] {
+            assert!(opens_window(false, true, at_login));
+            assert!(opens_window(false, false, at_login));
+            assert!(!opens_window(true, true, at_login));
+            assert_eq!(opens_window(true, false, at_login), !at_login);
+        }
     }
     #[test]
     fn a_waiting_update_takes_the_place_of_both() {

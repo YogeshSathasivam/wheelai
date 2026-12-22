@@ -50,6 +50,32 @@ pub fn work_area() -> Option<(f32, f32)> {
         .size;
     Some((size.width as f32, size.height as f32))
 }
+/// Whether macOS opened WheelAI as a login item, from the event that launched it. That event is
+/// current only while the app finishes launching, on the main thread; at any other time, or for
+/// any other launch, this is false.
+pub fn opened_at_login() -> bool {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    const OPEN_APP: u32 = u32::from_be_bytes(*b"oapp");
+    const PROP_DATA: u32 = u32::from_be_bytes(*b"prdt");
+    const LOGIN_ITEM: u32 = u32::from_be_bytes(*b"lgit");
+    if objc2::MainThreadMarker::new().is_none() {
+        return false;
+    }
+    // Standard Foundation calls: each returns an object or nil, or a four-character code.
+    unsafe {
+        let manager: Option<Retained<AnyObject>> =
+            msg_send![class!(NSAppleEventManager), sharedAppleEventManager];
+        let Some(manager) = manager else { return false };
+        let event: Option<Retained<AnyObject>> = msg_send![&*manager, currentAppleEvent];
+        let Some(event) = event else { return false };
+        let id: u32 = msg_send![&*event, eventID];
+        let data: Option<Retained<AnyObject>> =
+            msg_send![&*event, paramDescriptorForKeyword: PROP_DATA];
+        let Some(data) = data else { return false };
+        let how: u32 = msg_send![&*data, enumCodeValue];
+        id == OPEN_APP && how == LOGIN_ITEM
+    }
+}
 /// Asks macOS to list this exact build under Accessibility and show its permission prompt.
 /// Opening System Settings alone is not enough after a rebuild: the old entry stays matched to
 /// the previous signature.

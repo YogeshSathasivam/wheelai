@@ -449,3 +449,16 @@ fn every_page_comes_to_rest() {
         }
     }
 }
+#[test]
+fn hiding_the_icon_is_kept_and_a_reset_brings_it_back() {
+    let (mut s, dir) = scratch_state();
+    let file = dir.path().join("preferences.json");
+    let saved = || std::fs::read_to_string(&file).unwrap();
+    s.change(|p| p.menu_icon = false);
+    assert_eq!(s.status, "Saved");
+    assert!(!Preferences::load(&file).unwrap().menu_icon);
+    s.change(|p| *p = Preferences::default());
+    assert!(Preferences::load(&file).unwrap().menu_icon);
+    // Left out while it shows, so files from before it read, and are written, unchanged.
+    assert!(!saved().contains("menu_icon"));
+}

@@ -116,6 +116,9 @@ pub struct Preferences {
     /// saved is worked out from. Left out of the file while it's the default.
     #[serde(default = "old_way", skip_serializing_if = "is_old_way")]
     pub old_way_s: u64,
+    /// Whether WheelAI shows in the menu bar or system tray. Left out of the file while it does.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub menu_icon: bool,
 }
 fn yes() -> bool {
     true
@@ -217,6 +220,7 @@ impl Default for Preferences {
             keep_usage: true,
             count_apps: true,
             old_way_s: OLD_WAY_S,
+            menu_icon: true,
         }
     }
 }

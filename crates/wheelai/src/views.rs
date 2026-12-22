@@ -444,6 +444,7 @@ fn settings(s: &State, p: Paint) -> Page {
                     }),
                 ),
                 login::item_view(s, p),
+                tray::item_view(s, p),
                 item(
                     p,
                     "Undo available for",

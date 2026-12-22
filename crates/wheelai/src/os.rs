@@ -26,6 +26,16 @@ pub const STAYS: &str = pick(
     "WheelAI keeps running in the menu bar.",
     "WheelAI keeps running from the taskbar corner.",
 );
+/// The switch for WheelAI's icon beside the clock.
+pub const ICON: &str = pick("Show in menu bar", "Show in system tray");
+pub const ICON_NOTE: &str = pick(
+    "When off, WheelAI keeps running. Open it from Applications to get back here.",
+    "When off, WheelAI keeps running. Open it from the Start menu to get back here.",
+);
+pub const ICON_FAILED: &str = pick(
+    "macOS didn't show the icon. Try again.",
+    "Windows didn't show the icon. Try again.",
+);
 pub const APP_FOLDERS: &str = pick("Applications folders", "Start menu");
 pub const CHORD: &str = pick(
     "Use Control, Alt or Command with a key",
