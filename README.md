@@ -56,7 +56,7 @@ subscription.
   handle, or use the arrow keys), each with the cheapest model by default. When the first is
   offline, signed out, busy or out of usage, the next one runs the action. **Use free options
   first** tries plans and free AIs before paid ones.
-- **Usage.** See the time WheelAI saved you, how many actions ran and words it rewrote, your
+- **Insights.** See the time WheelAI saved you, how many actions ran and words it rewrote, your
   streak, which actions and AIs you use most and how you start them, what kind of text you
   rewrite (AI prompts, messages, emails, documents, code) and which apps you use it in, over 7
   days, 30 days or all time. Counted on this computer only: switch it off or clear it on the page.
@@ -72,8 +72,8 @@ subscription.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.png">
-    <img src="docs/images/usage-light.png" width="760" alt="The Usage page with sample numbers: time saved, actions run, a streak calendar and the kinds of text rewritten.">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/insights-dark.png">
+    <img src="docs/images/insights-light.png" width="760" alt="The Insights page with sample numbers: time saved, actions run, a streak calendar and the kinds of text rewritten.">
   </picture>
 </p>
 
@@ -175,9 +175,9 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 | Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
 | **Actions** page | **Your wheel**: drag the wheel's actions into order by their handles (or use ↑ and ↓ on a handle) and remove them; point at one to see its place on the wheel. **Library**: actions off the wheel show an outlined icon and **Add to wheel**, which adds them in one step; **Create action** makes your own, each with its own icon. **Options**: show the wheel as a list and pick a translation language |
-| **Usage** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
+| **Insights** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
 | **Actions ▸ Library**, the pen on a row | Rewrite that action's prompt. <kbd>⌘ Return</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd> on Windows) saves; **Restore default** puts the original back. Translate's prompt keeps `{language}` where the language goes |
-| **Settings ▸ General ▸ Orbit** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
+| **Settings ▸ General ▸ Orbit's animation** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
@@ -205,7 +205,7 @@ over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu
 corner on Windows) and on the Home page. Turn this off in **Settings ▸ Updates**. Check by hand
 there, or with **Check for Updates…** in the menu.
 
-Updates replace only the app: your preferences, edited prompts and usage stats are kept.
+Updates replace only the app: your preferences, edited prompts and insights are kept.
 
 If macOS asks for Accessibility again after an update, WheelAI opens with the steps on Home:
 remove the old WheelAI from the Accessibility list, then click **Allow…** and switch it on.
@@ -215,7 +215,7 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
 - WheelAI reads text only when you run an action, and sends only that text and the action's
   instruction to the AI running it.
 - It keeps no history of your text and does no clipboard monitoring, keystroke logging or
-  analytics. The Usage page counts actions and AIs on this computer only, as ids and numbers per
+  analytics. The Insights page counts actions and AIs on this computer only, as ids and numbers per
   day (`usage.json` beside the preferences), with the name and ID of each app you used WheelAI in.
   The kind of text comes from the app, never from reading the text. It never keeps your text, the
   AI's answers, what you type, window titles, web addresses or the time of day. Switch off

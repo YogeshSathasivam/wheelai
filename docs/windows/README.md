@@ -132,7 +132,7 @@ match:
 
 ## 3. Parity matrix
 
-As planned in December 2026, before key-based AIs, the Usage page, editable prompts and the
+As planned in December 2026, before key-based AIs, the Insights page, editable prompts and the
 flexible wheel. Those are shared code and work the same on Windows. The Anthropic sign-in is the
 one feature offered only on macOS, since `ant` has no signed Windows build.
 

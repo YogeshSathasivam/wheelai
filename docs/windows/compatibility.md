@@ -112,7 +112,7 @@ by hand.
 | Windows Terminal, PowerShell, cmd | Refused | n/a | n/a | n/a | Terminals are always refused |
 | An elevated app | Refused | n/a | n/a | n/a | Unless WheelAI runs elevated, which it shouldn't |
 
-## Kinds of text on the Usage page
+## Kinds of text on the Insights page
 
 `wheelai-core/src/kinds.rs` maps app ids to kinds of text. On macOS, these bundle IDs were read
 from real installs on 22 December 2026: Mail, Outlook, Word, PowerPoint, OneNote, Notes,
@@ -125,7 +125,7 @@ puts that app under Other.
 ## Still to check
 
 - What was added after 1.0, by hand on Windows 11: the wheel with Add and Search, the Create
-  action dialog, editable prompts, the Usage page, the AI logos, the tray menu on a left click, and
+  action dialog, editable prompts, the Insights page, the AI logos, the tray menu on a left click, and
   hiding the tray icon (L21–L23).
 - Each Windows id in the kinds table, on a real install, with the app showing under its kind.
 - Windows 11 arm64, 22H2, and two monitors at different scales.

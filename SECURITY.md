@@ -21,7 +21,7 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
 
 - **Text:** read only when you run an action, sent only to the AI running it, never logged or
   stored. Password fields are never read.
-- **Usage counts:** the Usage page's numbers stay on your computer, in `usage.json`: counts, word
+- **Insights:** the Insights page's numbers stay on your computer, in `usage.json`: counts, word
   totals and the names of the apps you used WheelAI in, never your text. You can switch them off.
 - **Edits:** WheelAI replaces text only after checking that the field still holds what you
   selected, and fails closed on anything unexpected. It never sends messages or presses Enter,

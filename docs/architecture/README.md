@@ -154,8 +154,8 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | --- | --- |
 | `main.rs` | App state, startup and timers |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
-| `usage_page.rs` | The Usage page: time saved, actions, words, the streak and its calendar (as many weeks as the window fits), each action and AI, how actions start, the old-way stepper, the switch and Clear |
-| `usage_apps.rs` | The Usage page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
+| `insights_page.rs` | The Insights page: time saved, actions, words, the streak and its calendar (as many weeks as the window fits), each action and AI, how actions start, the old-way stepper, the switch and Clear |
+| `insights_apps.rs` | The Insights page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
 | `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
 | `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
 | `wheel_editor.rs` | Actions ▸ Your wheel: a model of the wheel beside its actions in order, which drag, move with ↑ ↓ and remove. The model turns to the row being dragged or under the pointer (`State::wheel_at`) |
@@ -240,7 +240,7 @@ work in progress (Thinking, spinners) and the few seconds of a celebration.
 
 ### Personality
 
-**Settings ▸ General ▸ Orbit** sets how much every Orbit moves (`mascot::Personality`, kept in
+**Settings ▸ General ▸ Orbit's animation** sets how much every Orbit moves (`mascot::Personality`, kept in
 a process-wide atomic that `State::commit` updates, so each Orbit needn't be told):
 
 | Personality | Moves |
@@ -416,9 +416,9 @@ row when the result does. AIs that need nothing installed have no install help: 
 offers **Sign in**, and the key-based AIs a masked field (Rune's `SecretInput`) and a link to
 their key page.
 
-## Usage
+## Insights
 
-The Usage page shows what WheelAI did, counted on this computer only. `wheelai_core::Stats`
+The Insights page shows what WheelAI did, counted on this computer only. `wheelai_core::Stats`
 (`usage.rs`) keeps, per local day and in an all-time total, ids and numbers only: how each
 action's runs ended (replaced, copied, already fine, turned down, failed, cancelled, undone),
 each AI's answers, stand-ins, failures and reply time, Translate's languages, how actions
@@ -434,7 +434,7 @@ matched whole and without regard to case (web apps a browser installs match by p
 use), and anything else is Other. Browsers count
 as one kind, since WheelAI never reads the site's address. The kind is stored with the result, so
 a later table change never rewrites history. `Preferences::count_apps` off keeps the kinds and
-no app; **Forget apps** removes the apps already counted. The Usage page loads app icons with the
+no app; **Forget apps** removes the apps already counted. The Insights page loads app icons with the
 same code as Settings ▸ Never use in.
 
 `tally.rs` hooks into the rewrite flow: `activate` notes how the action started and when choosing
@@ -453,7 +453,8 @@ zero per action. The old way defaults to 30 s (`OLD_WAY_S`); people set their ow
 recalculates all of history. Choosing is capped at 120 s per action.
 
 **The file** is `usage.json` beside `preferences.json`, written by the same guarded atomic write
-(`files.rs`: no links, at most 1 MiB, replaced whole). It's saved at most every 15 s from the
+(`files.rs`: no links, at most 1 MiB, replaced whole). The page was first called Usage; saved
+names such as `usage.json` and `keep_usage` stay, so counts already kept still load. It's saved at most every 15 s from the
 tick, and on quit. Days older than 400 are pruned; the total keeps everything. A damaged file is
 never overwritten: counting stops and the page offers **Start over**, which keeps it as
 `usage.json.bad`. Previews and tests never read or write it. **Reset all settings** and

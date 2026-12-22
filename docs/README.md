@@ -26,7 +26,8 @@ the app, the architecture document is right.
 
 ## Plans and reviews, kept as a record
 
-Each was right on its date and is kept for the reasoning. They aren't updated when the app changes.
+Each was right on its date and is kept for the reasoning. They aren't updated when the app
+changes: the Usage page they mention, for one, is now called Insights.
 
 | Document | About |
 | --- | --- |

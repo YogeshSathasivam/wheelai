@@ -47,19 +47,19 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 | Home | `home`; `start` (the first run with no AI app); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
 | Actions | `actions`; `wheel-drag` (one of the wheel's actions being dragged); `create` (the Create action dialog as the wheel's Add opens it); `create-full` (the dialog over a full wheel, refusing a name that's taken); `prompt` (Friendly's rewritten prompt open in the Library); `prompt-translate` (Translate's prompt open) |
 | AI | `ai`; `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
-| Usage | `usage` (sample use); `usage-empty` (nothing counted yet); `usage-off` (counting switched off); `usage-apps` (every app listed and Code's Try › tip open); `usage-no-apps` (Count which apps off) |
+| Insights | `insights` (sample use); `insights-empty` (nothing counted yet); `insights-off` (counting switched off); `insights-apps` (every app listed and Code's Try › tip open); `insights-no-apps` (Count which apps off) |
 | Shortcuts | `shortcuts` |
 | Settings | `settings`; `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
 | About | `about`; `boop` (Orbit's reply to the tenth tap) |
 
-The Library and most of the Usage page are below the fold: render the `prompt` and `usage` scenes
+The Library and most of the Insights page are below the fold: render the `prompt` and `insights` scenes
 tall with `--size 1200x1900`. Previews open at the window's first size, 1200 × 860; check the
 smallest with `--size 1080x780`. `WHEELAI_PREVIEW=linked` fills the AI page with sample accounts.
 A preview reads your own preferences, but never saves them. On Windows, run the built
 `target\debug\wheelai.exe --snap home.png --scene home` the same way.
 
 The README's pictures are previews too. After changing how the wheel, the Actions page or the
-Usage page looks, run `scripts/readme-images.sh` on a Mac and commit `docs/images/`.
+Insights page looks, run `scripts/readme-images.sh` on a Mac and commit `docs/images/`.
 
 Debug builds can also render the overlay and play scripted input:
 
@@ -119,8 +119,8 @@ button). Any other name shows the floating button.
   it goes to the next AI and the row offers **Sign in…** again. Remove the entry: `ant auth
   status` still shows you signed in, and the Anthropic key entry is untouched. Each action is
   billed to your Console organization, so keep the test short.
-- **Usage.** Run a few actions in TextEdit across two AIs, with the first signed out once, undo
-  one and copy one from a field that can't be written: the Usage page shows each, "Stood in",
+- **Insights.** Run a few actions in TextEdit across two AIs, with the first signed out once, undo
+  one and copy one from a field that can't be written: the Insights page shows each, "Stood in",
   "Couldn't answer" and "Undone once", and time saved drops by the undone one. Quit and reopen:
   the counts are kept. Write a few bytes of nonsense into `usage.json` while WheelAI is quit: the
   page says it couldn't be read, preferences still load, and **Start over** leaves
