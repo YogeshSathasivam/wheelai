@@ -116,8 +116,12 @@ impl State {
     fn login_set(&mut self, now: Login) {
         self.login = now;
         let on = matches!(now, Login::On | Login::Approve);
-        if matches!(now, Login::On | Login::Off | Login::Approve) && self.settings.login != on {
-            // Mirrors what macOS reports, so it saves quietly rather than announcing "Saved".
+        // Mirrors what the system reports, so it saves quietly rather than announcing "Saved". A
+        // preview (`--snap`) saves nothing.
+        if matches!(now, Login::On | Login::Off | Login::Approve)
+            && self.settings.login != on
+            && !crate::snapshot()
+        {
             let mut p = self.settings.clone();
             p.login = on;
             if let Err(e) = self.commit(p) {
