@@ -30,6 +30,7 @@ mod usage_apps;
 mod usage_page;
 mod views;
 mod welcome;
+mod wheel_editor;
 mod workflow;
 use panel::Panel;
 use rune::{
@@ -92,9 +93,6 @@ struct State {
     editing: Option<String>,
     /// The Create action dialog, while it's open.
     form: Option<action_form::Form>,
-    slot: usize,
-    /// The Actions page wheel's coral wedge, unwrapped so it turns the short way.
-    slot_turn: f32,
     scratch: TextEdit,
     local: Option<workflow::Local>,
     local_undo: Option<workflow::LocalUndo>,
@@ -199,8 +197,6 @@ impl State {
             apps: apps::Apps::default(),
             editing: None,
             form: None,
-            slot: 0,
-            slot_turn: 0.,
             forward: true,
             visits: 0,
             tried: false,
@@ -497,6 +493,17 @@ const SCENES: &[Scene] = &[
             .settings
             .set_prompt("friendly", "Make this warm, and keep my sign-off.");
         s.open_prompt("friendly")
+    }),
+    // A wheel action dragged two places down, mid-drag, with room for one more.
+    ("wheel-drag", |s| {
+        s.tab = Tab::Actions;
+        s.settings.wheel.truncate(6);
+        s.reorder = Some(reorder::Reorder {
+            list: reorder::List::Wheel,
+            from: 0,
+            to: 2,
+            dy: 86.,
+        });
     }),
     // The Create action dialog as the wheel's Add opens it, partly filled in.
     ("create", |s| {

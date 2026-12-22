@@ -8,6 +8,7 @@ use rune::{El, Tx, el, icon};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum List {
     Ais,
+    Wheel,
 }
 /// A row being dragged: the list, where it was, where it would land and how far it moved.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,5 +156,17 @@ mod tests {
         assert_eq!(drop(1, 9), ['a', 'c', 'd', 'b']);
         // A place past the end of a list that got shorter changes nothing.
         assert_eq!(drop(7, 0), ['a', 'b', 'c', 'd']);
+    }
+    #[test]
+    fn a_drag_shows_only_in_its_own_list() {
+        let r = Some(Reorder {
+            list: List::Wheel,
+            from: 1,
+            to: 3,
+            dy: 80.,
+        });
+        assert_eq!(Reorder::shown_at(r, List::Wheel), Some(3));
+        assert_eq!(Reorder::shown_at(r, List::Ais), None);
+        assert_eq!(Reorder::shown_at(None, List::Wheel), None);
     }
 }

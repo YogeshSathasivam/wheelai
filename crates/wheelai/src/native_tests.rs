@@ -347,3 +347,23 @@ fn the_create_action_dialog_saves_to_the_library_and_the_wheel() {
     s.create_action(Origin::Wheel);
     assert!(!s.form.as_ref().unwrap().on_wheel);
 }
+#[test]
+fn the_actions_page_adds_moves_and_removes_wheel_actions() {
+    let (mut s, _dir) = scratch_state();
+    s.settings.wheel = vec!["rephrase".into(), "shorten".into()];
+    s.edit_wheel(|p| p.add_to_wheel("summary"));
+    assert_eq!(s.settings.wheel, ["rephrase", "shorten", "summary"]);
+    // A keyboard move goes a place at a time and stops at the ends.
+    s.step_wheel("summary", true);
+    s.step_wheel("rephrase", true);
+    assert_eq!(s.settings.wheel, ["rephrase", "summary", "shorten"]);
+    s.step_wheel("shorten", false);
+    assert_eq!(s.settings.wheel, ["rephrase", "summary", "shorten"]);
+    // Removing leaves the action in the library; the last one stays.
+    s.edit_wheel(|p| p.remove_from_wheel("summary"));
+    s.edit_wheel(|p| p.remove_from_wheel("shorten"));
+    s.edit_wheel(|p| p.remove_from_wheel("rephrase"));
+    assert_eq!(s.settings.wheel, ["rephrase"]);
+    assert_eq!(s.status, "The wheel needs at least one action");
+    assert!(s.settings.actions().iter().any(|a| a.0 == "summary"));
+}
