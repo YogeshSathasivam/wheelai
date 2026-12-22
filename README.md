@@ -48,8 +48,9 @@ subscription.
   offline, signed out, busy or out of usage, the next one runs the action. **Use free options
   first** tries plans and free AIs before paid ones.
 - **Usage.** See the time WheelAI saved you, how many actions ran and words it rewrote, your
-  streak, which actions and AIs you use most and how you start them, over 7 days, 30 days or all
-  time. Counted on this computer only, as numbers: switch it off or clear it on the page.
+  streak, which actions and AIs you use most and how you start them, what kind of text you
+  rewrite (AI prompts, messages, emails, documents, code) and which apps you use it in, over 7
+  days, 30 days or all time. Counted on this computer only: switch it off or clear it on the page.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
 
 ## Install
@@ -179,8 +180,11 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
   instruction to the AI running it.
 - It keeps no history of your text and does no clipboard monitoring, keystroke logging or
   analytics. The Usage page counts actions and AIs on this computer only, as ids and numbers per
-  day (`usage.json` beside the preferences). It never keeps your text, the AI's answers, what you
-  type, window titles or the time of day, and it can be switched off or cleared on that page.
+  day (`usage.json` beside the preferences), with the name and ID of each app you used WheelAI in.
+  The kind of text comes from the app, never from reading the text. It never keeps your text, the
+  AI's answers, what you type, window titles, web addresses or the time of day. Switch off
+  **Count which apps** to keep app names out (and forget those already counted), or switch
+  counting off or clear it on that page.
 - Every AI runs without tools, web search or access to your files.
 - Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
   in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when

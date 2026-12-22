@@ -141,6 +141,7 @@ for the reason given:
 | `main.rs` | App state, the menu-bar menu, startup and timers |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
 | `usage_page.rs` | The Usage page: time saved, actions, words, streak calendar, each action and AI, how actions start, the old-way stepper, the switch and Clear |
+| `usage_apps.rs` | The Usage page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
 | `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
 | `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
 | `panel.rs` | The overlay: wheel, list and prompts, and its keys |
@@ -350,6 +351,18 @@ action's runs ended (replaced, copied, already fine, turned down, failed, cancel
 each AI's answers, stand-ins, failures and reply time, Translate's languages, how actions
 started, word counts, and the inputs to time saved. Recording takes no text argument, so text
 can't reach the file; the app counts words where the text already is and passes the counts.
+
+**Apps and kinds of text.** Capture already identifies the app in front, to refuse terminals and
+excluded apps; `Selection::source` now keeps it with the selection as a `Source` (id and name,
+`transaction.rs`): the bundle ID on macOS (the executable without one), the Store package family
+or lower-case executable on Windows, the ids Never use in keeps. Nothing about the field or its
+window is kept. `kinds.rs` sorts each kept result into a kind: Improve prompt is always AI
+prompts; otherwise a fixed table of app ids, matched whole and without regard to case (web apps
+a browser installs match by prefix, as browser use), and anything else is Other. Browsers count
+as one kind, since WheelAI never reads the site's address. The kind is stored with the result, so
+a later table change never rewrites history. `Preferences::count_apps` off keeps the kinds and
+no app; **Forget apps** removes the apps already counted. The Usage page loads app icons with the
+same code as Settings ▸ Never use in.
 
 `tally.rs` hooks into the rewrite flow: `activate` notes how the action started and when choosing
 began; `run` closes the choosing time before the AI is asked; the worker times each AI and hands

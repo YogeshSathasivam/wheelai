@@ -45,7 +45,8 @@ AI app), `shortcuts`, `settings`,
 `about`, `ready` (Home after setup), `access` (Home when macOS wants Accessibility again; on
 Windows it matches `ready`), `prompt` (Friendly's rewritten prompt open in Actions ▸ Library) and
 `prompt-translate` (Translate's prompt open), `usage` (the Usage page with sample use),
-`usage-empty` (nothing counted yet) and `usage-off` (counting switched off). The Library is below the fold, so render those two
+`usage-empty` (nothing counted yet), `usage-off` (counting switched off), `usage-apps` (every
+app listed and Code's Try › tip open) and `usage-no-apps` (Count which apps off). The Library is below the fold, so render those two
 and the Usage scenes tall: add `--size 880x1900`. Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
 sample accounts. On
 Windows, run the built `target\debug\wheelai.exe --snap home.png --scene home` the same way.
@@ -84,6 +85,13 @@ Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `busy`, `done`, `
   page says it couldn't be read, preferences still load, and **Start over** leaves
   `usage.json.bad`. Switch counting off and run an action: nothing new is counted. Search
   `usage.json` for a word of the text you rewrote: it isn't there.
+- **Apps and kinds.** Rewrite once in Slack or Teams, Mail or Outlook, Notes or Word, VS Code, a
+  browser and ChatGPT or Claude: each shows under Where you use it with its icon and under the
+  right kind, the browser as In a browser; Improve prompt counts as AI prompts in any app. Undo
+  one: its app and kind drop by one. Press Try › on a kind with nothing yet: the tip shows the
+  wheel's shortcut, and follows a change to it. Switch Count which apps off and rewrite again:
+  the kind counts and no app is added; Forget apps empties Where you use it and `usage.json` holds
+  no app names.
 - **Rewritten prompts.** In Actions ▸ Library, rewrite Friendly's prompt, save it with ⌘Return
   (Ctrl+Enter on Windows) and run Friendly in TextEdit or the Try it box: the wheel's tag shows the
   new first line and the result follows it. Remove `{language}` from Translate's prompt: it's

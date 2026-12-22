@@ -110,7 +110,19 @@ by hand.
 | Windows Terminal, PowerShell, cmd | Refused | n/a | n/a | n/a | Terminals are always refused |
 | An elevated app | Refused | n/a | n/a | n/a | Unless WheelAI runs elevated, which it shouldn't |
 
+## Kinds of text on the Usage page
+
+`wheelai-core/src/kinds.rs` maps app ids to kinds of text. On macOS, these bundle IDs were read
+from real installs on 22 December 2026: Mail, Outlook, Word, PowerPoint, OneNote, Notes,
+TextEdit, Stickies, Messages, WhatsApp, Discord, Teams, Webex, Zoho Mail, ChatGPT
+(`com.openai.codex`), Claude, VS Code, GitHub Desktop, Safari, Brave and Safari web apps. The rest,
+and every Windows id (executable names and Store package families), come from the makers'
+published ids and are still to be checked on a real install. An id that turns out wrong only
+puts that app under Other.
+
 ## Still to check
+
+- Each Windows id in the kinds table, on a real install, with the app showing under its kind.
 
 - Windows 11 arm64, 22H2, and two monitors at different scales.
 - 100 %, 150 % and 200 % scaling; a contrast theme; Animation effects and Transparency off.

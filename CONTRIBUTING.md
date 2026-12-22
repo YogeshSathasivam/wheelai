@@ -55,7 +55,9 @@ some text, run an action and undo it.
 - **Small files.** Aim for 750 lines and never pass 1,000. Keep view nesting to three levels.
 - **Privacy first.** Never log drafts, AI output, credentials or window titles. Don't collect
   general keystrokes, clipboard history or the screen. Usage counts hold ids and numbers only:
-  recording never takes text, and nothing in `usage.json` leaves the computer.
+  recording never takes text, and nothing in `usage.json` leaves the computer. The kind of text
+  comes from the app: add an app to `wheelai-core/src/kinds.rs` with one line, by the id a real
+  install reports, and note it in `docs/windows/compatibility.md`.
 - **Saved files only grow.** In `preferences.json` and `usage.json`, add fields with defaults and
   never rename or remove one. A change to `usage.json` raises `STATS_VERSION`, and a file from
   every released version stays in `crates/wheelai-core/tests/fixtures/`, never edited, so each

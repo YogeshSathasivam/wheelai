@@ -29,7 +29,18 @@ editable prompts first. Every file and line count below was read from `main` at 
 > - A copied result counts when it's copied. A result offered to copy and never copied counts as
 >   cancelled.
 >
-> Next: phase E (apps and kinds of text).
+> Phase E (apps and kinds of text) is built: `Source` and `Selection::source` in
+> `wheelai-core`, filled in by both platforms; `kinds.rs`; `usage_apps.rs` with What you rewrite
+> and Where you use it; `Preferences::count_apps` and Forget apps; the `usage-apps` and
+> `usage-no-apps` scenes. As built, it differs from the plan in a few ways:
+> - `Source` lives in `wheelai-core` (the trait names it) and needs no new native calls.
+> - Each app row always shows its kind and two top actions, instead of opening on a press.
+> - Keeping an app out is one row, Open Settings, under the list, rather than a button per app.
+> - The ids in `kinds.rs` read from real installs are the macOS ones listed in
+>   `docs/windows/compatibility.md`; the Windows ids are still to be checked there.
+> - "9 apps" in the corner isn't shown; the list says how many more there are.
+>
+> Both features are built. What's left is testing by hand on both platforms (section 8).
 
 ---
 
