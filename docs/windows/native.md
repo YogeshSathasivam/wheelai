@@ -356,8 +356,9 @@ and nothing needs doing.
 - **Backdrop (D12):** the same solid palette as macOS, so the window looks the same on both
   systems and the contrast test holds. No Mica; revisit only if macOS gets a translucent window
   too.
-- **Size:** the same 880×690 logical px (Rune is DPI-aware), and the same floor as macOS: it
-  can grow but not shrink below that, unless the work area is smaller (`min_window`).
+- **Size:** the same 1040×780 logical px to start (Rune is DPI-aware), and the same 960×720
+  floor as macOS: it can grow but not shrink below that, unless the work area is smaller
+  (`first_window`, `min_window`).
 - **Taskbar:** `.accessory()`, `set_dock_icon` and `.standard_menus()` are macOS only and do
   nothing on Windows (checked in Rune `a2945c9`), so `State::show`, `on_close` and
   `finish_first_run` need no Windows branch. While the window is open it has a taskbar button (the

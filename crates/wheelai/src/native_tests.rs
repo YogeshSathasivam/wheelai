@@ -76,11 +76,18 @@ fn newer_edits_survive_undo() {
     assert_eq!(s.scratch.text, "rewritten by hand");
 }
 #[test]
-fn window_never_shrinks_below_its_first_size_unless_the_screen_is_smaller() {
-    assert_eq!(min_window(None), WINDOW);
-    assert_eq!(min_window(Some((2560., 1400.))), WINDOW);
+fn window_opens_larger_than_its_floor_and_both_fit_the_screen() {
+    assert_eq!(first_window(None), WINDOW);
+    assert_eq!(min_window(None), SMALLEST);
+    assert!(WINDOW.0 > SMALLEST.0 && WINDOW.1 > SMALLEST.1);
+    assert_eq!(first_window(Some((2560., 1400.))), WINDOW);
+    assert_eq!(min_window(Some((2560., 1400.))), SMALLEST);
+    // A 13-inch laptop with the Dock shown: the first size gives way, the floor still fits.
+    assert_eq!(first_window(Some((1440., 780.))), (1040., 732.));
+    assert_eq!(min_window(Some((1440., 780.))), (960., 720.));
     // 1080p at 150 %, taskbar left out: the height gives way so the window still fits.
-    assert_eq!(min_window(Some((1280., 672.))), (880., 624.));
+    assert_eq!(min_window(Some((1280., 672.))), (960., 624.));
+    assert_eq!(first_window(Some((1280., 672.))), (1040., 624.));
     assert_eq!(min_window(Some((300., 200.))), (420., 400.));
 }
 

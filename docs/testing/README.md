@@ -47,7 +47,8 @@ Windows it matches `ready`), `prompt` (Friendly's rewritten prompt open in Actio
 `prompt-translate` (Translate's prompt open), `usage` (the Usage page with sample use),
 `usage-empty` (nothing counted yet), `usage-off` (counting switched off), `usage-apps` (every
 app listed and Code's Try › tip open) and `usage-no-apps` (Count which apps off). The Library is below the fold, so render those two
-and the Usage scenes tall: add `--size 880x1900`. Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
+and the Usage scenes tall: add `--size 1040x1900`. Previews open at the window's first size,
+1040 × 780; check the smallest with `--size 960x720`. Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
 sample accounts. On
 Windows, run the built `target\debug\wheelai.exe --snap home.png --scene home` the same way.
 Debug builds can also render the overlay and play scripted input:

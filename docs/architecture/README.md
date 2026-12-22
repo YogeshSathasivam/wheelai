@@ -395,9 +395,10 @@ shown as "Removed action" or "Removed AI".
 
 ## Window motion
 
-The window opens at 880 × 690 points and can grow but not shrink below that (`min_window` in
-`main.rs`). On a screen with less room for windows (`wheelai_platform::work_area`: the visible
-frame on macOS, the primary monitor's work area on Windows), the floor drops to what fits.
+The window opens at 1040 × 780 points (`first_window` in `main.rs`) and can grow, but never
+shrink below 960 × 720 (`min_window`). On a screen with less room for windows
+(`wheelai_platform::work_area`: the visible frame on macOS, the primary monitor's work area on
+Windows), both drop to what fits.
 
 A page is a list of sections (`ui::Page`). Each is keyed by the tab and the window's visit, so
 switching page or bringing the window forward plays a cascade: the title, then each section

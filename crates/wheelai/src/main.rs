@@ -393,19 +393,28 @@ impl State {
 fn snapshot() -> bool {
     std::env::args().any(|a| a == "--snap")
 }
-/// The window's first size: half as much room again as the original 720 × 560.
-const WINDOW: (f32, f32) = (880., 690.);
+/// The window's first size, with room for the Usage page's figures and calendar.
+const WINDOW: (f32, f32) = (1040., 780.);
+/// The smallest the window can be, so a page never squeezes below its design.
+const SMALLEST: (f32, f32) = (960., 720.);
 /// The title bar and borders around the window's content, with a little to spare.
 const FRAME: (f32, f32) = (16., 48.);
-/// The smallest the window can be: its first size, so a page never squeezes below its design.
-/// A screen with less room than that (a small laptop at a large scale) lowers it to what fits,
-/// never below Rune's own floor.
-fn min_window(work: Option<(f32, f32)>) -> (f32, f32) {
-    let Some((w, h)) = work else { return WINDOW };
+/// `size`, unless the screen has less room for windows (a small laptop at a large scale): then
+/// what fits, never below Rune's own floor.
+fn fit(size: (f32, f32), work: Option<(f32, f32)>) -> (f32, f32) {
+    let Some((w, h)) = work else { return size };
     (
-        WINDOW.0.min(w - FRAME.0).max(420.),
-        WINDOW.1.min(h - FRAME.1).max(400.),
+        size.0.min(w - FRAME.0).max(420.),
+        size.1.min(h - FRAME.1).max(400.),
     )
+}
+/// The window's first size on this screen.
+fn first_window(work: Option<(f32, f32)>) -> (f32, f32) {
+    fit(WINDOW, work)
+}
+/// The smallest the window can be on this screen.
+fn min_window(work: Option<(f32, f32)>) -> (f32, f32) {
+    fit(SMALLEST, work)
 }
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
@@ -561,10 +570,11 @@ fn main() {
     // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again, as it
     // does after every update: then the window opens with the steps.
     let quiet = state.settings.onboarding_done && !state.needs_access();
+    let work = wheelai_platform::work_area();
     let mut app = App::new(AppSpec {
         scenes: SCENES,
-        min_size: Some(min_window(wheelai_platform::work_area())),
-        ..AppSpec::new("WheelAI", WINDOW, State::new, views::view)
+        min_size: Some(min_window(work)),
+        ..AppSpec::new("WheelAI", first_window(work), State::new, views::view)
     })
     .keep_running()
     .accessory()

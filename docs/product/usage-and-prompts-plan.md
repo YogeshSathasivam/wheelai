@@ -729,7 +729,7 @@ Everything above is shared code. This is what differs underneath, and what to ch
 | Screen reader | VoiceOver reads each row's label | Narrator reads the same labels through UIA; check the segmented control and the editor's buttons |
 | Contrast | Increase Contrast on: bars still distinct | Contrast themes and Transparency off (`ui::for_system`, `solid`): bars get a border; check all four built-in contrast themes |
 | Scale and text size | Larger Text in Accessibility | 125–225 % display scale and Text size 150 %: rows wrap, numbers never clip |
-| Window size | The new sidebar item must fit at the minimum window (880 × 690, or the `min_window` floor on small screens) | Same, at 1366 × 768 with 150 % scale |
+| Window size | The new sidebar item must fit at the minimum window (960 × 720 since this branch, or the `min_window` floor on small screens) | Same, at 1366 × 768 with 150 % scale |
 | Reduce motion | Bars appear in place | "Animation effects" off: same |
 | Builds | Apple Silicon and Intel | x64 and arm64; CI already renders every scene once on Windows |
 | App id | Bundle ID; the executable for apps without a bundle | Package family for Store apps (ChatGPT, WhatsApp, new Outlook may be Store apps), else the executable in lower case |
