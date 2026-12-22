@@ -1,7 +1,11 @@
 [package]
 name = "wheelai"
+description = "Rewrite the text you select, in any app, with the AI you already have"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 publish.workspace = true
 
 [dependencies]

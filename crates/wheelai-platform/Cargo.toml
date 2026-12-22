@@ -1,7 +1,11 @@
 [package]
 name = "wheelai-platform"
+description = "Reads and replaces the selected text on macOS and Windows for WheelAI"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 publish.workspace = true
 
 [dependencies]
