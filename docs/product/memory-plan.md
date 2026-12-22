@@ -1,6 +1,7 @@
 # Memory plan
 
-Status: approved, with the two-minute limit.
+Status: built, with the two-minute limit. See [Results](#results), which also correct two numbers
+below.
 
 Goal: WheelAI uses little memory and no CPU while it waits, with every feature kept.
 
@@ -103,6 +104,27 @@ is graphics memory that is returned as soon as drawing stops.
 | CPU with the window open and idle | up to 14% | under 2% |
 
 A window filling a large screen needs more than the 1200 × 860 one measured here.
+
+## Results
+
+Measured on the finished build the same day, on a Retina display.
+
+| State | Before | After | Target |
+| --- | --: | --: | --: |
+| A minute after launch, window closed, AI apps included | about 264 MB | **26 MB** | 40 MB |
+| Window open, idle and in plain view | mostly 192 MB | **87 MB**, 191 MB for about a second at each blink | 60 MB, missed |
+| CPU with the window open and idle | 6–11% | **mostly 0.2–0.3%**, about 3% at a blink | 2% |
+| Window closed after visiting several pages | 50 MB, pages visited not noted | **71 MB**, the same after five more openings | 50 MB, missed |
+
+- **The 60 MB target was wrong.** The 37 to 50 MB measured before with the window open came from
+  windows that other windows covered, when Rune gives back nearly everything. A window in plain
+  view needs 49 MB for its own picture at this size, which can't be saved. After visiting several
+  pages, the open window rests at about 103 MB.
+- **After closing**, about 35 MB is what the app keeps for the pages visited, and 17 MB is window
+  picture. It doesn't grow.
+- **Check again** starts only the listed AIs' apps, and they are gone within about three seconds.
+- **Not checked:** Windows, repeated wheel openings, and the two-minute limit after a real action.
+  Tests cover the limit with a stand-in app.
 
 ## Looked at, not planned
 

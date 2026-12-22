@@ -80,6 +80,17 @@ which wrap onto a second line).
   check that Add closes the wheel without touching the selection and opens Create action in the
   window. On Actions ▸ Your wheel, drag a row, move one with ↑ ↓ on its handle, remove all but
   one, and add from the Library until it says **Wheel full**.
+- **Memory (Mac).** Quit and reopen WheelAI, leave its window closed for a minute, then add up
+  `footprint` for it and any AI app it started. Expect 40 MB or less and no AI app. With the
+  window open and nothing going on, expect about 90 to 105 MB between blinks, twice that for a
+  second at each blink, and under 1 % CPU in between. Keep the window in plain view: covered by
+  another one, it gives back nearly everything and reads about 40 MB. After closing it, expect
+  about 70 MB, the same however often you open it. Two to three minutes after an action, its AI
+  app is gone.
+
+  ```bash
+  for p in $(pgrep -x wheelai; pgrep -P "$(pgrep -x wheelai)"); do footprint "$p" | grep phys_footprint:; done
+  ```
 - **Don't test in messaging apps you use.** WheelAI never presses Enter, but test edits belong in
   TextEdit or the Home page's Try it box.
 - **Try each way to an AI.** Sign in to OpenRouter with a free account, paste a Groq or Gemini

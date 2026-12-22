@@ -94,9 +94,11 @@ credential files:
 what it keeps of a session. WheelAI offers the app no capabilities (no files, no terminal), and
 any tool call, plan, permission request, request from the app or unknown update ends the action
 and the process. One process per app stays warm, which keeps replies to about three seconds: it
-starts when the wheel or prompt opens, and a fresh session is prepared after each answer. It is
-replaced after ten idle minutes or the recipe's number of actions: 25 for Copilot, one for
-Antigravity, whose replacement starts as soon as an answer arrives.
+starts when the wheel or prompt opens, and a fresh session is prepared after each answer. It
+ends after two idle minutes, and is replaced after the recipe's number of actions: 25 for
+Copilot, one for Antigravity, whose replacement starts as soon as an answer arrives. Reading the
+account starts the app too, so only AIs on the list are checked (`State::looked_at`), and an app
+started just for that ends right after.
 
 **APIs.** OpenRouter, Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are called
 directly at their official addresses; Azure OpenAI, Cloudflare Workers AI and **Other** at the
@@ -174,6 +176,7 @@ for the reason given:
 | `icons.rs` | Every icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
 | `ui.rs` | Orbit's palette, type scale, icons and shared controls; on Windows, the contrast-theme and Transparency-off palette (`for_system`) |
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
+| `beat.rs` | When Orbit blinks and its marks stir, so the window rests in between |
 | `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
 | `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed |
 | `update.rs` | Automatic updates from GitHub Releases |
@@ -217,15 +220,24 @@ own, at any size. Its moods:
 | Idle | Big eyes, small smile | Blinks every few seconds | Wheel, floating button, sidebar, Home |
 | Thinking | Eyes up, flat mouth | The coral wedge hops round the ring; Orbit breathes | While an action runs |
 | Happy | Closed smiling eyes, open mouth | Spins once, bounces, sparkles twinkle | Text replaced or copied; tapping Orbit on About |
-| Oops | Worried eyes, wavy mouth | Shakes its head; a sweat drop comes and goes | Something failed; Home while Accessibility is off |
-| Puzzled | Eyes up to one side, crooked mouth | Tilts its head; a question mark bobs | Nothing to work on yet: no selection, the text moved, a read-only field |
-| Sleepy | Closed eyes, "z z" | The z's fade in and out | Paused |
+| Oops | Worried eyes, wavy mouth | Shakes its head; a sweat drop comes and goes every few seconds | Something failed; Home while Accessibility is off |
+| Puzzled | Eyes up to one side, crooked mouth | Tilts its head; a question mark bobs every few seconds | Nothing to work on yet: no selection, the text moved, a read-only field |
+| Sleepy | Closed eyes, "z z" | The z's fade out and in every few seconds | Paused |
 
 Happy acts out the action that finished (`Cheer`): Shorten squishes down and springs back,
 Expand puffs up, Fix grammar nods twice, Friendly bounces with hearts, Professional tips over
 and snaps upright, Translate turns twice. Other actions spin,
 wink or hop, picked at random. In a capsule's close-up the sparkles and hearts sit on the wedges
 with a cream outline, clear of the coral one.
+
+### Rest
+
+WheelAI is open all day, so it should cost nothing while it waits. A window that draws holds
+about 100 MB of graphics memory, and Rune gives it back once nothing has been drawn for two
+seconds. So nothing on a page may loop forever: `beat.rs` starts one blink every 4.6 seconds from
+the app's tick, and the marks beside Orbit stir at every other one. Endless loops are only for
+work in progress (Thinking, spinners) and the few seconds of a celebration.
+`every_page_comes_to_rest` fails if a page keeps moving.
 
 ### Personality
 
