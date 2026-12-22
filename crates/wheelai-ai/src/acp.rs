@@ -5,8 +5,9 @@
 //! start-up. Every action gets a brand-new session in a throwaway folder, and that session's
 //! record is deleted once it answers. WheelAI offers the app no capabilities: no files, no
 //! terminal, no tools. Any tool call, permission request, request from the app or unknown update
-//! ends the action and the process: it fails closed. A process is replaced after ten idle minutes
-//! or its recipe's number of actions, taking its throwaway folder with it.
+//! ends the action and the process: it fails closed. A process ends after two idle minutes or its
+//! recipe's number of actions, taking its throwaway folder with it, and one started only to read
+//! the account ends right after: these apps hold a hundred megabytes or more.
 use super::*;
 use std::{
     path::PathBuf,
@@ -15,7 +16,9 @@ use std::{
 };
 use tempfile::TempDir;
 
-const IDLE: Duration = Duration::from_secs(600);
+const IDLE: Duration = Duration::from_secs(120);
+/// How often the reaper looks for an idle app.
+const REAP: Duration = Duration::from_secs(15);
 /// How many apps can be warm at once: one slot per recipe.
 const SLOTS: usize = 2;
 
@@ -327,21 +330,25 @@ fn update(u: &Value, current: bool, text: Option<&mut String>) -> Check<()> {
 }
 
 /// Runs `f` with this recipe's live warm app, starting one when needed. A failure discards it, so
-/// the next action starts clean.
+/// the next action starts clean. Without `keep`, an app started just for `f` ends with it, unless
+/// an action is about to need it.
 fn with<T>(
     r: &'static Recipe,
     cancel: &AtomicBool,
+    keep: bool,
     f: impl FnOnce(&mut Warm) -> Check<T>,
 ) -> Check<T> {
     let mut slot = lock(r.slot)?;
-    if !slot.as_mut().is_some_and(Warm::alive) {
+    let started = !slot.as_mut().is_some_and(Warm::alive);
+    if started {
         *slot = None;
         *slot = Some(Warm::start(r, cancel)?);
         reaper(r.slot);
     }
     let warm = slot.as_mut().ok_or("Provider unavailable")?;
     let result = f(warm);
-    if result.is_err() {
+    let spare = started && !keep && !WARMING[r.slot].load(Ordering::Acquire);
+    if result.is_err() || spare {
         *slot = None;
     }
     result
@@ -354,7 +361,7 @@ fn reaper(slot: usize) {
     thread::spawn(move || {
         let _done = Done(&REAPING[slot]);
         loop {
-            thread::sleep(Duration::from_secs(60));
+            thread::sleep(REAP);
             let Ok(mut warm) = lock(slot) else { return };
             if !warm.as_mut().is_some_and(Warm::alive) {
                 *warm = None;
@@ -371,9 +378,10 @@ impl Drop for Done {
     }
 }
 
-/// The signed-in login and a `session/new` reply listing the models; leaves the app warm.
+/// The signed-in login and a `session/new` reply listing the models. Leaves the app as it was:
+/// warm if an action had it warm, else ended.
 pub(crate) fn catalog(r: &'static Recipe, cancel: &AtomicBool) -> Check<(String, Value)> {
-    with(r, cancel, |w| {
+    with(r, cancel, false, |w| {
         let deadline = Instant::now() + Duration::from_secs(30);
         w.prepare(deadline, cancel)?;
         let reply = w
@@ -390,7 +398,7 @@ pub(crate) fn ask(
     prompt: &str,
     cancel: &AtomicBool,
 ) -> Check<String> {
-    let answer = with(r, cancel, |w| w.ask(r, model, prompt, cancel));
+    let answer = with(r, cancel, true, |w| w.ask(r, model, prompt, cancel));
     // The next action's session is made now, while the user reads this one.
     if answer.is_ok() {
         prewarm(r)
@@ -406,7 +414,7 @@ pub(crate) fn prewarm(r: &'static Recipe) {
     thread::spawn(move || {
         let _done = Done(&WARMING[r.slot]);
         let cancel = AtomicBool::new(false);
-        let _ = with(r, &cancel, |w| {
+        let _ = with(r, &cancel, true, |w| {
             w.used = Instant::now();
             w.prepare(Instant::now() + Duration::from_secs(30), &cancel)
         });
@@ -431,6 +439,45 @@ mod tests {
         for bad in ["", "../x", "a/b", "a b"] {
             assert!(session_id(&json!({"result": {"sessionId": bad}})).is_none());
         }
+    }
+    /// A stand-in for an AI app: a shell script that answers `initialize` and `session/new`.
+    #[cfg(unix)]
+    static FAKE: Recipe = Recipe {
+        slot: 0,
+        launch: |_| {
+            let script = r#"n=0; while read -r _; do n=$((n+1)); echo "{\"id\":$n,\"result\":{\"sessionId\":\"s$n\"}}"; done"#;
+            Ok(Launch {
+                path: Arc::new("/bin/sh".into()),
+                args: vec!["-c".into(), script.into()],
+                env: vec![],
+                home: tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?,
+                login: "me".into(),
+            })
+        },
+        failure: |_| "failed",
+        unfinished: "unfinished",
+        effort: |_| None,
+        forget: |_, _| {},
+        uses: 5,
+    };
+    #[cfg(unix)]
+    #[test]
+    fn a_check_ends_the_app_it_started_but_not_one_in_use() {
+        let cancel = AtomicBool::new(false);
+        let running = || lock(FAKE.slot).unwrap().as_mut().is_some_and(Warm::alive);
+        assert_eq!(catalog(&FAKE, &cancel).unwrap().0, "me");
+        assert!(!running());
+        // An app an action keeps warm outlives the checks made meanwhile.
+        with(&FAKE, &cancel, true, |_| Ok(())).unwrap();
+        assert!(running());
+        catalog(&FAKE, &cancel).unwrap();
+        assert!(running());
+        // Idle for long enough, it no longer counts as warm.
+        if let Some(w) = lock(FAKE.slot).unwrap().as_mut() {
+            w.used = Instant::now().checked_sub(IDLE).unwrap()
+        }
+        assert!(!running());
+        shutdown();
     }
     #[test]
     fn models_are_chosen_the_way_the_app_offers() {
