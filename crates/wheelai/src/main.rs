@@ -18,6 +18,7 @@ mod reaction;
 mod setup;
 mod shortcuts;
 mod status;
+mod tally;
 mod tips;
 mod ui;
 mod update;
@@ -130,11 +131,14 @@ struct State {
     asked_access: bool,
     /// Whether one of WheelAI's shortcuts has fired since launch: the first step on Windows.
     heard_shortcut: bool,
+    /// Usage counted on this computer, for the Usage page.
+    tally: tally::Tally,
 }
 impl State {
     fn new() -> Self {
-        let mut path = directories::ProjectDirs::from("app", "WheelAI", "WheelAI")
-            .map(|p| p.config_dir().join("preferences.json"));
+        let folder = directories::ProjectDirs::from("app", "WheelAI", "WheelAI")
+            .map(|p| p.config_dir().to_path_buf());
+        let mut path = folder.as_ref().map(|f| f.join("preferences.json"));
         let mut status = String::new();
         let settings = path
             .as_ref()
@@ -209,6 +213,7 @@ impl State {
             busy_phase: 0,
             cheered: mascot::Cheer::Spin,
             glyph: glyph::Glyph::Idle,
+            tally: tally::Tally::load(folder),
             settings,
         }
     }
@@ -218,6 +223,7 @@ impl State {
     /// Stops any action and the AI before WheelAI quits, however the quit came.
     fn wind_down(&mut self) {
         self.cancel();
+        self.save_usage(true);
         ai::shutdown();
         self.finish_update()
     }

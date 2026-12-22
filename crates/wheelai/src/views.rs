@@ -458,6 +458,7 @@ fn settings(s: &State, p: Paint) -> Page {
                             s.cancel();
                             s.close_prompt();
                             s.change(|p| *p = Preferences::default());
+                            s.clear_usage();
                             s.key = Default::default();
                             if let Err(e) = ai::forget_all() {
                                 s.status = e.into()

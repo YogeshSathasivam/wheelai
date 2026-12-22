@@ -211,3 +211,75 @@ fn a_rewritten_prompt_is_saved_runs_and_restores() {
     s.open_prompt("custom");
     assert!(s.prompt_for.is_none());
 }
+/// Starts a counted run of `id` in the Try it field, as a shortcut would.
+fn counted_try(s: &mut State, id: &str) {
+    local(s, "keep this. fix me. keep that.", 11, 18);
+    s.local = Some(workflow::Local::new(11, "fix me."));
+    s.count_began(id, wheelai_core::Start::Shortcut);
+    s.doing = (id.into(), String::new());
+    s.count_start("fix me.");
+}
+#[test]
+fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
+    let (mut s, _dir) = scratch_state();
+    counted_try(&mut s, "rephrase");
+    s.finish_for_test("Fixed it now.");
+    let day = s.tally.stats.total.clone();
+    let a = &day.actions["rephrase"];
+    assert_eq!(
+        (a.replaced, a.kept),
+        (1, 0),
+        "Try it is practice, never time saved"
+    );
+    assert_eq!((day.words_in, day.words_out), (2, 3));
+    assert_eq!(day.starts.try_it, 1);
+    s.restore();
+    assert_eq!(s.tally.stats.total.actions["rephrase"].undone, 1);
+    // A run stopped before its answer counts as cancelled, once.
+    counted_try(&mut s, "shorten");
+    s.cancel();
+    s.cancel();
+    assert_eq!(s.tally.stats.total.actions["shorten"].cancelled, 1);
+    // Why every AI failed.
+    for (e, id) in [
+        ("Already looks good. Nothing to change.", "grammar"),
+        ("Sign in to Copilot to continue", "friendly"),
+        ("Important details changed. Original kept.", "expand"),
+    ] {
+        counted_try(&mut s, id);
+        s.count_failed(e);
+    }
+    let t = &s.tally.stats.total.actions;
+    assert_eq!(
+        (
+            t["grammar"].no_change,
+            t["friendly"].failed,
+            t["expand"].refused
+        ),
+        (1, 1, 1)
+    );
+    // Each AI's part, except a cancelled try.
+    s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
+    s.count_ais(&[
+        (
+            ai::Kind::Codex,
+            Err("Codex limit reached. Try again later."),
+            10,
+        ),
+        (ai::Kind::Copilot, Ok(()), 1200),
+        (ai::Kind::Groq, Err("Cancelled"), 5),
+    ]);
+    let ais = &s.tally.stats.total.ais;
+    assert_eq!(ais["codex"].unavailable, 1);
+    assert_eq!((ais["copilot"].answered, ais["copilot"].ms), (1, 1200));
+    assert!(!ais.contains_key("groq"));
+    // Nothing is counted while stats are off, and what's there stays.
+    s.settings.keep_usage = false;
+    counted_try(&mut s, "simple");
+    s.finish_for_test("Easy.");
+    assert!(!s.tally.stats.total.actions.contains_key("simple"));
+    assert_eq!(s.tally.stats.total.actions["rephrase"].replaced, 1);
+    // Clear empties it.
+    s.clear_usage();
+    assert!(s.tally.stats.total.actions.is_empty());
+}

@@ -2,6 +2,7 @@
 use super::*;
 use crate::panel::Mode;
 use std::sync::atomic::Ordering;
+use wheelai_core::{Outcome, Start};
 
 /// Text selected in WheelAI's own "Try it" field, which stands in for another app's selection.
 pub struct Local {
@@ -192,6 +193,8 @@ impl State {
     }
     /// Stops any request and forgets every pending selection, undo and result.
     pub fn cancel(&mut self) {
+        // A run still under way, or a result never copied, ends here.
+        self.count_end(Outcome::Cancelled, None);
         if let Some(job) = self.job.take() {
             job.store(true, Ordering::Release)
         }
@@ -211,8 +214,9 @@ impl State {
             "WheelAI resumed"
         })
     }
-    /// Starts from a shortcut: the Try it field when it holds a selection, else the front app.
-    pub fn activate(&mut self, id: &str) {
+    /// Starts from a shortcut or the floating button (`from`): the Try it field when it holds a
+    /// selection, else the front app.
+    pub fn activate(&mut self, id: &str, from: Start) {
         if self.paused || self.job.is_some() {
             return;
         }
@@ -230,12 +234,17 @@ impl State {
                 Err(e) => return self.message(e),
             }
         }
+        self.count_began(id, from);
         if id == "wheel" {
             self.prewarm();
             self.wheel()
         } else {
             self.run(id, "")
         }
+    }
+    /// The floating button opens the wheel.
+    pub fn press_button(&mut self) {
+        self.activate("wheel", Start::Floating)
     }
     /// While the user picks an action or types an instruction, the AI that will run it gets
     /// ready.
@@ -293,6 +302,7 @@ impl State {
                 return self.message(e);
             }
         };
+        self.count_start(&text);
         let token = Arc::new(AtomicBool::new(false));
         self.job = Some(token.clone());
         let name = self.settings.name(id);
@@ -302,8 +312,14 @@ impl State {
         std::thread::spawn(move || {
             let mut answer = None;
             let mut errors = vec![];
+            // Each AI tried, how it went and how long it took: numbers for the Usage page.
+            let mut tries = vec![];
             for (kind, model) in &route {
-                match ai::rewrite(*kind, model, &instruction, &text, shrink, &token) {
+                let asked = Instant::now();
+                let reply = ai::rewrite(*kind, model, &instruction, &text, shrink, &token);
+                let ms = asked.elapsed().as_millis() as u64;
+                tries.push((*kind, reply.as_ref().map(|_| ()).map_err(|e| *e), ms));
+                match reply {
                     Ok(a) => {
                         answer = Some((a, *kind));
                         break;
@@ -322,6 +338,7 @@ impl State {
                 for (kind, e) in errors.into_iter().filter(|(_, e)| ai::handover(e)) {
                     s.rest(kind, e)
                 }
+                s.count_ais(&tries);
                 if !s.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &token)) {
                     return;
                 }
@@ -333,6 +350,7 @@ impl State {
                         s.finish(a, via)
                     }
                     Err(e) => {
+                        s.count_failed(e);
                         s.pending = None;
                         s.local = None;
                         s.message(e)
@@ -347,12 +365,14 @@ impl State {
         if let Some(Local { start, original }) = self.local.take() {
             let end = start + original.len();
             if self.scratch.text.get(start..end) != Some(original.as_str()) {
+                self.count_end(Outcome::Cancelled, None);
                 return self.message("Text changed. Original kept.");
             }
             self.scratch.set_selection(start, end);
             self.scratch.insert(&answer);
             self.scratch.set_selection(start, start + answer.len());
             let done = self.done(&original, &answer, via);
+            self.count_end(Outcome::Replaced, Some(&answer));
             self.local_undo = Some(LocalUndo {
                 start,
                 answer,
@@ -362,18 +382,24 @@ impl State {
             return self.display(done);
         }
         let Some(tx) = self.pending.take() else {
+            self.count_end(Outcome::Cancelled, None);
             return self.hide();
         };
         if !tx.writable() {
+            self.count_offered(&answer);
             return self.display(Mode::Copy(answer));
         }
         let done = self.done(tx.text(), &answer, via);
         match tx.apply(&answer, seconds) {
             Ok(u) => {
+                self.count_end(Outcome::Replaced, Some(&answer));
                 self.undo = Some(u);
                 self.display(done)
             }
-            Err(e) => self.display(Mode::Failed(e.into(), answer)),
+            Err(e) => {
+                self.count_offered(&answer);
+                self.display(Mode::Failed(e.into(), answer))
+            }
         }
     }
     #[cfg(test)]
@@ -382,6 +408,9 @@ impl State {
     }
     /// After Copy result: the result now lives only on the clipboard.
     pub fn copied(&mut self, ok: bool) {
+        if ok {
+            self.count_end(Outcome::Copied, None)
+        }
         self.cancel();
         if ok {
             self.display(Mode::Copied)
@@ -390,6 +419,7 @@ impl State {
         }
     }
     pub fn restore(&mut self) {
+        let had = self.local_undo.is_some() || self.undo.is_some();
         if let Some(u) = self.local_undo.take() {
             let end = u.start + u.answer.len();
             if Instant::now() < u.expiry
@@ -406,10 +436,14 @@ impl State {
         {
             return self.message(e);
         }
+        if had {
+            self.count_undone()
+        }
         self.hide()
     }
     pub fn tick(&mut self) -> bool {
         self.show_glyph();
+        self.save_usage(false);
         if self.recording_timeout() {
             return true;
         }

@@ -695,7 +695,7 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
                     .hover_scale(1.1)
                     .press_scale(0.9)
                     .help("Open the action wheel")
-                    .on_press(|p: &mut Panel| p.app.update(|s, _| s.activate("wheel"))),
+                    .on_press(|p: &mut Panel| p.app.update(|s, _| s.press_button())),
             )
             .child(tool(p, &CLOSE, "Hide", |p: &mut Panel| {
                 p.app.update(|s, _| s.dismiss_button())
