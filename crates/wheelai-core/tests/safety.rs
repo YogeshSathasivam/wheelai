@@ -340,3 +340,133 @@ fn an_app_source_keeps_only_a_plain_id_and_a_short_name() {
         80
     );
 }
+#[test]
+fn the_wheel_holds_one_to_seven_distinct_actions() {
+    let mut p = Preferences::default();
+    assert_eq!(
+        p.wheel,
+        [
+            "rephrase",
+            "shorten",
+            "grammar",
+            "professional",
+            "friendly",
+            "expand",
+            "translate"
+        ]
+    );
+    p.validate().unwrap();
+    // Full: nothing more goes on, and an action can't be there twice.
+    assert!(p.add_to_wheel("summary").is_err());
+    assert!(p.add_to_wheel("custom").is_err());
+    p.remove_from_wheel("expand").unwrap();
+    assert!(p.add_to_wheel("shorten").is_err());
+    for id in ["wheel", "pause", "custom", "user-9"] {
+        assert!(p.add_to_wheel(id).is_err(), "{id}");
+    }
+    p.add_to_wheel("summary").unwrap();
+    assert_eq!(p.wheel.last().map(String::as_str), Some("summary"));
+    // Moving keeps the others in order and clamps the place.
+    p.move_on_wheel("summary", 0);
+    assert_eq!(p.wheel[..2], ["summary", "rephrase"]);
+    p.move_on_wheel("summary", 99);
+    assert_eq!(p.wheel.last().map(String::as_str), Some("summary"));
+    // Down to one, which stays.
+    while p.wheel.len() > 1 {
+        let id = p.wheel[0].clone();
+        p.remove_from_wheel(&id).unwrap();
+    }
+    p.validate().unwrap();
+    let last = p.wheel[0].clone();
+    assert!(p.remove_from_wheel(&last).is_err());
+    // A file can't hold none, eight, duplicates or actions this build doesn't offer.
+    for wheel in [
+        vec![],
+        vec!["rephrase"; 2],
+        vec!["custom"],
+        vec!["wheel"],
+        ACTIONS[2..10].iter().map(|a| a.0).collect(),
+    ] {
+        let mut q = p.clone();
+        q.wheel = wheel.iter().map(|s| s.to_string()).collect();
+        assert!(q.validate().is_err(), "{wheel:?}");
+    }
+}
+#[test]
+fn a_saved_action_leaves_the_wheel_and_the_rest_close_up() {
+    let mut p = Preferences::default();
+    p.saved.push(Saved {
+        id: "user-1".into(),
+        name: "Mine".into(),
+        instruction: "Rhyme it.".into(),
+        enabled: true,
+        icon: String::new(),
+    });
+    p.wheel = vec!["shorten".into(), "user-1".into(), "grammar".into()];
+    p.unpin("user-1");
+    assert_eq!(p.wheel, ["shorten", "grammar"]);
+    // Rephrase comes back only when the last action leaves.
+    p.wheel = vec!["user-1".into()];
+    p.unpin("user-1");
+    assert_eq!(p.wheel, ["rephrase"]);
+}
+#[test]
+fn an_eight_action_wheel_and_custom_are_upgraded_on_load() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("preferences.json");
+    let load = |wheel: &[&str], extra: Option<(&str, &str)>| {
+        let mut json = serde_json::to_value(Preferences::default()).unwrap();
+        json["wheel"] = serde_json::json!(wheel);
+        if let Some((action, key)) = extra {
+            json["bindings"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({"action": action, "key": key, "enabled": true}));
+        }
+        std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+        Preferences::load(&file)
+    };
+    // The old default ends in Custom: dropping it gives the new default, and its shortcut goes.
+    let old: Vec<&str> = [
+        "rephrase",
+        "shorten",
+        "grammar",
+        "professional",
+        "friendly",
+        "expand",
+        "translate",
+        "custom",
+    ]
+    .into();
+    let p = load(&old, Some(("custom", "ctrl+alt+c"))).unwrap();
+    assert_eq!(p.wheel, Preferences::default().wheel);
+    assert!(p.bindings.iter().all(|b| b.action != "custom"));
+    assert_eq!(p.bindings.len(), 2);
+    // Custom elsewhere on the wheel: the others keep their order.
+    let mid = [
+        "summary", "custom", "rephrase", "shorten", "grammar", "bullets", "simple", "prompt",
+    ];
+    assert_eq!(
+        load(&mid, None).unwrap().wheel,
+        [
+            "summary", "rephrase", "shorten", "grammar", "bullets", "simple", "prompt"
+        ]
+    );
+    // Eight without Custom: the eighth comes off and stays in the library.
+    let eight = [
+        "summary",
+        "rephrase",
+        "shorten",
+        "grammar",
+        "bullets",
+        "simple",
+        "prompt",
+        "assertive",
+    ];
+    let p = load(&eight, None).unwrap();
+    assert_eq!(p.wheel, eight[..7]);
+    assert!(p.actions().iter().any(|a| a.0 == "assertive"));
+    // Only an old file's eight are upgraded; anything else is judged as it is.
+    assert!(load(&["custom"], None).is_err());
+    assert!(load(&[eight.as_slice(), &["expand"]].concat(), None).is_err());
+}

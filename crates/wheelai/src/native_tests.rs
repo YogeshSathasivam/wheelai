@@ -223,7 +223,7 @@ fn a_rewritten_prompt_is_saved_runs_and_restores() {
     s.restore_prompt();
     assert!(!s.settings.edited("friendly") && s.prompt_for.is_none());
     // Only built-in actions with a prompt open.
-    s.open_prompt("custom");
+    s.open_prompt("pause");
     assert!(s.prompt_for.is_none());
 }
 /// Starts a counted run of `id` in the Try it field, as a shortcut would.

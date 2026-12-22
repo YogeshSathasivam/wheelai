@@ -70,7 +70,7 @@ fn preview(s: &State, p: Paint) -> El {
                 ),
         )
     }
-    let current = &s.settings.wheel[s.slot];
+    let current = s.settings.wheel.get(s.slot).cloned().unwrap_or_default();
     row().px(18.).py(18.).gap(24.).center_y().child(disc).child(
         col()
             .gap(4.)
@@ -82,7 +82,7 @@ fn preview(s: &State, p: Paint) -> El {
                     .color(p.t.text_secondary),
             )
             .child(
-                text(s.settings.name(current))
+                text(s.settings.name(&current))
                     .key(current.as_str())
                     .font(TITLE)
                     .color(p.t.text)
@@ -122,7 +122,11 @@ pub fn actions(s: &State, p: Paint) -> Page {
                 move |s: &mut State| {
                     let slot = s.slot;
                     let id = id.clone();
-                    s.change(|p| p.wheel[slot] = id)
+                    s.change(|p| {
+                        if let Some(at) = p.wheel.get_mut(slot) {
+                            *at = id
+                        }
+                    })
                 }
             }),
         };

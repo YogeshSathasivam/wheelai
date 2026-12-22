@@ -6,6 +6,9 @@ use std::{
     path::Path,
 };
 type Check<T> = Result<T, &'static str>;
+/// The most actions the wheel holds. Add and Search always follow them, so it shows at most
+/// nine places.
+pub const WHEEL_MAX: usize = 7;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
@@ -185,7 +188,10 @@ impl Default for Preferences {
             excluded: vec![],
             saved: vec![],
             prompts: BTreeMap::new(),
-            wheel: ACTIONS[2..10].iter().map(|a| a.0.to_owned()).collect(),
+            wheel: ACTIONS[2..2 + WHEEL_MAX]
+                .iter()
+                .map(|a| a.0.to_owned())
+                .collect(),
             list: false,
             appearance: "System".into(),
             personality: lively(),
@@ -228,7 +234,6 @@ impl Preferences {
     pub fn instruction(&self, id: &str, input: &str) -> Check<String> {
         let value = match id {
             "wheel" | "pause" => return Err("Choose a transformation"),
-            "custom" => input.trim().into(),
             "translate" => {
                 let lang = if input.trim().is_empty() {
                     self.language.as_str()
@@ -280,16 +285,55 @@ impl Preferences {
         }
         Ok(())
     }
+    /// Takes an action off the wheel and its shortcuts away, when it's deleted or switched off.
+    /// The rest of the wheel closes up; Rephrase comes back only if it was the last action, so
+    /// the wheel always holds one.
     pub fn unpin(&mut self, id: &str) {
-        if let Some(i) = self.wheel.iter().position(|key| key == id) {
-            self.wheel[i] = ACTIONS[2..]
-                .iter()
-                .find(|a| !self.wheel.iter().any(|k| k == a.0))
-                .unwrap()
-                .0
-                .into();
+        self.wheel.retain(|key| key != id);
+        if self.wheel.is_empty() {
+            self.wheel.push(ACTIONS[2].0.into())
         }
         self.bindings.retain(|b| b.action != id);
+    }
+    /// Puts action `id` at the end of the wheel, when it has room.
+    pub fn add_to_wheel(&mut self, id: &str) -> Check<()> {
+        if self.wheel.iter().any(|k| k == id) {
+            return Err("Already on the wheel");
+        }
+        if self.wheel.len() >= WHEEL_MAX {
+            return Err("The wheel is full. Remove an action to make room.");
+        }
+        if !self.wheelable(id) {
+            return Err("Action unavailable");
+        }
+        self.wheel.push(id.into());
+        Ok(())
+    }
+    /// Takes action `id` off the wheel, unless it's the last one there.
+    pub fn remove_from_wheel(&mut self, id: &str) -> Check<()> {
+        let i = self
+            .wheel
+            .iter()
+            .position(|k| k == id)
+            .ok_or("Not on the wheel")?;
+        if self.wheel.len() == 1 {
+            return Err("The wheel needs at least one action");
+        }
+        self.wheel.remove(i);
+        Ok(())
+    }
+    /// Moves action `id` to place `to` on the wheel, counted from 0 and kept in range.
+    pub fn move_on_wheel(&mut self, id: &str, to: usize) {
+        if let Some(i) = self.wheel.iter().position(|k| k == id) {
+            let a = self.wheel.remove(i);
+            let to = to.min(self.wheel.len());
+            self.wheel.insert(to, a)
+        }
+    }
+    /// Whether `id` is an action the wheel can hold: a rewrite this build offers, built in or an
+    /// enabled saved action.
+    pub fn wheelable(&self, id: &str) -> bool {
+        id != "wheel" && id != "pause" && self.actions().iter().any(|a| a.0 == id)
     }
     /// Puts `lang` first among the recent languages.
     pub fn used_language(&mut self, lang: &str) {
@@ -362,14 +406,11 @@ impl Preferences {
         }
         let available = self.actions();
         let known = |id: &str| available.iter().any(|a| a.0 == id);
-        if self.wheel.len() != 8
-            || self.wheel.iter().collect::<HashSet<_>>().len() != 8
-            || self
-                .wheel
-                .iter()
-                .any(|id| !known(id) || id == "wheel" || id == "pause")
+        if !(1..=WHEEL_MAX).contains(&self.wheel.len())
+            || self.wheel.iter().collect::<HashSet<_>>().len() != self.wheel.len()
+            || self.wheel.iter().any(|id| !self.wheelable(id))
         {
-            return Err("Choose eight distinct actions");
+            return Err("Choose one to seven distinct actions");
         }
         let mut keys = HashSet::new();
         for b in &self.bindings {
@@ -394,6 +435,7 @@ impl Preferences {
         let mut value: Self = serde_json::from_slice(&data)
             .map_err(|_| "Invalid preferences. Original file preserved.")?;
         value.upgrade()?;
+        value.upgrade_wheel();
         value.validate()?;
         Ok(value)
     }
@@ -428,6 +470,17 @@ impl Preferences {
             self.ais.truncate(1)
         }
         Ok(())
+    }
+    /// Reads a wheel from before it held one to seven actions. Those files have exactly eight,
+    /// and Custom, which is gone, may be among them or have a shortcut: it's taken off, and if
+    /// eight remain the last one is too, staying in the library. Anything else is left for
+    /// `validate` to judge.
+    fn upgrade_wheel(&mut self) {
+        if self.wheel.len() == 8 {
+            self.wheel.retain(|id| id != "custom");
+            self.wheel.truncate(WHEEL_MAX);
+        }
+        self.bindings.retain(|b| b.action != "custom");
     }
     /// The model chosen for an AI; empty means the cheapest available.
     pub fn model(&self, id: &str) -> &str {

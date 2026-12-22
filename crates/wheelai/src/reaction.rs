@@ -18,7 +18,6 @@ pub fn blurb(id: &str, language: &str, instruction: Option<&str>) -> String {
         "expand" => "Add clarity and detail",
         "translate" if !language.is_empty() => return format!("Into {language}"),
         "translate" => "Into another language",
-        "custom" => "Describe your own change",
         "summary" => "Just the main points",
         "bullets" => "Turn it into a list",
         "simple" => "Plain, easy words",
@@ -188,7 +187,7 @@ mod tests {
             summary("friendly", "", "Send it.", "Could you send it?"),
             "Friendlier"
         );
-        assert_eq!(summary("custom", "", "a b", "c d"), "Replaced");
+        assert_eq!(summary("user-1", "", "a b", "c d"), "Replaced");
         assert_eq!(summary("rephrase", "", "a b c", "a b"), "Reworded");
     }
     #[test]

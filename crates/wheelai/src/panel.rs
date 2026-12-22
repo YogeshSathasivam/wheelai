@@ -93,7 +93,6 @@ impl Panel {
         self.mode = match mode.as_str() {
             "wheel" | "list" => Mode::Wheel,
             "input" => Mode::Input("translate".into()),
-            "prompt" => Mode::Input("custom".into()),
             "busy" | "busy-long" => {
                 self.phase = if mode == "busy" { 0 } else { 3 };
                 Mode::Busy("shorten".into(), "Shorten".into())
@@ -161,17 +160,10 @@ impl Panel {
             self.app.update(move |s, _| s.run(&id, ""))
         }
     }
+    /// Translates into the highlighted language.
     fn submit(&self) {
-        if let Mode::Input(id) = &self.mode {
-            let input = if id == "translate" {
-                match self.choices().get(self.picked()) {
-                    Some(l) => l.clone(),
-                    None => return,
-                }
-            } else {
-                self.input.text.clone()
-            };
-            self.run(id.clone(), input)
+        if let (Mode::Input(id), Some(lang)) = (&self.mode, self.choices().get(self.picked())) {
+            self.run(id.clone(), lang.clone())
         }
     }
     fn run(&self, action: String, input: String) {
@@ -517,55 +509,6 @@ fn list(panel: &Panel, p: Paint) -> El {
     }
     menu
 }
-fn prompt(panel: &Panel, p: Paint) -> El {
-    // A text area: about three lines to start, growing to seven, then scrolling (its padding
-    // counts as a line). Return runs it, as a chat box does; Shift-Return starts a new line.
-    let field = text_input(&panel.input, BODY)
-        .key("instruction")
-        .label("Instruction")
-        .placeholder(
-            "Describe the change, like “make it sound excited” or “turn it into a haiku”",
-            p.t.text_secondary,
-        )
-        .color(p.t.text)
-        .px(10.)
-        .py(8.)
-        .on_edit(|p: &mut Panel| &mut p.input)
-        .on_submit(|p: &mut Panel, _: &mut Tx| p.submit());
-    let field = col()
-        .key("instruction-box")
-        .radius(10.)
-        .clip_rounded(10.)
-        .fill(p.t.control_track)
-        .focus_within_ring(1.5, 0., p.accent)
-        .child(rune::auto_grow(field, 4, 8));
-    glass(p, col())
-        .key("prompt")
-        .w(340.)
-        .gap(10.)
-        .padding(12.)
-        .radius(14.)
-        .transition(pop())
-        .child(
-            row()
-                .gap(10.)
-                .center_y()
-                .child(guide(30., std::f32::consts::PI))
-                .child(
-                    text("Rewrite with your own instruction")
-                        .font(MEDIUM)
-                        .color(p.t.text),
-                ),
-        )
-        .child(field)
-        .child(
-            row()
-                .center_y()
-                .justify_between()
-                .child(hint(p, crate::os::INPUT_HINT))
-                .child(primary(p, "Run", |p: &mut Panel| p.submit())),
-        )
-}
 /// A small Orbit beside a list or a field, looking towards it.
 fn guide(size: f32, look: f32) -> El {
     orbit(size, Mood::Idle).gaze(look).el().a11y_hidden()
@@ -677,8 +620,7 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
     let content = match &panel.mode {
         Mode::Wheel if panel.list => list(panel, p),
         Mode::Wheel => radial(panel, p),
-        Mode::Input(action) if action == "translate" => languages(panel, p),
-        Mode::Input(_) => prompt(panel, p),
+        Mode::Input(_) => languages(panel, p),
         Mode::Floating => glass(p, row())
             .key("floating")
             .gap(2.)

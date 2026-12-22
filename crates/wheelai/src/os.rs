@@ -10,10 +10,6 @@ pub const WHEEL_HINT: &str = pick(
     "Choose an action · esc to close",
     "Choose an action · Esc to close",
 );
-pub const INPUT_HINT: &str = pick(
-    "return to run · ⇧ return for a new line",
-    "Enter to run · Shift+Enter for a new line",
-);
 pub const LIST_HINT: &str = pick(
     "↑↓ choose · return translate · esc cancel",
     "↑↓ choose · Enter translate · Esc cancel",

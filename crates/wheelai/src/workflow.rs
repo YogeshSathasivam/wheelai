@@ -266,9 +266,7 @@ impl State {
         let Some(text) = self.selection() else {
             return self.message("Select some text first");
         };
-        if input.is_empty()
-            && (id == "custom" || id == "translate" && self.settings.language.is_empty())
-        {
+        if input.is_empty() && id == "translate" && self.settings.language.is_empty() {
             self.prewarm();
             return self.display(Mode::Input(id.into()));
         }

@@ -202,7 +202,6 @@ pub fn action_icon(id: &str, own: &Own) -> &'static Icon {
         "friendly" => &SMILE,
         "expand" => &EXPAND,
         "translate" => &GLOBE,
-        "custom" => &PEN,
         "summary" => &LINES,
         "bullets" => &BULLETS,
         "simple" => &BULB,

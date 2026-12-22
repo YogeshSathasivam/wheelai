@@ -17,7 +17,7 @@ pub use usage::*;
 
 /// Every action: its id and name. The first two aren't rewrites: they open the wheel and pause
 /// WheelAI. The built-in rewrites' prompts are in [`DEFAULTS`].
-pub const ACTIONS: [(&str, &str); 15] = [
+pub const ACTIONS: [(&str, &str); 14] = [
     ("wheel", "Open action wheel"),
     ("pause", "Pause or resume"),
     ("rephrase", "Rephrase"),
@@ -27,7 +27,6 @@ pub const ACTIONS: [(&str, &str); 15] = [
     ("friendly", "Friendly"),
     ("expand", "Expand"),
     ("translate", "Translate"),
-    ("custom", "Custom"),
     ("summary", "Summarize"),
     ("bullets", "Bullet points"),
     ("simple", "Simplify"),
