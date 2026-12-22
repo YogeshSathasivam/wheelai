@@ -1,9 +1,8 @@
+use super::files::{ReadError, WriteError, read_capped, write_atomic};
 use super::{ACTIONS, LANGUAGE, check_prompt, default_prompt, tidy_prompt};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
-    fs,
-    io::Write,
     path::Path,
 };
 type Check<T> = Result<T, &'static str>;
@@ -361,18 +360,12 @@ impl Preferences {
         Ok(())
     }
     pub fn load(path: &Path) -> Check<Self> {
-        if !path.try_exists().map_err(|_| "Cannot read preferences")? {
-            return Ok(Self::default());
-        }
-        if path.is_symlink()
-            || fs::metadata(path)
-                .map_err(|_| "Cannot inspect preferences")?
-                .len()
-                > 1_048_576
-        {
-            return Err("Unsafe preferences file");
-        }
-        let data = fs::read(path).map_err(|_| "Cannot read preferences")?;
+        let data = match read_capped(path) {
+            Ok(Some(data)) => data,
+            Ok(None) => return Ok(Self::default()),
+            Err(ReadError::Unsafe) => return Err("Unsafe preferences file"),
+            Err(ReadError::Unreadable) => return Err("Cannot read preferences"),
+        };
         let mut value: Self = serde_json::from_slice(&data)
             .map_err(|_| "Invalid preferences. Original file preserved.")?;
         value.upgrade()?;
@@ -420,20 +413,13 @@ impl Preferences {
     }
     pub fn save(&self, path: &Path) -> Check<()> {
         self.validate()?;
-        let parent = path.parent().ok_or("Invalid settings location")?;
-        fs::create_dir_all(parent).map_err(|_| "Cannot create settings directory")?;
-        let mut tmp =
-            tempfile::NamedTempFile::new_in(parent).map_err(|_| "Cannot prepare preferences")?;
         let data = serde_json::to_vec_pretty(self).map_err(|_| "Invalid preferences")?;
-        if data.len() > 1_048_576 {
-            return Err("Preferences exceed size limit");
-        }
-        tmp.write_all(&data)
-            .and_then(|_| tmp.as_file().sync_all())
-            .map_err(|_| "Cannot save preferences")?;
-        tmp.persist(path)
-            .map_err(|_| "Previous settings preserved")?;
-        Ok(())
+        write_atomic(path, &data).map_err(|e| match e {
+            WriteError::Folder => "Cannot create settings directory",
+            WriteError::TooBig => "Preferences exceed size limit",
+            WriteError::Write => "Cannot save preferences",
+            WriteError::Replace => "Previous settings preserved",
+        })
     }
 }
 /// A language name safe to put in an instruction: letters, spaces and a little punctuation.

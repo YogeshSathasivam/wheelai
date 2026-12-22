@@ -1,7 +1,9 @@
+mod files;
 mod languages;
 mod prompts;
 mod settings;
 mod transaction;
+pub use files::{FILE_MAX, ReadError, WriteError, read_capped, write_atomic};
 pub use languages::*;
 pub use prompts::*;
 pub use settings::*;
