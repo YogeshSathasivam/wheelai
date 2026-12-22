@@ -69,19 +69,11 @@ fn model(s: &State, wheel: &[String], pick: usize) -> El {
     for i in 0..n {
         let a = angle(i, n);
         let (glyph, key) = match wheel.get(i) {
-            Some(id) => (
-                icon(action_icon(id, &own), 14.).color(ink),
-                format!("mark-{id}"),
-            ),
-            None => (
-                el().size(18., 18.)
-                    .radius(9.)
-                    .border(1.2, ink.alpha(0.6))
-                    .center()
-                    .child(icon(if i == wheel.len() { &PLUS } else { &SEARCH }, 10.).color(ink)),
-                format!("mark-{}", if i == wheel.len() { "add" } else { "search" }),
-            ),
+            Some(id) => (action_icon(id, &own), format!("mark-{id}")),
+            None if i == wheel.len() => (&PLUS, "mark-add".into()),
+            None => (&SEARCH, "mark-search".into()),
         };
+        let glyph = icon(glyph, 14.).color(ink);
         // The icon and its number, centred together on the wedge.
         disc = disc.child(
             row()

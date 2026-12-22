@@ -36,7 +36,8 @@ pub fn actions(s: &State, p: Paint) -> Page {
             None => el().size(28., 28.),
         };
         let control = line().gap(6.).child(place(s, p, &id)).child(pen);
-        let head = icon_item(p, glyph, name.clone(), &about, control);
+        let on = s.settings.wheel.contains(&id);
+        let head = lead_item(p, mark(p, glyph, on), name.clone(), &about, control);
         library.push(if s.prompt_for.as_deref() == Some(id.as_str()) {
             col()
                 .key(id.as_str())
@@ -68,6 +69,18 @@ pub fn actions(s: &State, p: Paint) -> Page {
         page = page.child(yours(s, p))
     }
     page.child(options(s, p))
+}
+/// An action's icon in the Library: on mint when it's on the wheel, in a quiet outline when it
+/// isn't, so the actions you could add stand apart at a glance.
+fn mark(p: Paint, glyph: &'static rune::Icon, on: bool) -> El {
+    let chip = el().size(28., 28.).radius(14.).center().a11y_hidden();
+    if on {
+        chip.fill(p.accent.alpha(if p.dark { 0.16 } else { 0.1 }))
+            .child(icon(glyph, 15.).color(p.accent))
+    } else {
+        chip.border(1., p.t.separator)
+            .child(icon(glyph, 15.).color(p.t.text_secondary))
+    }
 }
 /// Where action `id` stands with the wheel: on it, at a place; addable; or not, as it's full.
 fn place(s: &State, p: Paint, id: &str) -> El {
@@ -191,10 +204,11 @@ fn yours(s: &State, p: Paint) -> El {
                     }
                 },
             ));
+        let on = s.settings.wheel.contains(&a.id);
         rows.push(
-            icon_item(
+            lead_item(
                 p,
-                own_icon(&a.icon),
+                mark(p, own_icon(&a.icon), on),
                 a.name.clone(),
                 &a.instruction,
                 controls,

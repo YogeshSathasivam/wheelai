@@ -83,22 +83,13 @@ pub(crate) fn radial(panel: &Panel, p: Paint) -> El {
         let (x, y) = slot(i, n);
         let on = panel.at == i;
         let (name, _) = panel.place(i);
-        // An action's icon flies into the busy capsule's badge once chosen. Add and Search sit
-        // in a thin ring, so they read as tools rather than rewrites.
+        // An action's icon flies into the busy capsule's badge once chosen.
         let glyph = match panel.actions.get(i) {
             Some((id, _)) => icon(action_icon(id, &panel.own), 21.)
                 .key("icon")
                 .matched(format!("act-{id}")),
-            None => el()
-                .key("icon")
-                .size(26., 26.)
-                .radius(13.)
-                .border(1.5, ink.alpha(0.6))
-                .center()
-                .child(icon(tool_icon(i, panel), 14.).color(ink)),
+            None => icon(tool_icon(i, panel), 21.).key("icon"),
         };
-        // The number sits beside the icon, clear of a ring.
-        let beside = if i < panel.actions.len() { 13. } else { 15. };
         disc = disc.child(
             el().key(place_key(i, panel))
                 .role("menuitem")
@@ -130,7 +121,7 @@ pub(crate) fn radial(panel: &Panel, p: Paint) -> El {
                         .key("num")
                         .font(KEY)
                         .color(ink.alpha(0.75))
-                        .absolute(SLOT / 2. + beside, SLOT / 2. - 7.)
+                        .absolute(SLOT / 2. + 13., SLOT / 2. - 7.)
                         .a11y_hidden(),
                 ),
         );
