@@ -506,7 +506,9 @@ fn updates(s: &State, p: Paint) -> El {
         update::Update::Unsupported => el(),
         update::Update::Ready(_) => primary(p, "Restart", State::restart),
         update::Update::Checking => button(p, "Checking…", |_: &mut State| {}),
-        _ => button(p, "Check now", |s: &mut State| s.check_update(true)),
+        _ => button(p, "Check now", |s: &mut State| {
+            s.check_update(update::Ask::Settings)
+        }),
     };
     // About shows the version; this row only says how updates stand.
     let title = match s.update {

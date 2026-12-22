@@ -197,6 +197,7 @@ impl State {
             crate::status::Fix::Ai => self.open_tab(Tab::Ai),
             crate::status::Fix::Access => self.ask_trust(),
             crate::status::Fix::Resume => self.toggle_pause(),
+            crate::status::Fix::Restart => self.restart(),
         }
     }
     pub fn dismiss_button(&mut self) {
@@ -220,6 +221,7 @@ impl State {
     pub fn toggle_pause(&mut self) {
         self.cancel();
         self.paused = !self.paused;
+        self.update_menu();
         self.message(if self.paused {
             "WheelAI paused"
         } else {

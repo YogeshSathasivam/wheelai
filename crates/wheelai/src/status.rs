@@ -13,6 +13,8 @@ pub enum Fix {
     /// Ask macOS for Accessibility.
     Access,
     Resume,
+    /// Restart into the update that's waiting.
+    Restart,
 }
 impl Fix {
     /// The step for one of WheelAI's own messages; anything else offers none.
@@ -21,6 +23,8 @@ impl Fix {
             Some(Fix::Access)
         } else if msg == "WheelAI paused" {
             Some(Fix::Resume)
+        } else if msg.ends_with(crate::update::RESTART) {
+            Some(Fix::Restart)
         } else if [
             "Codex",
             "Copilot",
@@ -56,6 +60,7 @@ impl Fix {
             Fix::Ai => "Open AI settings",
             Fix::Access => "Allow…",
             Fix::Resume => "Resume",
+            Fix::Restart => "Restart",
         }
     }
 }
@@ -268,6 +273,11 @@ mod tests {
             Some(Fix::Access)
         );
         assert_eq!(Fix::of("WheelAI paused"), Some(Fix::Resume));
+        assert_eq!(
+            Fix::of("WheelAI 1.2.3 is ready. Restart to use it."),
+            Some(Fix::Restart)
+        );
+        assert_eq!(Fix::of("WheelAI is up to date"), None);
         assert_eq!(Fix::of("Select some text first"), None);
         assert_eq!(Fix::of("Text changed. Original kept."), None);
     }

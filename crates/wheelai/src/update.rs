@@ -37,18 +37,43 @@ pub enum Update {
     Unsupported,
 }
 
+/// Who asked for a check, and so where its outcome shows. Later ones count for more: asking
+/// while the timer's check is under way still gets an answer.
+#[derive(Clone, Copy, PartialEq, PartialOrd, Debug, Default)]
+pub enum Ask {
+    /// WheelAI itself: only a new version is worth saying.
+    #[default]
+    Timer,
+    /// Check now: the window says how it went.
+    Settings,
+    /// The menu: Orbit's message says it, since the window may be closed.
+    Menu,
+}
+
 impl State {
-    /// Checks for a newer release in the background and installs it. `manual` reports the
-    /// outcome even when there is nothing new.
-    pub fn check_update(&mut self, manual: bool) {
+    /// Checks for a newer release in the background and installs it.
+    pub fn check_update(&mut self, ask: Ask) {
         if !supported() {
             self.update = Update::Unsupported;
+            self.update_ask = ask;
+            self.say_update();
             return;
         }
-        if matches!(self.update, Update::Checking | Update::Ready(_)) {
+        if self.update == Update::Checking {
+            if ask > self.update_ask {
+                self.update_ask = ask;
+                self.say_update()
+            }
+            return;
+        }
+        self.update_ask = ask;
+        if matches!(self.update, Update::Ready(_)) {
+            self.say_update();
             return;
         }
         self.update = Update::Checking;
+        self.update_menu();
+        self.say_update();
         let h = self.handle();
         std::thread::spawn(move || {
             let result = run();
@@ -56,32 +81,57 @@ impl State {
                 tx.animated();
                 s.update = match result {
                     Ok(Some(v)) => {
-                        s.status = format!("WheelAI {v} is ready. Restart to use it.");
-                        s.update_menu();
+                        s.status = ready_words(&v);
                         Update::Ready(v)
                     }
                     Ok(None) => {
-                        if manual {
+                        if s.update_ask > Ask::Timer {
                             s.status = "WheelAI is up to date".into()
                         }
                         Update::Current
                     }
                     Err(e) => {
-                        if manual {
+                        if s.update_ask > Ask::Timer {
                             s.status = e.into()
                         }
                         Update::Failed(e)
                     }
-                }
+                };
+                s.update_menu();
+                s.say_update()
             });
         });
     }
-    /// Quits and opens the installed app again once this process has gone.
+    /// Says where a check asked for from the menu stands, in Orbit's message, unless that would
+    /// cover an action, its result or the wheel.
+    fn say_update(&mut self) {
+        use workflow::Stage;
+        let free = matches!(
+            self.stage,
+            Stage::Hidden | Stage::Floating | Stage::Note | Stage::Fix
+        );
+        if self.update_ask != Ask::Menu || !free {
+            return;
+        }
+        let words = match &self.update {
+            Update::Current => "WheelAI is up to date".into(),
+            Update::Ready(v) => ready_words(v),
+            _ => self.update_note(),
+        };
+        self.message(&words)
+    }
+    /// Quits and opens WheelAI again once this process has gone, on the new version if one is
+    /// waiting.
     pub fn restart(&mut self) {
         // The new version installs itself once this copy closes, then opens.
         #[cfg(windows)]
-        if !win::apply(true) {
-            self.status = "Couldn't restart. Quit and open WheelAI again.".into();
+        if matches!(self.update, Update::Ready(_)) {
+            if win::apply(true) {
+                self.wind_down();
+                self.handle().quit()
+            } else {
+                self.cant_restart()
+            }
             return;
         }
         #[cfg(target_os = "macos")]
@@ -94,13 +144,21 @@ impl State {
                 .arg(&app)
                 .arg(std::process::id().to_string())
                 .spawn();
-            if spawned.is_err() {
-                self.status = "Couldn't restart. Quit and open WheelAI again.".into();
-                return;
+            if spawned.is_ok() {
+                self.wind_down();
+                self.handle().quit()
+            } else {
+                self.cant_restart()
             }
+            return;
         }
         self.wind_down();
-        self.handle().quit()
+        self.handle().relaunch()
+    }
+    fn cant_restart(&mut self) {
+        const WORDS: &str = "Couldn't restart. Quit and open WheelAI again.";
+        self.status = WORDS.into();
+        self.message(WORDS)
     }
     /// On Windows a verified update installs as WheelAI quits, so the next launch runs it, as
     /// on macOS where it's already in place. Runs at most once, after a restart's own install.
@@ -128,6 +186,13 @@ impl State {
         }
     }
 }
+
+/// What says an update is installed; `status::Fix` offers Restart beside it.
+fn ready_words(version: &str) -> String {
+    format!("WheelAI {version} is ready. {RESTART}")
+}
+/// How words about a waiting update end.
+pub const RESTART: &str = "Restart to use it.";
 
 /// A release build running from an installed app bundle on macOS, or from the folder setup
 /// installs it in on Windows.

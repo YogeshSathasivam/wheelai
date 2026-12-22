@@ -80,6 +80,8 @@ struct State {
     /// Whether macOS lets WheelAI read and edit other apps; checked every second.
     trusted: bool,
     update: update::Update,
+    /// Who asked for the latest update check.
+    update_ask: update::Ask,
     tray: Option<std::sync::Arc<Tray>>,
     paused: bool,
     registered: Vec<ShortcutId>,
@@ -185,6 +187,7 @@ impl State {
             key: providers::KeyEntry::default(),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
+            update_ask: Default::default(),
             update: if update::RELEASED {
                 update::Update::Idle
             } else {
@@ -641,7 +644,7 @@ fn main() {
     let tray = if snapshot() {
         None
     } else {
-        tray::tray(h.clone()).map(std::sync::Arc::new)
+        tray::tray(h.clone(), &state).map(Arc::new)
     };
     if quiet && tray.is_some() {
         app = app.windowless()
@@ -677,7 +680,7 @@ fn main() {
         loop {
             updates.update(|s, _| {
                 if s.settings.auto_update {
-                    s.check_update(false)
+                    s.check_update(update::Ask::Timer)
                 }
             });
             std::thread::sleep(update::EVERY);

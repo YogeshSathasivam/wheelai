@@ -131,12 +131,15 @@ pub fn seed() -> u32 {
 pub fn mood(msg: &str) -> Mood {
     match msg {
         "WheelAI paused" => Mood::Sleepy,
-        "WheelAI resumed" => Mood::Happy,
+        "WheelAI resumed" | "WheelAI is up to date" => Mood::Happy,
+        "Checking for updates…" => Mood::Thinking,
+        _ if msg.ends_with(crate::update::RESTART) => Mood::Happy,
         _ if msg.starts_with("Already looks good") => Mood::Happy,
         // Nothing went wrong: there was nothing to work on, or the text moved underneath.
         _ if msg.starts_with("Select")
             || msg.starts_with("Text changed")
-            || msg.starts_with("Choose") =>
+            || msg.starts_with("Choose")
+            || msg.starts_with("A development build") =>
         {
             Mood::Puzzled
         }
@@ -206,5 +209,9 @@ mod tests {
         assert_eq!(mood("Select some text first"), Mood::Puzzled);
         assert_eq!(mood("Cannot reach the AI"), Mood::Oops);
         assert_eq!(mood("WheelAI paused"), Mood::Sleepy);
+        assert_eq!(
+            mood("WheelAI 1.2.3 is ready. Restart to use it."),
+            Mood::Happy
+        );
     }
 }
