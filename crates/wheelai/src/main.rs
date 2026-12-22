@@ -111,6 +111,8 @@ struct State {
     since: Instant,
     /// When Orbit last blinked.
     beaten: Instant,
+    /// Whether the window is the one in use, rather than behind another app's or closed.
+    active: bool,
     marker: Option<(Marker, Instant)>,
     floating_visible: bool,
     suppressed: bool,
@@ -226,6 +228,7 @@ impl State {
             stage: workflow::Stage::Hidden,
             since: Instant::now(),
             beaten: Instant::now(),
+            active: false,
             marker: None,
             floating_visible: false,
             suppressed: false,

@@ -47,20 +47,23 @@ pub fn stir(mark: El, beats: &'static [Beat]) -> El {
     once(mark, format!("mark-{}", last().0 / 2), beats)
 }
 impl State {
-    /// Starts the next beat when it's time, in the window and in the overlay while it shows.
+    /// Starts the next beat when it's time, in the window while it's in use and in the overlay
+    /// while it shows. A window behind another app rests, so it doesn't draw for nobody.
     /// Whether the window has something new to draw.
     pub fn beat(&mut self) -> bool {
         if personality() == Personality::Minimal || self.beaten.elapsed() < EVERY {
             return false;
         }
+        let showing = self.stage != Stage::Hidden;
+        if !self.active && !showing {
+            return false;
+        }
         self.beaten = Instant::now();
         start();
-        if self.stage != Stage::Hidden
-            && let Some(o) = &self.overlay
-        {
+        if showing && let Some(o) = &self.overlay {
             o.update(|_, _| {})
         }
-        true
+        self.active
     }
 }
 

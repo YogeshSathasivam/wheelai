@@ -473,3 +473,26 @@ fn the_wheel_turns_to_the_row_under_the_pointer() {
     s.point_at("grammar", false);
     assert_eq!(s.wheel_at, None);
 }
+#[test]
+fn orbit_rests_while_another_app_is_in_front() {
+    let (mut s, _dir) = scratch_state();
+    let due = |s: &mut State| s.beaten = Instant::now() - Duration::from_secs(60);
+    due(&mut s);
+    assert!(!s.beat(), "blinked in a window nobody is using");
+    // It's still due, so Orbit blinks as soon as the window is in use again.
+    let mut r = rune::Runtime::new(s, views::view, (1200., 860.), rune::Env::new(true, 1.));
+    r.frame(0.);
+    r.window_focus(true);
+    r.frame(1. / 60.);
+    r.update(|s, _| assert!(s.beat(), "didn't blink in the window in use"));
+    r.window_focus(false);
+    r.frame(1. / 60.);
+    r.update(move |s, _| {
+        due(s);
+        assert!(!s.beat(), "kept blinking behind another app");
+        // The wheel shows over other apps, so it keeps its beat without redrawing the window.
+        s.stage = workflow::Stage::Picking;
+        assert!(!s.beat());
+        assert!(s.beaten.elapsed() < Duration::from_secs(1));
+    });
+}

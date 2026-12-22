@@ -237,7 +237,8 @@ with a cream outline, clear of the coral one.
 WheelAI is open all day, so it should cost nothing while it waits. A window that draws holds
 about 100 MB of graphics memory, and Rune gives it back once nothing has been drawn for two
 seconds. So nothing on a page may loop forever: `beat.rs` starts one blink every 4.6 seconds from
-the app's tick, and the marks beside Orbit stir at every other one. Endless loops are only for
+the app's tick, and the marks beside Orbit stir at every other one. A window behind another app
+(`State::active`) doesn't blink at all; the overlay does while it shows. Endless loops are only for
 work in progress (Thinking, spinners) and the few seconds of a celebration.
 `every_page_comes_to_rest` fails if a page keeps moving.
 

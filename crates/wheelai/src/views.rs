@@ -241,6 +241,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(p.t.bg)
+        .on_window_focus(|s: &mut State, on, _| s.active = on)
         .child(nav(s, p, top))
         .child(el().w(1.).h_full().fill(p.t.separator))
         .child(content)

@@ -122,6 +122,8 @@ Measured on the finished build the same day, on a Retina display.
   pages, the open window rests at about 103 MB.
 - **After closing**, about 35 MB is what the app keeps for the pages visited, and 17 MB is window
   picture. It doesn't grow.
+- **Behind another app** (added later the same day), Orbit doesn't blink. A visible window that isn't
+  in use stays at 89 MB with no peaks, and CPU averages 0.1% instead of about 1.5%.
 - **Check again** starts only the listed AIs' apps, and they are gone within about three seconds.
 - **Not checked:** Windows, repeated wheel openings, and the two-minute limit after a real action.
   Tests cover the limit with a stand-in app.

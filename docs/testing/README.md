@@ -83,10 +83,11 @@ which wrap onto a second line).
 - **Memory (Mac).** Quit and reopen WheelAI, leave its window closed for a minute, then add up
   `footprint` for it and any AI app it started. Expect 40 MB or less and no AI app. With the
   window open and nothing going on, expect about 90 to 105 MB between blinks, twice that for a
-  second at each blink, and under 1 % CPU in between. Keep the window in plain view: covered by
-  another one, it gives back nearly everything and reads about 40 MB. After closing it, expect
-  about 70 MB, the same however often you open it. Two to three minutes after an action, its AI
-  app is gone.
+  second at each blink, and under 1 % CPU in between. Click into another app, leaving the window
+  uncovered, and it shouldn't blink or rise at all until you come back. Keep the window in plain
+  view: covered by another one, it gives back nearly everything and reads about 40 MB. After
+  closing it, expect about 70 MB, the same however often you open it. Two to three minutes after
+  an action, its AI app is gone.
 
   ```bash
   for p in $(pgrep -x wheelai; pgrep -P "$(pgrep -x wheelai)"); do footprint "$p" | grep phys_footprint:; done
