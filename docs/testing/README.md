@@ -39,21 +39,28 @@ Each page can be rendered without a window:
 cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --at 1
 ```
 
-Scenes: `home`, `actions`, `ai`, `keys` (the AI page pasting a key), `drag` (an AI being
-dragged), `wheel-drag` (one of the wheel's actions being dragged on the Actions page), `create`
-(the Create action dialog as the wheel's Add opens it), `create-full` (the dialog over a full
-wheel, refusing a name that's taken), `spent` (Codex out of uses with OpenRouter standing in), `start` (the first run with no
-AI app), `anthropic-signin` (the Anthropic sign-in signed out, with an Anthropic key below it),
-`anthropic-install` (the Anthropic sign-in with no `ant` installed), `shortcuts`, `settings`,
-`about`, `ready` (Home after setup), `access` (Home when macOS wants Accessibility again; on
-Windows it matches `ready`), `prompt` (Friendly's rewritten prompt open in Actions ▸ Library) and
-`prompt-translate` (Translate's prompt open), `usage` (the Usage page with sample use),
-`usage-empty` (nothing counted yet), `usage-off` (counting switched off), `usage-apps` (every
-app listed and Code's Try › tip open) and `usage-no-apps` (Count which apps off). The Library is below the fold, so render those two
-and the Usage scenes tall: add `--size 1200x1900`. Previews open at the window's first size,
-1200 × 860; check the smallest with `--size 1080x780`. Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
-sample accounts. On
-Windows, run the built `target\debug\wheelai.exe --snap home.png --scene home` the same way.
+`--snap` works in debug builds; a release build ignores it and opens as usual. The scenes are the
+`SCENES` list in `crates/wheelai/src/main.rs`:
+
+| Page | Scenes |
+| --- | --- |
+| Home | `home`; `start` (the first run with no AI app); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
+| Actions | `actions`; `wheel-drag` (one of the wheel's actions being dragged); `create` (the Create action dialog as the wheel's Add opens it); `create-full` (the dialog over a full wheel, refusing a name that's taken); `prompt` (Friendly's rewritten prompt open in the Library); `prompt-translate` (Translate's prompt open) |
+| AI | `ai`; `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
+| Usage | `usage` (sample use); `usage-empty` (nothing counted yet); `usage-off` (counting switched off); `usage-apps` (every app listed and Code's Try › tip open); `usage-no-apps` (Count which apps off) |
+| Shortcuts | `shortcuts` |
+| Settings | `settings`; `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
+| About | `about`; `boop` (Orbit's reply to the tenth tap) |
+
+The Library and most of the Usage page are below the fold: render the `prompt` and `usage` scenes
+tall with `--size 1200x1900`. Previews open at the window's first size, 1200 × 860; check the
+smallest with `--size 1080x780`. `WHEELAI_PREVIEW=linked` fills the AI page with sample accounts.
+A preview reads your own preferences, but never saves them. On Windows, run the built
+`target\debug\wheelai.exe --snap home.png --scene home` the same way.
+
+The README's pictures are previews too. After changing how the wheel, the Actions page or the
+Usage page looks, run `scripts/readme-images.sh` on a Mac and commit `docs/images/`.
+
 Debug builds can also render the overlay and play scripted input:
 
 ```bash
@@ -61,16 +68,19 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
   --window "WheelAI actions" --script steps.json --at 1 --snap wheel.png --scale 1
 ```
 
-Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `wheel-few` (one action, then Add
-and Search), `search` (Search with "pro" typed), `search-empty` (Search before typing, with three of the seven
-actions off the wheel), `busy`, `done`, `failed`, `message`, `hint` and `access` (long messages,
-which wrap onto a second line).
+`input` is Translate's language picker. The other `WHEELAI_PREVIEW` overlay modes are `wheel`,
+`list`, `wheel-few` (one action, then Add and Search), `search` (Search with "pro" typed),
+`search-empty` (Search before typing, with three of the seven actions off the wheel), `busy`,
+`busy-long` (waiting a while), `done`, `done-fix`, `done-friendly`, `copy`, `failed`, `message`,
+`hint` and `access` (long messages, which wrap onto a second line) and `fix` (a message with a
+button). Any other name shows the floating button.
 
 ## Testing by hand
 
-- **Accessibility follows the signature.** Every rebuild is a new app to macOS. After installing
-  a new build, remove WheelAI from System Settings ▸ Privacy & Security ▸ Accessibility and click
-  **Allow…** again.
+- **Accessibility follows the signature.** Unless your build is signed with the release certificate
+  ([docs/release](../release/README.md#signing)), every rebuild is a new app to macOS. After
+  installing one, remove WheelAI from System Settings ▸ Privacy & Security ▸ Accessibility and
+  click **Allow…** again.
 - **Shortcuts ignore synthetic input.** Global shortcuts don't fire from automation tools; press
   them on the keyboard.
 - **Release builds hide the overlay from screen capture.** Use a debug build with
@@ -78,8 +88,8 @@ which wrap onto a second line).
 - **Go round the wheel.** Open it and hold → or ←: the pick should go all the way round past
   the first place and the last. Press 8 or 9 to run Add or Search, type a letter to search, and
   check that Add closes the wheel without touching the selection and opens Create action in the
-  window. On Actions ▸ Your wheel, point at a row (the wheel turns to it), drag a row, move one with ↑ ↓ on its handle, remove all but
-  one, and add from the Library until it says **Wheel full**.
+  window. On Actions ▸ Your wheel, point at a row (the wheel turns to it), drag a row, move one
+  with ↑ ↓ on its handle, remove all but one, and add from the Library until it says **Wheel full**.
 - **Memory (Mac).** Quit and reopen WheelAI, leave its window closed for a minute, then add up
   `footprint` for it and any AI app it started. Expect 40 MB or less and no AI app. With the
   window open and nothing going on, expect about 90 to 105 MB between blinks, twice that for a
@@ -118,8 +128,7 @@ which wrap onto a second line).
   `usage.json` for a word of the text you rewrote: it isn't there.
 - **Apps and kinds.** Rewrite once in Slack or Teams, Mail or Outlook, Notes or Word, VS Code, a
   browser and ChatGPT or Claude: each shows under Where you use it with its icon and under the
-  right kind, the browser as In a browser. Undo
-  one: its app and kind drop by one. Press Try › on a kind with nothing yet: the tip shows the
+  right kind, the browser as In a browser. Undo one: its app and kind drop by one. Press Try › on a kind with nothing yet: the tip shows the
   wheel's shortcut, and follows a change to it. Switch Count which apps off and rewrite again:
   the kind counts and no app is added; Forget apps empties Where you use it and `usage.json` holds
   no app names.
@@ -129,7 +138,6 @@ which wrap onto a second line).
   refused with the reason. **Restore default** clears the "Your prompt" line, and
   `preferences.json` has no `prompts`. Type a prompt with a Japanese or Chinese IME: Return
   confirms the word without saving. Reset all settings forgets every rewritten prompt.
-
 - **The menu bar icon.** A click and a right-click both open the menu. Turn off **Settings ▸
   General ▸ Show in menu bar**: the icon goes, shortcuts still work, and opening WheelAI again shows
   the window, whether it was running or not. With **Open at login** on, log out and in: WheelAI

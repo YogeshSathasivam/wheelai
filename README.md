@@ -28,6 +28,13 @@ Anthropic's `ant` app on a Mac, or your own key for **Groq**, **Google Gemini**,
 AI** or any OpenAI-compatible service. There is no WheelAI account, server or
 subscription.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wheel-dark.png">
+    <img src="docs/images/wheel-light.png" width="380" alt="The action wheel with Orbit's face in the middle. Shorten is picked, and a label reads: Cut it down, keep the meaning.">
+  </picture>
+</p>
+
 ## Features
 
 - **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>Space</kbd> to open the wheel at the pointer.
@@ -53,7 +60,22 @@ subscription.
   streak, which actions and AIs you use most and how you start them, what kind of text you
   rewrite (AI prompts, messages, emails, documents, code) and which apps you use it in, over 7
   days, 30 days or all time. Counted on this computer only: switch it off or clear it on the page.
+- **Light on your computer.** With its window closed, WheelAI does next to nothing until you use it.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/actions-dark.png">
+    <img src="docs/images/actions-light.png" width="760" alt="The Actions page: the wheel beside its seven actions in order, with the library of actions below.">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.png">
+    <img src="docs/images/usage-light.png" width="760" alt="The Usage page with sample numbers: time saved, actions run, a streak calendar and the kinds of text rewritten.">
+  </picture>
+</p>
 
 ## Install
 
@@ -99,8 +121,8 @@ Then:
 
 Download **WheelAI-*version*-macos.dmg** from the
 [latest release](https://github.com/YogeshSathasivam/wheelai/releases/latest), open it and drag
-**WheelAI** onto **Applications**. (A `.zip` of the same app is there too.) WheelAI isn't notarized by Apple, so before opening it the first
-time, clear the download flag macOS puts on it:
+**WheelAI** onto **Applications**. (A `.zip` of the same app is there too.) WheelAI isn't
+notarized by Apple, so before opening it the first time, clear the download flag macOS puts on it:
 
 ```bash
 xattr -cr /Applications/WheelAI.app
@@ -114,9 +136,9 @@ Security**. Either way you do it once; updates install without it.
 WheelAI lives in the menu bar. While its window is open it also shows in the Dock; close it
 with ⌘W whenever you like and the shortcuts keep working. ⌘Q quits WheelAI.
 
-Click the icon to open the window, pause, check for updates, restart or quit. To hide the icon,
-turn off **Settings ▸ General ▸ Show in menu bar** (**Show in system tray** on Windows). WheelAI
-and its shortcuts keep running; open WheelAI again to bring the window back.
+Click the icon for its menu: open the window, pause, check for updates, restart or quit. To hide
+the icon, turn off **Settings ▸ General ▸ Show in menu bar** (**Show in system tray** on Windows).
+WheelAI and its shortcuts keep running; open WheelAI again to bring the window back.
 
 ### Windows
 
@@ -139,7 +161,8 @@ Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later),
 `winget install GitHub.Copilot`, or Antigravity with Google's installer
 (`irm https://antigravity.google/cli/install.ps1 | iex`); copies installed with npm aren't signed
 by their makers and are refused. OpenRouter and the key-based AIs need nothing installed.
-[docs/windows](docs/windows/README.md) has the plan and what's been tested.
+The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
+[Windows compatibility](docs/windows/compatibility.md) lists what has been tested and what hasn't.
 
 ## Use
 
@@ -160,11 +183,12 @@ by their makers and are refused. OpenRouter and the key-based AIs need nothing i
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
 AI, and try a first rewrite in the **Try it here** box. If no AI app is found, the Connect step
 offers **Sign in free…** with OpenRouter, so you can start without a plan or installing
-anything. If Codex, Copilot, Antigravity or `ant` isn't installed,
-the AI page shows the install command to copy and picks the app up as soon as it's there. Under
+anything. If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
+command to copy and picks the app up as soon as it's there. Under
 **Add an AI**, each AI says what it costs and who sees your text before you add it. An AI that
 is out of uses says when it's back, and the one running actions in its place reads
 **Standing in**.
+
 After that, Home greets you and shows a new tip each time you open it.
 
 The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
@@ -201,6 +225,8 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
 - Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
   in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when
   you remove that AI or reset WheelAI.
+- For the Anthropic sign-in, WheelAI asks `ant` for a short-lived token, holds it in memory only
+  and sends it only to Anthropic. `ant` keeps the sign-in itself.
 - Password fields are never read.
 - Update checks ask GitHub for the latest release; nothing about you or your text is sent.
 
@@ -243,10 +269,11 @@ As on the Mac, source builds don't update themselves.
 | Path | What's there |
 | --- | --- |
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
-| `crates/wheelai-core` | Preferences, actions and the edit transaction with verified Undo |
+| `crates/wheelai-core` | Preferences, actions, usage counts and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
 | `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
-| `docs/` | [Architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md) and the [product requirements](docs/product/WheelAI_PRD_v0.4.md) |
+| `docs/` | Start at the [index](docs/README.md): [architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md), Windows and the plans behind each feature |
+| `scripts/` | Installers, packaging, icons and release helpers |
 
 ## Contributing
 
