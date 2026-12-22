@@ -29,14 +29,15 @@ subscription.
 
 ## Features
 
-- **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>Space</kbd> to open a wheel of eight
-  actions at the pointer: Rephrase, Shorten, Fix grammar, Professional, Friendly, Expand,
-  Translate and Custom.
+- **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>Space</kbd> to open the wheel at the pointer.
+  It holds one to seven actions you choose (Rephrase, Shorten, Fix grammar, Professional,
+  Friendly, Expand and Translate to start), then **Add**, which creates a new action, and
+  **Search**, which finds any other action. Every place has a number.
 - **Quick rephrase.** Double-tap <kbd>Right ⇧ Shift</kbd> to rephrase the selection straight away.
 - **In-place replacement with Undo.** The result replaces your selection. WheelAI checks that the
   text it replaces is still the text you selected, and Undo puts the original back.
-- **Your own actions.** Save custom instructions, arrange the wheel and give any action its own
-  shortcut.
+- **Your own actions.** Create an action with its own instruction and icon, put it on the wheel
+  and give any action its own shortcut.
 - **Your own prompts.** Rewrite the prompt behind any built-in action, such as Rephrase or
   Friendly, and restore the default whenever you like. WheelAI's safety rules and its checks on
   every answer stay the same.
@@ -137,10 +138,11 @@ by their makers and are refused. OpenRouter and the key-based AIs need nothing i
 | --- | --- |
 | Select text, press <kbd>⌃</kbd> <kbd>Space</kbd> | Open the action wheel at the pointer |
 | Select text, double-tap <kbd>Right ⇧</kbd> | Rephrase right away |
-| On the wheel: arrows, <kbd>1</kbd>–<kbd>8</kbd>, <kbd>Return</kbd> | Move towards a side, pick by number, run the picked action |
+| On the wheel: arrows or <kbd>Tab</kbd>, <kbd>1</kbd>–<kbd>9</kbd>, <kbd>Return</kbd> | Go round the wheel (→ and ↓ clockwise, ← and ↑ back, past the last place to the first), run a place by its number, run the picked one |
+| On the wheel: type a letter | Search every action by name, starting with that letter |
 | Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
-| **Actions** page | Arrange the wheel (click a position or move round it with the arrow keys), show it as a list, pick a translation language and save your own actions, each with its own icon |
+| **Actions** page | **Your wheel**: drag the wheel's actions into order by their handles (or use ↑ and ↓ on a handle) and remove them. **Library**: add any action to the wheel in one step, and **Create action** to make your own, each with its own icon. **Options**: show the wheel as a list and pick a translation language |
 | **Usage** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
 | **Actions ▸ Library**, the pen on a row | Rewrite that action's prompt. <kbd>⌘ Return</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd> on Windows) saves; **Restore default** puts the original back. Translate's prompt keeps `{language}` where the language goes |
 | **Settings ▸ General ▸ Orbit** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |

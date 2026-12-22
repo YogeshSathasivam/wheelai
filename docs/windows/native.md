@@ -226,9 +226,9 @@ The plan for Windows:
 | Overlay state | Key policy | Why |
 | --- | --- | --- |
 | Floating button, busy, Done, Copy and message capsules | `KeyPolicy::None` (non-activating) | Clicking Undo, Cancel, Copy or the button mustn't take the user's caret away |
-| Wheel and list (Picking) | Takes keys (`request_keys`) | Arrows, 1–8, Tab, Enter and Esc must reach the wheel |
+| Wheel and list (Picking) | Takes keys (`request_keys`) | Arrows, 1–9, Tab, Enter, Esc and typed letters (which open Search) must reach the wheel |
 | A message the wheel shortcut opened instead of the wheel ("Select some text first") | Takes keys until any key closes it | The person expects the wheel: Enter or a digit must not reach the app and replace the selection |
-| Custom instruction and Translate prompts | Takes keys | The person types into the overlay |
+| Search and the Translate language search | Takes keys | The person types into the overlay |
 
 The flow:
 - **Capture:** record the foreground window `hwnd_src`.

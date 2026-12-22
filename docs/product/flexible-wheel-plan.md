@@ -1,6 +1,6 @@
 # Plan: a flexible wheel, an easier Actions page and better default prompts
 
-Status: proposed, 2026-12-22, second draft. Nothing here is built yet.
+Status: approved and built, 2026-12-22, on the `feat/usage-and-prompts` branch.
 
 This plan covers four changes, planned together because they all touch the wheel:
 

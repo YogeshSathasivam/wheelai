@@ -144,7 +144,11 @@ for the reason given:
 | `usage_apps.rs` | The Usage page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
 | `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
 | `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
-| `panel.rs` | The overlay: wheel, list and prompts, and its keys |
+| `wheel_editor.rs` | Actions ▸ Your wheel: a model of the wheel beside its actions in order, which drag, move with ↑ ↓ and remove |
+| `reorder.rs` | Dragging a row of a list by its handle, or moving it with the arrow keys: shared by the AI list and the wheel's actions |
+| `action_form.rs` | The Create action dialog (a Rune `.modal`), drawn once at the window's root so it opens over any page: from Library's **Create action**, a saved action's pen, or the wheel's Add |
+| `panel.rs` | The overlay: its state, its keys and the language picker |
+| `panel_wheel.rs`, `panel_search.rs` | The overlay's wheel and its list form; Search, which ranks every action by name |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
 | `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
@@ -161,8 +165,9 @@ for the reason given:
 
 ## Orbit
 
-WheelAI's mascot and logo is Orbit: the action wheel with a face. Its eight soft wedges are the
-eight actions, and the coral one is the action that's picked or running.
+WheelAI's mascot and logo is Orbit: the action wheel with a face. The logo has eight soft
+wedges, and the coral one is the action that's picked or running. On the wheel, Orbit has one
+wedge for each place (`Orbit::wedges`), spaced evenly from the top.
 
 | Colour | Hex | Where |
 | --- | --- | --- |
@@ -173,13 +178,20 @@ eight actions, and the coral one is the action that's picked or running.
 | Cream | `#FFF4DF` | Orbit's face, text on ink |
 | Coral | `#FF8C78` | The picked action in the overlay's wheel |
 
-The overlay's wheel is Orbit itself, on its ink plate in both appearances: each wedge holds an
-action, the coral wedge springs the short way round to the one picked, and Orbit's eyes follow
-it. The wedges bloom open one after another, and the picked action's name shows on a tag under
-the wheel, so the pointer stays at the wheel's centre. The arrow keys pull the pick one wedge
-towards their side of the wheel (Tab steps clockwise), and each wedge shows its number by its
-icon, so a pick by key needs no pointer. The Actions page uses the same Orbit to arrange the
-wheel, and the list view and prompts show a small Orbit looking at them. When the shortcut can't
+The overlay's wheel is Orbit itself, on its ink plate in both appearances. It has one place for
+each action on the wheel (one to seven, `WHEEL_MAX`), then two that are always there: **Add**,
+which opens the window's Create action dialog, and **Search**, which turns the overlay into a
+search of every action. Add and Search sit in a thin ring, so they read as tools rather than
+rewrites. The coral wedge springs the short way round to the place picked, and Orbit's eyes
+follow it. The wedges bloom open one after another, and the picked place's name shows on a tag
+under the wheel, so the pointer stays at the wheel's centre. → ↓ and Tab step clockwise, ← ↑ and
+Shift-Tab back, and every one keeps going round past the last place to the first, so one key
+reaches every place. Each place shows its number by its icon, so a pick by key needs no pointer,
+and typing a letter opens Search with it. With nothing typed, Search lists the actions that
+aren't on the wheel; once something is typed it ranks every action, names that start with it
+first, and offers **Create an action** when nothing matches. The Actions page shows the same
+Orbit as a model of the wheel beside the list that arranges it, and the list view and prompts
+show a small Orbit looking at them. When the shortcut can't
 open the wheel (nothing selected, say), the message that says why holds the keyboard until any
 key closes it, so a Return or digit meant for the wheel never reaches the app.
 
@@ -299,13 +311,20 @@ small-icon size without scaling it, and the unlit wedges are less faint so the h
 
 ## Your actions
 
+Your own actions are made and changed in the Create action dialog: a name of up to 40
+characters, a multi-line instruction (4,096 bytes at most, tidied as an edited prompt is), an icon
+and whether it goes on the wheel. Problems show in the dialog, not the status line. Switching an
+action off or deleting it takes it off the wheel and the rest close up; Rephrase comes back only
+if the wheel would be empty. Preferences from before the flexible wheel load with Custom gone:
+an eight-action wheel drops Custom (or its eighth action) and any shortcut bound to Custom is
+removed (`Preferences::upgrade_wheel`).
+
 A saved action can have one of fourteen Phosphor icons (`wheelai_core::ICONS`, drawn by
 `ui::OWN_ICONS`), shown on the wheel, in the list, on the busy badge and on the Actions page.
 `Saved::icon` is optional and left out of the file when empty, so preferences written before
 icons existed load unchanged; an icon outside the list fails validation.
 
-**Rewritten prompts.** The twelve built-in actions in `wheelai_core::DEFAULTS` (all but Custom)
-can have their prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each
+**Rewritten prompts.** The twelve built-in actions in `wheelai_core::DEFAULTS` can have their prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each
 action's shipped prompt, which says only what to do with the text: `RULES` already says how to
 answer. Rephrase's is a list of editing rules, kept from a text-improver prompt a WheelAI user
 shared. Translate's is a template with `{language}`, and a rewritten one must keep `{language}`

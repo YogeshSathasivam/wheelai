@@ -40,7 +40,9 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 ```
 
 Scenes: `home`, `actions`, `ai`, `keys` (the AI page pasting a key), `drag` (an AI being
-dragged), `spent` (Codex out of uses with OpenRouter standing in), `start` (the first run with no
+dragged), `wheel-drag` (one of the wheel's actions being dragged on the Actions page), `create`
+(the Create action dialog as the wheel's Add opens it), `create-full` (the dialog over a full
+wheel, refusing a name that's taken), `spent` (Codex out of uses with OpenRouter standing in), `start` (the first run with no
 AI app), `shortcuts`, `settings`,
 `about`, `ready` (Home after setup), `access` (Home when macOS wants Accessibility again; on
 Windows it matches `ready`), `prompt` (Friendly's rewritten prompt open in Actions ▸ Library) and
@@ -58,8 +60,10 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
   --window "WheelAI actions" --script steps.json --at 1 --snap wheel.png --scale 1
 ```
 
-Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `busy`, `done`, `failed`,
-`message`, `hint` and `access` (long messages, which wrap onto a second line).
+Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `wheel-few` (one action, then Add
+and Search), `search` (Search with "pro" typed), `search-empty` (Search before typing, listing the
+actions off the wheel), `busy`, `done`, `failed`, `message`, `hint` and `access` (long messages,
+which wrap onto a second line).
 
 ## Testing by hand
 
@@ -70,6 +74,11 @@ Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `busy`, `done`, `
   them on the keyboard.
 - **Release builds hide the overlay from screen capture.** Use a debug build with
   `WHEELAI_CAPTURE=1` to record it.
+- **Go round the wheel.** Open it and hold → or ←: the pick should go all the way round past
+  the first place and the last. Press 8 or 9 to run Add or Search, type a letter to search, and
+  check that Add closes the wheel without touching the selection and opens Create action in the
+  window. On Actions ▸ Your wheel, drag a row, move one with ↑ ↓ on its handle, remove all but
+  one, and add from the Library until it says **Wheel full**.
 - **Don't test in messaging apps you use.** WheelAI never presses Enter, but test edits belong in
   TextEdit or the Home page's Try it box.
 - **Try each way to an AI.** Sign in to OpenRouter with a free account, paste a Groq or Gemini
