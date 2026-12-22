@@ -1,5 +1,5 @@
 use super::files::{ReadError, WriteError, read_capped, write_atomic};
-use super::{ACTIONS, LANGUAGE, check_prompt, default_prompt, tidy_prompt};
+use super::{ACTIONS, LANGUAGE, OLD_WAY_S, check_prompt, default_prompt, tidy_prompt};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -93,6 +93,14 @@ pub struct Preferences {
     /// Install new releases from GitHub automatically.
     #[serde(default = "yes")]
     pub auto_update: bool,
+    /// Count actions and AIs on this computer for the Usage page. Left out of the file while
+    /// on, so files from before it load, and are written, unchanged.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub keep_usage: bool,
+    /// How long the old way took, copying text to an AI chat and back, in seconds: what time
+    /// saved is worked out from. Left out of the file while it's the default.
+    #[serde(default = "old_way", skip_serializing_if = "is_old_way")]
+    pub old_way_s: u64,
 }
 fn yes() -> bool {
     true
@@ -105,6 +113,15 @@ fn is_lively(p: &String) -> bool {
 }
 fn is_false(b: &bool) -> bool {
     !b
+}
+fn is_true(b: &bool) -> bool {
+    *b
+}
+fn old_way() -> u64 {
+    OLD_WAY_S
+}
+fn is_old_way(s: &u64) -> bool {
+    *s == OLD_WAY_S
 }
 /// One AI in the ordered list and the model chosen for it.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -179,6 +196,8 @@ impl Default for Preferences {
             fallback: None,
             recent_languages: vec![],
             auto_update: true,
+            keep_usage: true,
+            old_way_s: OLD_WAY_S,
         }
     }
 }
@@ -284,6 +303,8 @@ impl Preferences {
             || !(200..=600).contains(&self.tap_ms)
             || !(100..=2000).contains(&self.delay_ms)
             || !(3..=30).contains(&self.undo_seconds)
+            || !(5..=120).contains(&self.old_way_s)
+            || !self.old_way_s.is_multiple_of(5)
             || !matches!(self.appearance.as_str(), "System" | "Dark" | "Light")
             || !matches!(self.personality.as_str(), "Lively" | "Calm" | "Minimal")
             || (!self.language.is_empty() && !language(&self.language))
