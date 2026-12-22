@@ -14,9 +14,9 @@ pub const SPANS: [(&str, Option<i64>); 3] = [
 ];
 const FEWEST_WEEKS: i64 = 16;
 const MOST_WEEKS: i64 = 53;
-/// The page's width less the window's: the sidebar, the page's margins, the card's padding and
-/// the weekday names.
-const BESIDE: f32 = 233. + 64. + 28. + NAMES_W;
+/// The page's width less the calendar's: the page's margins, the card's padding and the weekday
+/// names.
+const BESIDE: f32 = 64. + 28. + NAMES_W;
 /// A calendar square and the room between squares.
 const CELL: f32 = 13.;
 const STEP: f32 = 17.;
@@ -37,6 +37,7 @@ const DAYS: [&str; 7] = [
     "Sunday",
 ];
 
+/// `width` is the page's own, margins included: the room beside the sidebar, up to `PAGE_MAX`.
 pub fn page(s: &State, p: Paint, width: f32) -> Page {
     let today = tally::today();
     let t = &s.tally;

@@ -169,6 +169,12 @@ fn toast(s: &State, p: Paint) -> El {
             .transition(rise()),
     )
 }
+/// The widest a page grows, margins included: in a larger or full-screen window it stays this
+/// wide, in the middle of the room beside the sidebar.
+pub const PAGE_MAX: f32 = 960.;
+/// The sidebar and the line beside it.
+pub const SIDEBAR_W: f32 = 233.;
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     crate::mascot::settle(cx);
     let p = paint(s, cx);
@@ -178,7 +184,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Tab::Home => ("Home", home(s, p)),
         Tab::Actions => ("Actions", pages::actions(s, p)),
         Tab::Ai => ("AI", ai_page::page(s, p)),
-        Tab::Usage => ("Usage", usage_page::page(s, p, cx.window_width())),
+        Tab::Usage => (
+            "Usage",
+            usage_page::page(s, p, (cx.window_width() - SIDEBAR_W).min(PAGE_MAX)),
+        ),
         Tab::Shortcuts => ("Shortcuts", shortcuts::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
         Tab::About => ("About", about(s, p)),
@@ -187,13 +196,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // the window forward plays the cascade: the title, then each section a beat after it.
     let visit = format!("{}-{}", s.tab as u8, s.visits);
     let enter = arrive(s.forward);
-    let mut page = col().gap(24.).px(32.).pt(top - 4.).pb(8.).child(
-        text(title)
-            .font(TITLE)
-            .color(p.t.text)
-            .key(format!("title-{visit}"))
-            .transition(enter),
-    );
+    let mut page = col()
+        .w_full()
+        .max_w(PAGE_MAX)
+        .self_center()
+        .gap(24.)
+        .px(32.)
+        .pt(top - 4.)
+        .pb(8.)
+        .child(
+            text(title)
+                .font(TITLE)
+                .color(p.t.text)
+                .key(format!("title-{visit}"))
+                .transition(enter),
+        );
     for (i, section) in body.0.into_iter().enumerate() {
         page = page.child(
             col()
@@ -209,7 +226,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .flatten();
     let content = col().grow(1.).min_w(0.).h_full();
     let content = match session {
-        Some(card) => content.child(card.grow(1.)),
+        Some(card) => content.child(card.grow(1.).w_full().max_w(PAGE_MAX).self_center()),
         None => content
             .child(
                 col()
