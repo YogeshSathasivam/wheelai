@@ -1,7 +1,9 @@
 mod languages;
+mod prompts;
 mod settings;
 mod transaction;
 pub use languages::*;
+pub use prompts::*;
 pub use settings::*;
 pub use transaction::*;
 
@@ -34,7 +36,7 @@ pub const ACTIONS: [(&str, &str, &str); 15] = [
         "Expand",
         "Clarify without adding facts or commitments.",
     ),
-    ("translate", "Translate", "Translate into"),
+    ("translate", "Translate", "Translate into {language}"),
     ("custom", "Custom", ""),
     ("summary", "Summarize", "Summarize the main points."),
     (

@@ -242,3 +242,78 @@ fn personality() {
     p.personality = "Wild".into();
     assert!(p.validate().is_err());
 }
+#[test]
+fn edited_prompts() {
+    let mut p = Preferences::default();
+    // Nothing edited is left out of the file, so older files load and are written unchanged.
+    assert!(!serde_json::to_string(&p).unwrap().contains("prompts"));
+    assert_eq!(
+        p.instruction("rephrase", "").unwrap(),
+        "Improve clarity and natural wording."
+    );
+    assert_eq!(
+        p.instruction("translate", "Tamil").unwrap(),
+        "Translate into Tamil"
+    );
+    // A rewritten prompt runs instead of the default, tidied as it's kept.
+    p.set_prompt("rephrase", "  Make it sound like me.\r\nKeep it short.  ")
+        .unwrap();
+    assert!(p.edited("rephrase"));
+    assert_eq!(
+        p.instruction("rephrase", "").unwrap(),
+        "Make it sound like me.\nKeep it short."
+    );
+    p.validate().unwrap();
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(json.contains("Make it sound like me."));
+    assert_eq!(serde_json::from_str::<Preferences>(&json).unwrap(), p);
+    // Setting the default again forgets the edit.
+    p.set_prompt("rephrase", "Improve clarity and natural wording.")
+        .unwrap();
+    assert!(!p.edited("rephrase") && p.prompts.is_empty());
+    // Translate keeps one {language}, which becomes the language.
+    assert!(p.set_prompt("translate", "Translate this").is_err());
+    assert!(p.set_prompt("translate", "{language} {language}").is_err());
+    p.set_prompt("translate", "Translate into {language}, keeping slang.")
+        .unwrap();
+    assert_eq!(
+        p.instruction("translate", "French").unwrap(),
+        "Translate into French, keeping slang."
+    );
+    // Only built-in actions with a prompt; nothing empty, too long or with control characters.
+    for id in ["custom", "wheel", "pause", "user-1", "nope"] {
+        assert!(p.set_prompt(id, "Do it").is_err(), "{id}");
+    }
+    assert!(p.set_prompt("shorten", "   ").is_err());
+    assert!(p.set_prompt("shorten", &"a".repeat(4001)).is_err());
+    assert!(p.set_prompt("shorten", "Cut\u{7}it").is_err());
+    p.set_prompt("shorten", "Cut it\tdown.").unwrap();
+    // Saved actions keep their own instruction.
+    p.saved.push(Saved {
+        id: "user-1".into(),
+        name: "Mine".into(),
+        instruction: "Rhyme it.".into(),
+        enabled: true,
+        icon: String::new(),
+    });
+    assert_eq!(p.instruction("user-1", "").unwrap(), "Rhyme it.");
+    p.validate().unwrap();
+    // A file from a build that offers another action loads, keeping that prompt unused.
+    p.prompts
+        .insert("future-action".into(), "Do the new thing.".into());
+    p.validate().unwrap();
+    assert_eq!(p.prompt("future-action"), None);
+    // Hand-edited files are checked like typed prompts.
+    for (id, bad) in [
+        ("rephrase", ""),
+        ("rephrase", " padded "),
+        ("translate", "No placeholder"),
+        ("../x", "Fine"),
+    ] {
+        let mut q = p.clone();
+        q.prompts.insert(id.into(), bad.into());
+        assert!(q.validate().is_err(), "{id}: {bad:?}");
+    }
+    // Reset forgets them.
+    assert!(Preferences::default().prompts.is_empty());
+}

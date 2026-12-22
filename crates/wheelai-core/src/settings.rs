@@ -1,6 +1,11 @@
-use super::ACTIONS;
+use super::{ACTIONS, LANGUAGE, check_prompt, default_prompt, tidy_prompt};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs, io::Write, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs,
+    io::Write,
+    path::Path,
+};
 type Check<T> = Result<T, &'static str>;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -52,6 +57,11 @@ pub struct Preferences {
     pub language: String,
     pub excluded: Vec<String>,
     pub saved: Vec<Saved>,
+    /// Prompts rewritten for built-in actions, by action id; only those that differ from the
+    /// default. Left out of the file while empty, so files from before it load and are written
+    /// unchanged. An id this build doesn't offer is kept but never used.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub prompts: BTreeMap<String, String>,
     pub wheel: Vec<String>,
     pub list: bool,
     pub appearance: String,
@@ -118,7 +128,7 @@ impl Ai {
 }
 /// The most AIs the list holds.
 pub const MOST_AIS: usize = 32;
-/// An AI id: short, lowercase letters, digits and dashes.
+/// An AI or action id as the file keeps them: short, lowercase letters, digits and dashes.
 fn ai_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 32
@@ -155,6 +165,7 @@ impl Default for Preferences {
             language: String::new(),
             excluded: vec![],
             saved: vec![],
+            prompts: BTreeMap::new(),
             wheel: ACTIONS[2..10].iter().map(|a| a.0.to_owned()).collect(),
             list: false,
             appearance: "System".into(),
@@ -205,12 +216,13 @@ impl Preferences {
                 if !language(lang) {
                     return Err("Choose a language");
                 }
-                format!("Translate into {lang}")
+                self.prompt("translate")
+                    .unwrap_or_default()
+                    .replace(LANGUAGE, lang)
             }
-            _ => ACTIONS
-                .iter()
-                .find(|a| a.0 == id)
-                .map(|a| a.2.to_owned())
+            _ => self
+                .prompt(id)
+                .map(str::to_owned)
                 .or_else(|| {
                     self.saved
                         .iter()
@@ -223,6 +235,28 @@ impl Preferences {
             return Err("Enter a shorter, nonempty instruction");
         }
         Ok(value)
+    }
+    /// The prompt a built-in action runs with: the person's own when they rewrote it. `None` for
+    /// actions whose prompt can't be rewritten.
+    pub fn prompt(&self, id: &str) -> Option<&str> {
+        let default = default_prompt(id)?;
+        Some(self.prompts.get(id).map_or(default, String::as_str))
+    }
+    /// Whether the person rewrote this built-in action's prompt.
+    pub fn edited(&self, id: &str) -> bool {
+        default_prompt(id).is_some() && self.prompts.contains_key(id)
+    }
+    /// Keeps `text` as the prompt for built-in action `id`, or forgets it when it's the default.
+    pub fn set_prompt(&mut self, id: &str, text: &str) -> Check<()> {
+        let default = default_prompt(id).ok_or("Action unavailable")?;
+        let text = tidy_prompt(text);
+        check_prompt(id, &text)?;
+        if text == default {
+            self.prompts.remove(id);
+        } else {
+            self.prompts.insert(id.into(), text);
+        }
+        Ok(())
     }
     pub fn unpin(&mut self, id: &str) {
         if let Some(i) = self.wheel.iter().position(|key| key == id) {
@@ -293,6 +327,14 @@ impl Preferences {
             {
                 return Err("Check saved action details");
             }
+        }
+        // Ids are checked for form only, so a file from a build that offers more actions loads.
+        if self.prompts.len() > 32
+            || self.prompts.iter().any(|(id, text)| {
+                !ai_id(id) || tidy_prompt(text) != *text || check_prompt(id, text).is_err()
+            })
+        {
+            return Err("Check edited prompts");
         }
         let available = self.actions();
         let known = |id: &str| available.iter().any(|a| a.0 == id);
