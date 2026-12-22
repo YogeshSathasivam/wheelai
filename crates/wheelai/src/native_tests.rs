@@ -415,3 +415,37 @@ fn the_actions_page_adds_moves_and_removes_wheel_actions() {
     assert_eq!(s.status, "The wheel needs at least one action");
     assert!(s.settings.actions().iter().any(|a| a.0 == "grammar"));
 }
+/// A window that never stops drawing never gives its graphics memory back, so a page may not
+/// keep an endless loop. Spinners are the exception: they end with the work they wait for.
+#[test]
+fn every_page_comes_to_rest() {
+    use ai::Kind;
+    for tab in [
+        Tab::Home,
+        Tab::Actions,
+        Tab::Ai,
+        Tab::Usage,
+        Tab::Shortcuts,
+        Tab::Settings,
+        Tab::About,
+    ] {
+        for (done, paused) in [(true, false), (true, true), (false, false)] {
+            let (mut s, _dir) = scratch_state();
+            s.settings.onboarding_done = done;
+            s.settings.ais = vec![wheelai_core::Ai::new(Kind::Codex.id())];
+            s.links[Kind::Codex.index()] = ready("gpt-6-luna", None);
+            (s.trusted, s.paused, s.tab) = (done, paused, tab);
+            s.login = login::Login::Off;
+            let mut r = rune::Runtime::new(s, views::view, (1200., 860.), rune::Env::new(true, 1.));
+            r.frame(0.);
+            for _ in 0..360 {
+                r.frame(1. / 60.);
+            }
+            let page = tab as usize;
+            assert!(
+                !r.animating(),
+                "page {page}, set up {done}, paused {paused}"
+            );
+        }
+    }
+}
