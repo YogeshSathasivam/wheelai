@@ -30,6 +30,9 @@ impl Fix {
             "Gemini",
             "OpenAI",
             "Anthropic",
+            "the ant app",
+            "ant signature",
+            "ant auth login",
             "Mistral",
             "DeepSeek",
             "xAI",
@@ -253,6 +256,10 @@ mod tests {
             "Your Cloudflare key was refused",
             "Add your service's details",
             "Your service is unreachable. Check your connection.",
+            "Sign in to Anthropic",
+            "Install the ant app",
+            "ant signature verification failed",
+            "Finish signing in in Terminal with ant auth login",
         ] {
             assert_eq!(Fix::of(msg), Some(Fix::Ai), "{msg}");
         }

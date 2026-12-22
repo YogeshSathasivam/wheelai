@@ -144,6 +144,41 @@ fn tired_ais_wait_while_another_can_run() {
     assert_eq!(kinds(&s), [Codex]);
 }
 #[test]
+fn the_anthropic_sign_in_stands_beside_the_key_and_leaves_it_alone() {
+    use ai::Kind::{Anthropic, AnthropicSignIn};
+    let (mut s, _dir) = scratch_state();
+    s.settings.free_first = false;
+    // `ant` isn't asked for anything until the sign-in is on the list.
+    s.settings.ais = vec![wheelai_core::Ai::new(Anthropic.id())];
+    assert!(s.looked_at(Anthropic) && !s.looked_at(AnthropicSignIn));
+    s.settings.ais = vec![
+        wheelai_core::Ai::new(AnthropicSignIn.id()),
+        wheelai_core::Ai::new(Anthropic.id()),
+    ];
+    assert_eq!(s.looked_at(AnthropicSignIn), AnthropicSignIn.offered());
+    let kinds = |s: &State| {
+        s.route()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.0)
+            .collect::<Vec<_>>()
+    };
+    // Signed out, it hands actions to the key below it.
+    s.links[AnthropicSignIn.index()] = providers::Link::Failed("Sign in to Anthropic");
+    s.links[Anthropic.index()] = ready("claude-haiku-5-5", None);
+    assert_eq!(kinds(&s), [Anthropic]);
+    s.links[AnthropicSignIn.index()] = ready("claude-haiku-5-5", None);
+    if AnthropicSignIn.offered() {
+        assert_eq!(kinds(&s), [AnthropicSignIn, Anthropic]);
+    } else {
+        assert_eq!(s.listed(), [Anthropic]);
+    }
+    // Taking it off the list keeps the key entry as it was.
+    s.remove_ai(AnthropicSignIn);
+    assert_eq!(s.listed(), [Anthropic]);
+    assert!(matches!(s.link(Anthropic), providers::Link::Ready(_)));
+}
+#[test]
 fn a_reset_reads_in_hours_and_minutes() {
     use crate::ai_page::wait;
     let now = ai::now();

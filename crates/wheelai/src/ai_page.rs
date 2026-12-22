@@ -12,6 +12,7 @@ pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
         Kind::Codex | Kind::OpenAi => &CODEX,
         Kind::Copilot => &COPILOT,
         Kind::Gemini | Kind::Antigravity => &GOOGLE,
+        Kind::AnthropicSignIn => &crate::icons::TERMINAL,
         Kind::OpenRouter | Kind::Azure | Kind::Cloudflare | Kind::Compatible => &CLOUD,
         Kind::Groq | Kind::Anthropic | Kind::Mistral | Kind::DeepSeek | Kind::Xai => {
             &crate::icons::KEY
@@ -162,7 +163,7 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     } else if let Link::Failed(e) = s.link(kind) {
         if let Some(setup) = setup(kind, e) {
             instructions(p, kind, setup)
-        } else if let Some(n) = version_note(kind, e) {
+        } else if let Some(n) = version_note(kind, e).or_else(|| shared_note(kind, e)) {
             note(p, n).pl(44.).pr(14.).pb(14.)
         } else {
             return row;
@@ -174,6 +175,12 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .key(format!("provider-{}", kind.id()))
         .child(row)
         .child(under.ml(if of > 1 { GRIP_W } else { 0. }))
+}
+/// What signing in to Anthropic through `ant` also does, said before the person signs in.
+fn shared_note(kind: Kind, e: &str) -> Option<String> {
+    (kind == Kind::AnthropicSignIn && e.starts_with("Sign in")).then(|| {
+        "Signing in here signs in the ant app itself, which Anthropic's other tools on this Mac share. Use is billed to your Claude Console organization.".to_string()
+    })
 }
 /// How far the drag handle moves a row's name along.
 const GRIP_W: f32 = 28.;
@@ -348,7 +355,7 @@ pub fn page(s: &State, p: Paint) -> Page {
         ));
     let more: Vec<El> = Kind::ALL
         .into_iter()
-        .filter(|k| !listed.contains(k))
+        .filter(|k| k.offered() && !listed.contains(k))
         .map(|k| addable(p, k))
         .collect();
     if !more.is_empty() {

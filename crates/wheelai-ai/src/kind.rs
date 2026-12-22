@@ -4,7 +4,7 @@
 /// How someone reaches an AI.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Door {
-    /// The maker's own command-line app, signed in with the user's plan.
+    /// The maker's own command-line app, signed in with the user's account.
     App,
     /// A sign-in in the browser that hands WheelAI a key.
     Account,
@@ -63,6 +63,7 @@ pub enum Kind {
     Gemini,
     OpenAi,
     Anthropic,
+    AnthropicSignIn,
     Mistral,
     DeepSeek,
     Xai,
@@ -72,7 +73,7 @@ pub enum Kind {
 }
 impl Kind {
     /// Every AI, in the order the AI page offers them.
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 15] = [
         Kind::Codex,
         Kind::Copilot,
         Kind::Antigravity,
@@ -81,6 +82,7 @@ impl Kind {
         Kind::Gemini,
         Kind::OpenAi,
         Kind::Anthropic,
+        Kind::AnthropicSignIn,
         Kind::Mistral,
         Kind::DeepSeek,
         Kind::Xai,
@@ -102,6 +104,7 @@ impl Kind {
             Kind::Gemini => "gemini",
             Kind::OpenAi => "openai",
             Kind::Anthropic => "anthropic",
+            Kind::AnthropicSignIn => "anthropic-signin",
             Kind::Mistral => "mistral",
             Kind::DeepSeek => "deepseek",
             Kind::Xai => "xai",
@@ -120,6 +123,7 @@ impl Kind {
             Kind::Gemini => "Google Gemini",
             Kind::OpenAi => "OpenAI",
             Kind::Anthropic => "Anthropic",
+            Kind::AnthropicSignIn => "Anthropic sign-in",
             Kind::Mistral => "Mistral",
             Kind::DeepSeek => "DeepSeek",
             Kind::Xai => "xAI Grok",
@@ -132,9 +136,14 @@ impl Kind {
     pub fn from_id(id: &str) -> Option<Self> {
         Kind::ALL.into_iter().find(|k| k.id() == id)
     }
+    /// Whether this system can use it. Anthropic's `ant` app has no signed Windows build yet, so
+    /// the Anthropic sign-in is offered only on macOS.
+    pub fn offered(self) -> bool {
+        self != Kind::AnthropicSignIn || cfg!(target_os = "macos")
+    }
     pub fn door(self) -> Door {
         match self {
-            Kind::Codex | Kind::Copilot | Kind::Antigravity => Door::App,
+            Kind::Codex | Kind::Copilot | Kind::Antigravity | Kind::AnthropicSignIn => Door::App,
             Kind::OpenRouter => Door::Account,
             _ => Door::Key,
         }
@@ -156,7 +165,7 @@ impl Kind {
             Kind::OpenRouter => "OpenRouter and the model's maker",
             Kind::Groq => "Groq",
             Kind::Gemini | Kind::Antigravity => "Google",
-            Kind::Anthropic => "Anthropic",
+            Kind::Anthropic | Kind::AnthropicSignIn => "Anthropic",
             Kind::Mistral => "Mistral AI",
             Kind::DeepSeek => "DeepSeek, in China",
             Kind::Xai => "xAI",
@@ -216,7 +225,12 @@ impl Kind {
                 "A free allowance on some models. On the free tier, Google may use your text to improve its products."
             }
             Kind::OpenAi => "Pay per use, billed apart from ChatGPT plans.",
-            Kind::Anthropic => "Claude, pay per use, billed apart from Claude plans.",
+            Kind::Anthropic => {
+                "Claude, pay per use with an API key, billed apart from Claude plans."
+            }
+            Kind::AnthropicSignIn => {
+                "Claude, pay per use through your Claude Console sign-in in the ant app. No key needed. Billed apart from Claude plans."
+            }
             Kind::Mistral => "Pay per use, from Mistral AI in France.",
             Kind::DeepSeek => {
                 "Low prices, pay per use. DeepSeek keeps your text on its servers in China."
@@ -256,6 +270,23 @@ mod tests {
             assert_eq!(Kind::from_id(k.id()), Some(k));
         }
         assert_eq!(Kind::from_id("future-ai"), None);
+    }
+    #[test]
+    fn the_anthropic_sign_in_is_an_app_billed_per_use() {
+        let k = Kind::AnthropicSignIn;
+        assert_eq!(
+            (k.door(), k.billing("claude-haiku-5-5")),
+            (Door::App, Billing::PerUse)
+        );
+        assert_eq!(k.company(), Kind::Anthropic.company());
+        assert!(k.key_page().is_none() && k.ask().is_none());
+        assert_eq!(k.offered(), cfg!(target_os = "macos"));
+        assert!(
+            Kind::ALL
+                .iter()
+                .filter(|k| **k != Kind::AnthropicSignIn)
+                .all(|k| k.offered())
+        );
     }
     #[test]
     fn handover_only_when_unanswered() {

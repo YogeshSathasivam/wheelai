@@ -476,6 +476,39 @@ const SCENES: &[Scene] = &[
             s.links[k.index()] = providers::Link::Failed("Install Codex")
         }
     }),
+    // The Anthropic sign-in, signed out, with an Anthropic key below it as its backup.
+    ("anthropic-signin", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["anthropic-signin", "anthropic"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        let model = ai::Model {
+            id: "claude-haiku-5-5".into(),
+            name: "Claude Haiku 5.5".into(),
+            detail: String::new(),
+            cost: 0,
+            efforts: vec![],
+        };
+        s.links[ai::Kind::AnthropicSignIn.index()] =
+            providers::Link::Failed("Sign in to Anthropic");
+        s.links[ai::Kind::Anthropic.index()] = providers::Link::Ready(ai::Account {
+            label: "Key ending 1234".into(),
+            models: vec![model],
+            usage: None,
+        });
+        #[cfg(debug_assertions)]
+        providers::preview(s)
+    }),
+    // The Anthropic sign-in with no `ant` app installed yet.
+    ("anthropic-install", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["codex", "anthropic-signin"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        s.links[ai::Kind::AnthropicSignIn.index()] = providers::Link::Failed("Install the ant app");
+        #[cfg(debug_assertions)]
+        providers::preview(s)
+    }),
     // A free OpenRouter account first, with a Groq key being pasted as its backup.
     ("keys", |s| {
         s.tab = Tab::Ai;

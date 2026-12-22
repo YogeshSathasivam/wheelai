@@ -10,6 +10,8 @@ use rune::{El, Tx, col, row, text};
 /// `wheelai-ai` looks. On Windows, the makers' installers and WinGet put it where it looks there.
 /// npm installs aren't the signed native builds, so they aren't offered.
 pub struct Setup {
+    /// The app being installed, as the watching line names it.
+    pub app: &'static str,
     pub lead: &'static str,
     pub ways: &'static [(&'static str, &'static str)],
     pub docs: &'static str,
@@ -22,6 +24,7 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
     }
     Some(match kind {
         Kind::Codex => Setup {
+            app: "Codex",
             lead: if unsigned {
                 "This copy of Codex isn't OpenAI's signed build, as an npm install isn't. Install it one of these ways instead."
             } else {
@@ -37,6 +40,7 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
             docs: "https://github.com/openai/codex#quickstart",
         },
         Kind::Copilot => Setup {
+            app: "GitHub Copilot",
             lead: if unsigned {
                 "This copy of Copilot isn't GitHub's signed build, as an npm install isn't. Install it one of these ways instead."
             } else {
@@ -52,6 +56,7 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
             docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
         },
         Kind::Antigravity => Setup {
+            app: "Google Antigravity",
             lead: if unsigned {
                 "This copy of Antigravity isn't Google's signed build. Install it this way instead."
             } else {
@@ -62,6 +67,22 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
                 "curl -fsSL https://antigravity.google/cli/install.sh | bash",
             )],
             docs: "https://antigravity.google/docs/cli",
+        },
+        Kind::AnthropicSignIn => Setup {
+            app: "the ant app",
+            lead: if unsigned {
+                "WheelAI found a program named ant that isn't Anthropic's signed build, such as Apache Ant or a go install build. Install Anthropic's one of these ways."
+            } else {
+                "Run one of these in Terminal. WheelAI notices ant by itself, then you can sign in here."
+            },
+            ways: &[
+                (
+                    "Anthropic's installer",
+                    "curl -fsSL https://platform.claude.com/install/ant.sh | sh",
+                ),
+                ("Homebrew", "brew install anthropics/tap/ant"),
+            ],
+            docs: "https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart",
         },
         _ => return None,
     })
@@ -75,6 +96,7 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
     }
     Some(match kind {
         Kind::Codex => Setup {
+            app: "Codex",
             lead: if unsigned {
                 "This copy of Codex isn't OpenAI's signed build. Install it one of these ways instead."
             } else if old {
@@ -92,6 +114,7 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
             docs: "https://github.com/openai/codex#quickstart",
         },
         Kind::Copilot => Setup {
+            app: "GitHub Copilot",
             lead: if unsigned {
                 "This copy of Copilot isn't GitHub's signed build. Install it this way instead."
             } else {
@@ -101,6 +124,7 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
             docs: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
         },
         Kind::Antigravity => Setup {
+            app: "Google Antigravity",
             lead: if unsigned {
                 "This copy of Antigravity isn't Google's signed build. Install it this way instead."
             } else {
@@ -142,7 +166,11 @@ impl State {
             self.retried = Instant::now();
         }
         let listed = self.listed();
-        for kind in Kind::ALL {
+        let kinds: Vec<Kind> = Kind::ALL
+            .into_iter()
+            .filter(|k| self.looked_at(*k))
+            .collect();
+        for kind in kinds {
             let link = self.link(kind);
             if !installable(link) && !(retry && listed.contains(&kind) && passing(link)) {
                 continue;
@@ -217,7 +245,7 @@ pub fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
             .center_y()
             .child(spinner(p, 12.))
             .child(
-                note(p, format!("Watching for {}…", kind.name()))
+                note(p, format!("Watching for {}…", setup.app))
                     .grow(1.)
                     .shrink(),
             )
@@ -259,6 +287,10 @@ mod tests {
                 Kind::Antigravity,
                 "Antigravity signature verification failed",
             ),
+            #[cfg(not(windows))]
+            (Kind::AnthropicSignIn, "Install the ant app"),
+            #[cfg(not(windows))]
+            (Kind::AnthropicSignIn, "ant signature verification failed"),
         ] {
             assert!(setup(kind, e).is_some(), "{e}");
             assert!(installable(&Link::Failed(e)));
@@ -272,7 +304,7 @@ mod tests {
         // Only the makers' installers and package managers: never npm, which isn't the signed build.
         for kind in Kind::ALL {
             let Some(s) = setup(kind, "Install the CLI") else {
-                assert_ne!(kind.door(), ai::Door::App, "{kind:?}");
+                assert!(kind.door() != ai::Door::App || !kind.offered(), "{kind:?}");
                 continue;
             };
             assert!(!s.ways.is_empty());

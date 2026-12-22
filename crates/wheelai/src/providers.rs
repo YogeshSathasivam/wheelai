@@ -36,9 +36,19 @@ impl State {
             return preview(self);
         }
         self.resting = Default::default();
-        for kind in Kind::ALL {
+        let kinds: Vec<Kind> = Kind::ALL
+            .into_iter()
+            .filter(|k| self.looked_at(*k))
+            .collect();
+        for kind in kinds {
             self.refresh(kind)
         }
+    }
+    /// Whether WheelAI may look at this AI before the person adds it. Anthropic's `ant` app is
+    /// asked for a token only once the Anthropic sign-in is on the list, since asking can renew
+    /// a sign-in that other tools share.
+    pub fn looked_at(&self, kind: Kind) -> bool {
+        kind.offered() && (kind != Kind::AnthropicSignIn || self.listed().contains(&kind))
     }
     /// Reads where this AI stands. One that's ready stays usable while it's read again.
     pub fn refresh(&mut self, kind: Kind) {
@@ -77,12 +87,13 @@ impl State {
             });
         });
     }
-    /// The AIs in the user's order. One this build doesn't know is skipped.
+    /// The AIs in the user's order. One this build doesn't know, or can't use here, is skipped.
     pub fn listed(&self) -> Vec<Kind> {
         self.settings
             .ais
             .iter()
             .filter_map(|a| Kind::from_id(&a.id))
+            .filter(|k| k.offered())
             .collect()
     }
     /// The AI that runs actions while it can.
