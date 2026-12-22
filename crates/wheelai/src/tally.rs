@@ -5,7 +5,7 @@
 //! counts are kept; the text, the answer and any typed instruction never reach the file.
 use super::*;
 use std::time::SystemTime;
-use wheelai_core::{Attempt, Kept, Outcome, Run, Start, Stats, Unread};
+use wheelai_core::{Attempt, Kept, Outcome, Run, Source, Start, Stats, Unread, kind_of};
 
 /// How often counts are written while WheelAI runs.
 const SAVE_EVERY: Duration = Duration::from_secs(15);
@@ -36,6 +36,8 @@ struct Going {
     words_in: u32,
     /// Words in a result offered to copy, counted once it's copied.
     words_out: u32,
+    /// The app the selection is in; Try it has none.
+    app: Option<Source>,
 }
 /// Today's local date as usage keys it.
 pub fn today() -> String {
@@ -116,6 +118,12 @@ impl State {
             began,
             words_in: words(text),
             words_out: 0,
+            app: self
+                .pending
+                .as_ref()
+                .filter(|_| self.local.is_none())
+                .and_then(|t| t.source())
+                .cloned(),
         })
     }
     /// The run under way ended; `answer` is the result written or offered, if any.
@@ -126,6 +134,8 @@ impl State {
         if !self.counting() {
             return;
         }
+        let kind = g.app.as_ref().map(|a| kind_of(&g.action, &a.id));
+        let app = g.app.as_ref().filter(|_| self.settings.count_apps);
         let run = Run {
             action: &g.action,
             outcome,
@@ -135,6 +145,8 @@ impl State {
             pick_ms: g.pick_ms,
             done_ms: ms(g.began.elapsed()),
             language: &g.language,
+            app,
+            kind,
         };
         let kept = self.tally.stats.record(&today(), &run);
         if outcome == Outcome::Replaced {
@@ -161,6 +173,11 @@ impl State {
             Outcome::Refused
         };
         self.count_end(outcome, None)
+    }
+    /// Removes the apps already counted, keeping everything else.
+    pub fn forget_apps(&mut self) {
+        self.tally.stats.forget_apps();
+        self.tally.dirty = true
     }
     /// Each AI's part in a run: answered and how long it took, couldn't, or was turned down. A
     /// cancelled try counts for no AI.

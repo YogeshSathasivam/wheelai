@@ -22,6 +22,7 @@ mod tally;
 mod tips;
 mod ui;
 mod update;
+mod usage_apps;
 mod usage_page;
 mod views;
 mod welcome;
@@ -137,6 +138,10 @@ struct State {
     tally: tally::Tally,
     /// Which period the Usage page shows: an index into `usage_page::SPANS`.
     usage_span: usize,
+    /// The kind of text whose Try › tip is open on the Usage page.
+    usage_tip: Option<wheelai_core::Kind>,
+    /// Whether the Usage page lists every app.
+    usage_all_apps: bool,
 }
 impl State {
     fn new() -> Self {
@@ -219,6 +224,8 @@ impl State {
             glyph: glyph::Glyph::Idle,
             tally: tally::Tally::load(folder),
             usage_span: 1,
+            usage_tip: None,
+            usage_all_apps: false,
             settings,
         }
     }
@@ -276,6 +283,10 @@ impl State {
         self.tab = tab;
         // So apps kept out by bundle ID show by name; the folders are read once per launch.
         if tab == Tab::Settings && self.apps.list.is_empty() && !self.settings.excluded.is_empty() {
+            self.load_apps()
+        }
+        // The Usage page shows each app with its icon.
+        if tab == Tab::Usage && self.apps.list.is_empty() && self.tally.stats.has_apps() {
             self.load_apps()
         }
         self.status.clear()
@@ -478,6 +489,25 @@ const SCENES: &[Scene] = &[
     ("usage-off", |s| {
         s.tab = Tab::Usage;
         s.settings.keep_usage = false;
+        #[cfg(debug_assertions)]
+        usage_page::preview(s)
+    }),
+    // Its apps and kinds of text: a Try › tip open and every app listed, then apps not counted.
+    ("usage-apps", |s| {
+        s.tab = Tab::Usage;
+        s.usage_tip = Some(wheelai_core::Kind::Code);
+        s.usage_all_apps = true;
+        #[cfg(debug_assertions)]
+        usage_page::preview(s);
+        // No code yet, so Code offers its tip.
+        let st = &mut s.tally.stats;
+        for d in st.days.values_mut().chain([&mut st.total]) {
+            d.kinds.remove("code");
+        }
+    }),
+    ("usage-no-apps", |s| {
+        s.tab = Tab::Usage;
+        s.settings.count_apps = false;
         #[cfg(debug_assertions)]
         usage_page::preview(s)
     }),

@@ -111,7 +111,7 @@ impl State {
 }
 
 /// The app's icon, or a soft square while it's drawn (or for a name typed by hand).
-fn app_icon(s: &State, p: Paint, id: Option<&str>) -> El {
+pub(crate) fn app_icon(s: &State, p: Paint, id: Option<&str>) -> El {
     match id.and_then(|id| s.apps.icons.get(id)) {
         Some(px) => el().size(28., 28.).pixels(px).a11y_hidden(),
         None => el()

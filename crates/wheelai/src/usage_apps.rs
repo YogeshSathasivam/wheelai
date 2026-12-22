@@ -1,0 +1,269 @@
+//! The Usage page's apps and kinds of text: What you rewrite, one bar split by kind with a row
+//! for each, and Where you use it, the apps results went to with their own icons. The kind comes
+//! from the app (`wheelai_core::kind_of`), never from the text.
+use super::*;
+use crate::ui::*;
+use crate::usage_page::{action_name, commas, tally_bar};
+use rune::{Color, El, col, el, oklch, row, text};
+use wheelai_core::{AppTally, Day, Kind};
+
+/// Apps shown before Show all.
+const FIRST_APPS: usize = 8;
+
+/// Each kind's colour in the bar: the same lightness, so none stands out, and at least 3:1
+/// against the card (checked below). Each row also has the kind's icon, so colour is never the
+/// only cue.
+pub fn kind_colour(p: Paint, k: Kind) -> Color {
+    let l = if p.dark { 0.76 } else { 0.56 };
+    let (c, h) = match k {
+        Kind::Prompts => (0.14, 295.),
+        Kind::Messages => (0.12, 245.),
+        Kind::Emails => (0.15, 35.),
+        Kind::Documents => (0.11, 180.),
+        Kind::Code => (0.14, 140.),
+        Kind::Browser => (0.13, 80.),
+        Kind::Other => (0., 0.),
+    };
+    oklch(l, c, h)
+}
+fn kind_icon(k: Kind) -> &'static rune::Icon {
+    match k {
+        Kind::Prompts => &ROBOT,
+        Kind::Messages => &CHAT,
+        Kind::Emails => &MAIL,
+        Kind::Documents => &FILE_TEXT,
+        Kind::Code => &CODE,
+        Kind::Browser => &GLOBE,
+        Kind::Other => &DOTS,
+    }
+}
+/// Where to try a kind with nothing yet, for Try ›.
+fn try_in(k: Kind) -> &'static str {
+    let mac = cfg!(target_os = "macos");
+    match k {
+        Kind::Prompts => "Select a prompt in ChatGPT or Claude, then press",
+        Kind::Messages => "Select a message in Slack or Teams, then press",
+        Kind::Emails if mac => "Select a reply in Mail or Outlook, then press",
+        Kind::Emails => "Select a reply in Outlook, then press",
+        Kind::Documents if mac => "Select a paragraph in Notes or Word, then press",
+        Kind::Documents => "Select a paragraph in Word or Notepad, then press",
+        Kind::Code => "Select a code comment or a commit message, then press",
+        Kind::Browser | Kind::Other => "",
+    }
+}
+/// A kind's colour as a small square.
+fn swatch(p: Paint, k: Kind) -> El {
+    el().size(10., 10.)
+        .radius(3.)
+        .fill(kind_colour(p, k))
+        .a11y_hidden()
+}
+
+/// What you rewrite: one bar split by kind, then each kind's share. Kinds with nothing yet
+/// offer Try ›, except In a browser and Other.
+pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
+    let counts: Vec<(Kind, u32)> = Kind::ALL
+        .into_iter()
+        .map(|k| (k, d.kinds.get(k.id()).copied().unwrap_or(0)))
+        .collect();
+    let total: u32 = counts.iter().map(|c| c.1).sum();
+    if total == 0 {
+        return el();
+    }
+    let share = |n: u32| ((n as f32 / total as f32) * 100.).round().max(1.) as u32;
+    let said: Vec<String> = counts
+        .iter()
+        .filter(|c| c.1 > 0)
+        .map(|(k, n)| format!("{} {}%", k.name(), share(*n)))
+        .collect();
+    let mut bar = row().h(10.).gap(2.);
+    for (k, n) in counts.iter().filter(|c| c.1 > 0) {
+        bar = bar.child(
+            el().h_full()
+                .grow(*n as f32)
+                .min_w(4.)
+                .radius(3.)
+                .fill(kind_colour(p, *k)),
+        )
+    }
+    let mut rows = vec![
+        col()
+            .px(14.)
+            .py(12.)
+            .role("img")
+            .label(said.join(", "))
+            .child(bar.a11y_hidden()),
+    ];
+    for (k, n) in counts {
+        let tip = try_in(k);
+        if n > 0 {
+            let percent = row().gap(8.).center_y().child(swatch(p, k)).child(
+                text(format!("{}%", share(n)))
+                    .font(LABEL)
+                    .color(p.t.text)
+                    .min_w(36.),
+            );
+            rows.push(icon_item(p, kind_icon(k), k.name(), "", percent).key(k.id()))
+        } else if !tip.is_empty() {
+            let open = s.usage_tip == Some(k);
+            let mut r = icon_item(
+                p,
+                kind_icon(k),
+                k.name(),
+                "",
+                button(
+                    p,
+                    if open { "Hide" } else { "Try ›" },
+                    move |s: &mut State| s.usage_tip = if open { None } else { Some(k) },
+                ),
+            );
+            if open {
+                r = col().child(r).child(
+                    row()
+                        .px(14.)
+                        .pb(10.)
+                        .gap(8.)
+                        .center_y()
+                        .wrap()
+                        .child(note(p, tip))
+                        .child(keycaps(p, &views::binding(s, "wheel"))),
+                )
+            }
+            rows.push(r.key(k.id()))
+        }
+    }
+    if d.kinds.get(Kind::Browser.id()).is_some_and(|n| *n > 0) {
+        rows.push(col().px(14.).py(10.).child(note(
+            p,
+            "Browsers count as one: WheelAI doesn't look at which site you're on.",
+        )))
+    }
+    group(p, "kinds", "What you rewrite", rows)
+}
+
+/// Where you use it: the apps results went to, most first, each with its kind and top actions.
+pub fn apps(s: &State, p: Paint, d: &Day) -> El {
+    if !s.settings.count_apps {
+        return group(
+            p,
+            "apps",
+            "Where you use it",
+            [item(
+                p,
+                "Apps aren't counted",
+                "Turn on Count which apps, below, to see the apps you use WheelAI in.",
+                el(),
+            )],
+        );
+    }
+    let mut list: Vec<(&String, &AppTally)> =
+        d.apps.iter().filter(|(_, a)| a.results > 0).collect();
+    if list.is_empty() {
+        return el();
+    }
+    list.sort_by(|a, b| b.1.results.cmp(&a.1.results).then(a.1.name.cmp(&b.1.name)));
+    let most = list[0].1.results;
+    let more = list.len().saturating_sub(FIRST_APPS);
+    let shown = if s.usage_all_apps {
+        list.len()
+    } else {
+        FIRST_APPS
+    };
+    let mut rows: Vec<El> = list
+        .into_iter()
+        .take(shown)
+        .map(|(id, a)| {
+            let mut said = vec![];
+            if let Some(k) = Kind::from_id(&a.kind) {
+                said.push(k.name().to_string())
+            }
+            let mut by: Vec<_> = a.by.iter().filter(|(_, n)| **n > 0).collect();
+            by.sort_by(|x, y| y.1.cmp(x.1).then(x.0.cmp(y.0)));
+            said.extend(
+                by.iter()
+                    .take(2)
+                    .map(|(act, n)| format!("{} {}", action_name(s, act), commas(**n as u64))),
+            );
+            lead_item(
+                p,
+                apps::app_icon(s, p, Some(id)),
+                a.name.as_str(),
+                &said.join(" · "),
+                tally_bar(p, a.results, most),
+            )
+            .key(id.as_str())
+        })
+        .collect();
+    if more > 0 {
+        let all = s.usage_all_apps;
+        rows.push(item(
+            p,
+            if all {
+                "Showing every app".to_string()
+            } else {
+                format!("{more} more {}", if more == 1 { "app" } else { "apps" })
+            },
+            "",
+            button(
+                p,
+                if all { "Show fewer" } else { "Show all" },
+                move |s: &mut State| s.usage_all_apps = !all,
+            ),
+        ))
+    }
+    rows.push(item(
+        p,
+        "Keep WheelAI out of an app",
+        "Choose the apps in Settings ▸ Never use in.",
+        button(p, "Open Settings", |s: &mut State| s.go(Tab::Settings)),
+    ));
+    group(p, "apps", "Where you use it", rows)
+}
+/// Count which apps, and Forget apps once it's off.
+pub fn count_apps(s: &State, p: Paint) -> Vec<El> {
+    let on = s.settings.count_apps;
+    let mut rows = vec![item(
+        p,
+        "Count which apps",
+        if on {
+            "Notes the app each result went to, by its name. Kinds of text are counted either way."
+        } else {
+            "Off: kinds of text are still counted, but not which apps."
+        },
+        switch(p, "Count which apps", on, move |s: &mut State| {
+            s.change(|p| p.count_apps = !on)
+        }),
+    )];
+    if !on && s.tally.stats.has_apps() {
+        rows.push(item(
+            p,
+            "Forget apps",
+            "Removes the apps already counted and keeps everything else.",
+            button(p, "Forget apps", |s: &mut State| s.forget_apps()),
+        ))
+    }
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn kind_colours_stand_out_from_the_card() {
+        for dark in [false, true] {
+            let p = paint(if dark { "Dark" } else { "Light" }, false);
+            for k in Kind::ALL {
+                let r = crate::ui::tests::contrast(kind_colour(p, k), p.t.card, p.t.card);
+                assert!(r >= 3., "{} ({dark}): {r:.2}", k.name());
+            }
+        }
+    }
+    #[test]
+    fn every_kind_has_its_own_icon_and_a_tip_where_one_helps() {
+        let names: std::collections::HashSet<_> =
+            Kind::ALL.iter().map(|k| kind_icon(*k).name).collect();
+        assert_eq!(names.len(), Kind::ALL.len());
+        assert!(try_in(Kind::Browser).is_empty() && try_in(Kind::Other).is_empty());
+        assert!(try_in(Kind::Emails).ends_with("then press"));
+    }
+}

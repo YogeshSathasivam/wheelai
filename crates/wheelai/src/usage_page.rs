@@ -73,6 +73,8 @@ pub fn page(s: &State, p: Paint) -> Page {
         ))
     } else {
         page = page
+            .child(usage_apps::kinds(s, p, &span))
+            .child(usage_apps::apps(s, p, &span))
             .child(actions(s, p, &span))
             .child(ais(s, p, &span))
             .child(starts(p, &span))
@@ -363,42 +365,37 @@ fn time_saved(s: &State, p: Paint) -> El {
 /// The switch, and Clear.
 fn keep(s: &State, p: Paint) -> El {
     let on = s.settings.keep_usage;
-    group(
+    let mut rows = vec![item(
         p,
-        "keep",
-        "",
-        [
-            item(
-                p,
-                "Keep usage stats on this computer",
-                if on {
-                    "Counts only. Your text, the AI's answers and what you type are never kept."
-                } else {
-                    "Off: nothing new is counted. What's here stays until you clear it."
-                },
-                switch(p, "Keep usage stats", on, move |s: &mut State| {
-                    s.change(|p| p.keep_usage = !on)
-                }),
-            ),
-            item(
-                p,
-                "Clear usage",
-                "Starts counting again from today.",
-                danger(p, "Clear…", |s: &mut State, _: &mut Tx| {
-                    if s.status == CONFIRM {
-                        s.clear_usage();
-                        s.status = "Usage cleared".into()
-                    } else {
-                        s.status = CONFIRM.into()
-                    }
-                }),
-            ),
-        ],
-    )
+        "Keep usage stats on this computer",
+        if on {
+            "Counts only. Your text, the AI's answers and what you type are never kept."
+        } else {
+            "Off: nothing new is counted. What's here stays until you clear it."
+        },
+        switch(p, "Keep usage stats", on, move |s: &mut State| {
+            s.change(|p| p.keep_usage = !on)
+        }),
+    )];
+    rows.extend(usage_apps::count_apps(s, p));
+    rows.push(item(
+        p,
+        "Clear usage",
+        "Starts counting again from today.",
+        danger(p, "Clear…", |s: &mut State, _: &mut Tx| {
+            if s.status == CONFIRM {
+                s.clear_usage();
+                s.status = "Usage cleared".into()
+            } else {
+                s.status = CONFIRM.into()
+            }
+        }),
+    ));
+    group(p, "keep", "", rows)
 }
 
 /// A count with its bar, as long as its share of the top count.
-fn tally_bar(p: Paint, n: u32, most: u32) -> El {
+pub(crate) fn tally_bar(p: Paint, n: u32, most: u32) -> El {
     let share = n as f32 / most.max(1) as f32;
     let fill = if n == 0 { 0. } else { (BAR_W * share).max(4.) };
     row()
@@ -428,7 +425,7 @@ fn tally_bar(p: Paint, n: u32, most: u32) -> El {
                 .align(Align::End),
         )
 }
-fn action_name(s: &State, id: &str) -> String {
+pub(crate) fn action_name(s: &State, id: &str) -> String {
     let name = s.settings.name(id);
     if name.is_empty() {
         "Removed action".into()
@@ -484,7 +481,19 @@ pub fn comparison(words: u64) -> Option<String> {
 /// A month of sample use, so the page can be previewed: `wheelai --snap … --scene usage`.
 #[cfg(debug_assertions)]
 pub fn preview(s: &mut State) {
-    use wheelai_core::{Attempt, Outcome, Run, Start, Stats};
+    use wheelai_core::{Attempt, Outcome, Run, Source, Start, Stats, kind_of};
+    let apps = [
+        ("com.tinyspeck.slackmacgap", "Slack"),
+        ("com.apple.mail", "Mail"),
+        ("com.openai.codex", "ChatGPT"),
+        ("com.apple.Notes", "Notes"),
+        ("com.google.Chrome", "Google Chrome"),
+        ("com.microsoft.VSCode", "Visual Studio Code"),
+        ("com.microsoft.Word", "Microsoft Word"),
+        ("com.microsoft.teams2", "Microsoft Teams"),
+        ("com.figma.Desktop", "Figma"),
+    ]
+    .map(|(id, name)| Source::new(id, name));
     let today = tally::today();
     let now = day_number(&today).unwrap_or(0);
     let mut st = Stats::new(&day_key(now - 70));
@@ -526,6 +535,8 @@ pub fn preview(s: &mut State) {
                     } else {
                         ""
                     },
+                    app: Some(&apps[(i * 5 + back as usize) % apps.len()]),
+                    kind: Some(kind_of(id, &apps[(i * 5 + back as usize) % apps.len()].id)),
                 },
             );
             let by = if i % 9 == 8 { "openrouter" } else { "codex" };
@@ -553,6 +564,8 @@ pub fn preview(s: &mut State) {
                     pick_ms: 0,
                     done_ms: 2900,
                     language: "",
+                    app: None,
+                    kind: None,
                 },
             );
         }
