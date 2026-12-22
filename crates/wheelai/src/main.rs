@@ -7,6 +7,7 @@ mod glyph;
 mod icons;
 mod install;
 mod login;
+mod logos;
 mod mascot;
 #[cfg(test)]
 mod native_tests;

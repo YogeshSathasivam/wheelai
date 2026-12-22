@@ -637,4 +637,8 @@ fn about(s: &State, p: Paint) -> Page {
                 ),
             ],
         ))
+        .child(note(
+            p,
+            "AI names and logos belong to their owners and only show which service you're using. WheelAI isn't affiliated with them.",
+        ))
 }

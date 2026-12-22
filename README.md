@@ -253,7 +253,10 @@ Please report security issues privately, as [SECURITY.md](SECURITY.md) describes
 ## License
 
 [MIT](LICENSE). WheelAI is built with [Rune](https://github.com/anomalyco/rune), and its icons
-are [Phosphor Icons](https://phosphoricons.com) (MIT). It isn't affiliated with OpenAI, GitHub,
-OpenRouter, Groq, Google, Anthropic, Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
+are [Phosphor Icons](https://phosphoricons.com) (MIT). The AIs' logos come from
+[Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and
+[OpenRouter](https://openrouter.ai/brand). They belong to their owners and only show which service
+you're using. WheelAI isn't affiliated with OpenAI, GitHub, OpenRouter, Groq, Google, Anthropic,
+Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
 
 <p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a> · <a href="https://wheelai.yogeshdesign.com/">wheelai.yogeshdesign.com</a></p>

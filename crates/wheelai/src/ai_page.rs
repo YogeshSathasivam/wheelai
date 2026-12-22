@@ -1,24 +1,13 @@
 //! The AI page: the user's AIs in the order they run, and the ones they can add.
 use super::*;
 use crate::install::{instructions, setup, version_note};
+use crate::logos::logo;
 use crate::providers::{Link, ROW, cost_word};
 use crate::reorder::{List, Reorder};
 use crate::ui::*;
 use ai::{Account, Door, Kind};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
 
-pub fn glyph_for(kind: Kind) -> &'static rune::Icon {
-    match kind {
-        Kind::Codex | Kind::OpenAi => &CODEX,
-        Kind::Copilot => &COPILOT,
-        Kind::Gemini | Kind::Antigravity => &GOOGLE,
-        Kind::AnthropicSignIn => &crate::icons::TERMINAL,
-        Kind::OpenRouter | Kind::Azure | Kind::Cloudflare | Kind::Compatible => &CLOUD,
-        Kind::Groq | Kind::Anthropic | Kind::Mistral | Kind::DeepSeek | Kind::Xai => {
-            &crate::icons::KEY
-        }
-    }
-}
 /// A link that opens a web page.
 fn web_link(p: Paint, words: &'static str, name: String, url: &'static str) -> El {
     text(words)
@@ -256,7 +245,7 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .gap(12.)
         .center_y()
         .child(grip(p, kind, at, of))
-        .child(icon(glyph_for(kind), 18.).color(p.t.text))
+        .child(logo(p, kind, 20.))
         .child(
             col()
                 .gap(2.)
@@ -287,7 +276,7 @@ fn addable(p: Paint, kind: Kind) -> El {
         .py(8.)
         .gap(12.)
         .center_y()
-        .child(icon(glyph_for(kind), 18.).color(p.t.text))
+        .child(logo(p, kind, 20.))
         .child(
             col()
                 .gap(2.)

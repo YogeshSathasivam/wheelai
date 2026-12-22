@@ -405,10 +405,15 @@ fn ais(s: &State, p: Paint, d: &Day) -> El {
             if t.refused > 0 {
                 said.push(format!("Answer turned down {}", times(t.refused)))
             }
-            let glyph = kind.map_or(&SPARK, crate::ai_page::glyph_for);
-            icon_item(
+            // As wide as the chips on the lists above, so the names line up.
+            let mark = match kind {
+                Some(k) => crate::logos::logo(p, k, 20.),
+                None => glyph(p, &SPARK, 15.),
+            };
+            let lead = el().size(28., 28.).center().a11y_hidden().child(mark);
+            lead_item(
                 p,
-                glyph,
+                lead,
                 name,
                 &said.join(" · "),
                 tally_bar(p, t.answered, most),
