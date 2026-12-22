@@ -19,8 +19,10 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
 
 ## What WheelAI does to stay safe
 
-- **Text:** read only when you run an action, sent only to the AI you chose, never logged or
+- **Text:** read only when you run an action, sent only to the AI running it, never logged or
   stored. Password fields are never read.
+- **Usage counts:** the Usage page's numbers stay on your computer, in `usage.json`: counts, word
+  totals and the names of the apps you used WheelAI in, never your text. You can switch them off.
 - **Edits:** WheelAI replaces text only after checking that the field still holds what you
   selected, and fails closed on anything unexpected. It never sends messages or presses Enter,
   and never edits terminals, where a line break would run a command.
@@ -33,15 +35,20 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
 - **AI providers:** Codex and Copilot run with tools, web search and file access turned off, in a
   temporary folder. Antigravity has no switch that removes its tools, so it runs with rules that
   deny every file, command, web and MCP tool, its paid credits off, in a temporary folder deleted
-  after each action; WheelAI also stops any app the moment it tries a tool. You sign in with the
-  providers' own tools; WheelAI never handles their passwords or tokens. OpenRouter, Groq,
-  Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are reached only over
-  HTTPS at their official API addresses, through the system's `curl` with redirects refused, and
-  get only the instruction and the selected text, never tools. xAI is asked not to store the
+  after each action; WheelAI also stops any app the moment it tries a tool. You sign in to these
+  three with their own tools, and WheelAI never handles their passwords or tokens. OpenRouter,
+  Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are reached only over HTTPS at their
+  official API addresses, through the system's `curl` with redirects refused, and get only the
+  instruction and the selected text, never tools. OpenAI and xAI are asked not to store the
   request. Azure OpenAI, Cloudflare Workers AI and **Other** go to the address the user gives:
   `https://` only, with no name, password, query or fragment in it; Azure only at Azure's own
   host names, Cloudflare only at `api.cloudflare.com`. An **Other** service sees the text and the
   key, so the AI page says to use only one you trust.
+- **Anthropic sign-in (Mac):** you sign in through Anthropic's own `ant` app, and WheelAI runs it
+  only if it carries Anthropic's Developer ID signature. WheelAI asks `ant` for a short-lived
+  access token, keeps it in memory for ten minutes at most and sends it only to Anthropic's API.
+  The token is never saved, shown or logged. WheelAI never sees your password, never reads `ant`'s
+  files and never signs you out, since Anthropic's other tools share that sign-in.
 - **Keys:** a pasted key is checked with its provider, then kept in the macOS Keychain or Windows
   Credential Manager, never in the preferences file or a log. The field that takes it is masked
   and wiped from memory; the key travels to `curl` on standard input, not the command line.
@@ -50,9 +57,10 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
   time they're read. Removing an AI or resetting WheelAI deletes its key and address. Provider
   error text is never shown or logged.
 - **Updates:** downloaded only from this repository's GitHub releases over HTTPS, checked
-  against the release's SHA-256, bundle ID and version, and verified with `codesign`. When releases
-  are signed with the project certificate, an update must be signed with the same certificate as
-  the installed app, or it isn't installed.
+  against the release's SHA-256 and version. On a Mac the bundle ID and `codesign` signature are
+  checked too; on Windows, the Authenticode signature. When the installed app is signed with a
+  certificate, an update must come from the same signer, or it isn't installed. Windows releases
+  aren't signed yet, so there an update relies on HTTPS and the SHA-256.
 
 Things we'd especially like to hear about: ways to make WheelAI edit text the user didn't select,
 leak text or credentials, or install something that isn't a WheelAI release.
