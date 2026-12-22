@@ -2,6 +2,7 @@
 mod action_form;
 mod ai_page;
 mod apps;
+mod beat;
 mod glyph;
 mod icons;
 mod install;
@@ -101,6 +102,8 @@ struct State {
     job: Option<Arc<AtomicBool>>,
     stage: workflow::Stage,
     since: Instant,
+    /// When Orbit last blinked.
+    beaten: Instant,
     marker: Option<(Marker, Instant)>,
     floating_visible: bool,
     suppressed: bool,
@@ -213,6 +216,7 @@ impl State {
             job: None,
             stage: workflow::Stage::Hidden,
             since: Instant::now(),
+            beaten: Instant::now(),
             marker: None,
             floating_visible: false,
             suppressed: false,
@@ -745,7 +749,7 @@ fn main() {
                 if changed {
                     tx.animated()
                 }
-                changed
+                s.beat() || changed
             });
         }
     });

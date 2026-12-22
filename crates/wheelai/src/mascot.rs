@@ -454,9 +454,8 @@ fn eyes(mood: Mood, cheer: Cheer, still: bool, s: f32, u: f32) -> El {
             if still {
                 return eyes.shape(open(rx, ry));
             }
-            let blink = |b: &'static [Beat]| LoopSpec::sequence(Sequence::new(b).repeating());
-            eyes.child(layer(s).shape(open(rx, ry)).looping(blink(BLINK_OPEN)))
-                .child(layer(s).shape(shut()).looping(blink(BLINK_SHUT)))
+            let closed = || layer(s).shape(shut());
+            crate::beat::blink(eyes, layer(s).shape(open(rx, ry)), closed)
         }
     }
 }
@@ -492,7 +491,7 @@ fn sparkles(s: f32, u: f32, close: bool) -> El {
             cy - r
         )
     };
-    cue(
+    twinkle(
         s,
         if close {
             haloed(
@@ -510,8 +509,6 @@ fn sparkles(s: f32, u: f32, close: bool) -> El {
                 .fill_svg(&star(178., 62., 6.5), gold())
                 .fill_svg(&star(30., 150., 7.), gold())
         },
-        TWINKLE,
-        false,
     )
     .transition(
         Transition::scale(0.3)
@@ -539,7 +536,7 @@ fn hearts(s: f32, u: f32) -> El {
             cy + r * 0.9
         )
     };
-    cue(
+    twinkle(
         s,
         haloed(
             &[
@@ -550,8 +547,6 @@ fn hearts(s: f32, u: f32) -> El {
             coral(),
             u,
         ),
-        TWINKLE,
-        false,
     )
     .transition(
         Transition::scale(0.3)
@@ -560,15 +555,20 @@ fn hearts(s: f32, u: f32) -> El {
     )
     .enter_delay(0.3)
 }
-/// A mood's extra mark, which keeps moving while the mood lasts.
-/// A mark beside Orbit (a question mark, a drop, the z's) that moves on its own unless `still`.
-/// Each loop starts fully shown: Reduce Motion holds a loop's first pose, so the mark stays.
+/// Marks that twinkle for as long as a celebration lasts, which is a few seconds.
+fn twinkle(s: f32, shape: Shape) -> El {
+    layer(s)
+        .shape(shape)
+        .looping(LoopSpec::sequence(Sequence::new(TWINKLE).repeating()))
+}
+/// A mark beside Orbit (a question mark, a drop, the z's) that stirs every few seconds unless
+/// `still`. Its beats start and end fully shown, so it stays while Orbit rests.
 fn cue(s: f32, shape: Shape, beats: &'static [Beat], still: bool) -> El {
     let mark = layer(s).shape(shape);
     if still {
         mark
     } else {
-        mark.looping(LoopSpec::sequence(Sequence::new(beats).repeating()))
+        crate::beat::stir(mark, beats)
     }
 }
 
@@ -682,22 +682,6 @@ const BREATHE: &[Beat] = &[
     Beat::new(0.),
     Beat::new(0.8).scale(0.95),
     Beat::new(1.6).scale(1.),
-];
-const BLINK_OPEN: &[Beat] = &[
-    Beat::new(0.),
-    Beat::new(3.9),
-    Beat::new(3.96).opacity(0.).easing(Easing::LINEAR),
-    Beat::new(4.08).opacity(0.),
-    Beat::new(4.14).easing(Easing::LINEAR),
-    Beat::new(4.6),
-];
-const BLINK_SHUT: &[Beat] = &[
-    Beat::new(0.).opacity(0.),
-    Beat::new(3.9).opacity(0.),
-    Beat::new(3.96).easing(Easing::LINEAR),
-    Beat::new(4.08),
-    Beat::new(4.14).opacity(0.).easing(Easing::LINEAR),
-    Beat::new(4.6).opacity(0.),
 ];
 const TWINKLE: &[Beat] = &[
     Beat::new(0.),
