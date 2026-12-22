@@ -62,7 +62,7 @@ Windows contrast themes ask apps to use the system's colours.
 | --- | --- | --- |
 | Paste keys | ⌘V | Ctrl+V |
 | Return | return | Enter |
-| New line hint | ⇧ return for a new line | Shift+Enter for a new line |
+| Saving a prompt | ⌘Return | Ctrl+Enter |
 | List hint | ↑↓ choose · return translate · esc cancel | ↑↓ choose · Enter translate · Esc cancel |
 | Where it lives | menu bar | taskbar corner |
 | Shell | Terminal | PowerShell |
@@ -267,6 +267,8 @@ between providers follows the same rules.
   (`CredWriteW`, `CRED_PERSIST_LOCAL_MACHINE`), for the signed-in user only. The address for
   Azure, Cloudflare or Other sits next to it as `WheelAI/<id>-address`. Removing the AI or
   Settings ▸ Reset deletes them (`CredDeleteW`).
+- **Not offered on Windows:** the Anthropic sign-in, because Anthropic's `ant` app has no signed
+  Windows build. An Anthropic key works.
 - **OpenRouter sign-in** opens the default browser and waits up to five minutes on a one-time
   `localhost` port. Windows Firewall doesn't prompt for loopback listeners.
 - Codex's Windows 11 24H2 requirement doesn't apply: these AIs work on any Windows 11.
@@ -492,8 +494,9 @@ macOS.
 | H4 | Double Right Shift | Quick Rephrase with no wheel; same as macOS |
 | H5 | A per-action shortcut (e.g. Ctrl+Alt+S for Shorten) | Runs directly |
 | H6 | Floating button: select with the mouse, wait 350 ms, click Orbit | Wheel opens; the click doesn't take the caret (non-activating) |
-| H7 | Custom instruction: type into the overlay and press Enter | The overlay takes keys; on submit, focus returns to the source, then the edit happens |
-| H8 | Translate with no default language | Prompt list; Enter picks |
+| H7 | On the wheel, type a letter, then the rest of an action's name, and press Enter | Search opens with it and takes the keys; on Enter, focus returns to the source, then the edit happens |
+| H7a | On the wheel, choose Add | The wheel closes, the selection is untouched and WheelAI's window opens on Create action |
+| H8 | Translate with no default language | The language picker; Enter picks |
 | H9 | Try it box on Home | Local path, no UIA; identical |
 | H10 | Undo within the time limit | Restored; same checks |
 | H11 | Pause from the tray, then Resume | Same; the glyph sleeps |

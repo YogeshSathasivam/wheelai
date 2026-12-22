@@ -21,10 +21,10 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
    (`wheelai-platform/src/chromium.rs`). They also hide their focus while the overlay has the
    keyboard, so the selection still counts as current then. An edit, Undo included, first hands
    the keyboard back to the app and waits for the field to be focused again.
-2. **Choose.** The overlay (`panel.rs`) shows the wheel, a list or the instruction prompt. Quick
-   Rephrase and per-action shortcuts skip this step.
+2. **Choose.** The overlay (`panel.rs`) shows the wheel or its list form, and from there Search
+   or, for Translate, the language picker. Quick Rephrase and per-action shortcuts skip this step.
 3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to
-   the first AI in the person's list (`Settings::ais`), and moves down the list when one is
+   the first AI in the person's list (`Preferences::ais`), and moves down the list when one is
    missing, signed out, out of usage or offline. **Use free options first** (`free_first`) puts
    plans and free AIs ahead of paid keys without changing the saved order. An AI that hits a
    limit rests ten minutes, and a busy or unreachable one a minute (`State::rest`); `route`
@@ -36,10 +36,10 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
    Accessibility edits get a paste fallback (`wheelai-platform/src/paste.rs`) that restores the
    clipboard.
 5. **Undo.** The toast's Undo writes the original back under the same checks, for a few
-   seconds (Settings ▸ Undo available for). A coral ring round Orbit's face drains over that time, and the button counts
-   the seconds down (`State::tick` updates its `LiveText`, so the view isn't rebuilt). Status capsules show Orbit close
-   up (`Orbit::close_up`), its face filling the circle with the wedges' tips round the rim, so its
-   expression reads at capsule size.
+   seconds (Settings ▸ Undo available for). A coral ring round Orbit's face drains over that
+   time, and the button counts the seconds down (`State::tick` updates its `LiveText`, so the view
+   isn't rebuilt). Status capsules show Orbit close up (`Orbit::close_up`), its face filling the
+   circle with the wedges' tips round the rim, so its expression reads at capsule size.
 
 A message that has a known way forward offers it as a button and stays up for seven seconds:
 **Open AI settings** when an AI is missing, signed out, out of usage or unreachable, **Allow…**
@@ -94,7 +94,7 @@ credential files:
 what it keeps of a session. WheelAI offers the app no capabilities (no files, no terminal), and
 any tool call, plan, permission request, request from the app or unknown update ends the action
 and the process. One process per app stays warm, which keeps replies to about three seconds: it
-starts when the wheel or prompt opens, and a fresh session is prepared after each answer. It
+starts when the wheel opens, and a fresh session is prepared after each answer. It
 ends after two idle minutes, and is replaced after the recipe's number of actions: 25 for
 Copilot, one for Antigravity, whose replacement starts as soon as an answer arrives. Reading the
 account starts the app too, so only AIs on the list are checked (`State::looked_at`), and an app
@@ -122,19 +122,16 @@ address the user gives:
   JSON mode, narrowed to those its model search returns. Azure uses the deployment the user named,
   and **Other** the model the user named or the service's own list.
 - `api.rs` reads the account (OpenRouter's free uses left, "Key ending 1234", or "Signed in
-  with ant") and sends one
-  request with no tools and a JSON schema for the answer where the API takes one (plain JSON mode
+  with ant") and sends one request with no tools and a JSON schema for the answer where the API takes one (plain JSON mode
   for Groq's other models, DeepSeek, Cloudflare and Other). xAI goes through its Responses API.
   The Anthropic sign-in sends the Anthropic key entry's request with `Authorization: Bearer` and
   `anthropic-beta: oauth-2025-04-20` in place of `x-api-key`. OpenAI and xAI requests set
-  `store: false`; DeepSeek's thinking is off and it gets one retry if
-  it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
+  `store: false`; DeepSeek's thinking is off and it gets one retry if it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
   shown or logged. A missing address or model (404) hands the action to the next AI.
 
 **Looked at, not added** (checked December 2026). The list of AIs above is complete: by the
 owner's decision, no more providers are planned beyond the Anthropic sign-in, added December
-2026. These were looked at and left out, or wait
-for the reason given:
+2026. These were looked at and left out, or wait for the reason given:
 
 - **Claude Code:** Anthropic's terms are unclear on whether another app may drive a Claude plan
   through it. Claude is reached with an Anthropic key, or the Console sign-in in `ant`, instead.
@@ -169,7 +166,7 @@ for the reason given:
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
 | `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
-| `install.rs` | The install and update commands the AI page offers for Codex, Copilot and Antigravity |
+| `install.rs` | The install and update commands the AI page offers for Codex, Copilot, Antigravity and `ant` |
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
 | `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
 | `glyph.rs` | The menu-bar and tray glyph and its states: ready, working, done and paused |
@@ -181,7 +178,8 @@ for the reason given:
 | `beat.rs` | When Orbit blinks and its marks stir, so the window rests in between |
 | `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
 | `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed |
-| `update.rs` | Automatic updates from GitHub Releases |
+| `setup.rs` | Installing and uninstalling on Windows, through Rune's per-user installer |
+| `update.rs`, `update/win.rs` | Automatic updates from GitHub Releases, and the Windows half of them |
 
 ## Orbit
 
@@ -209,9 +207,8 @@ reaches every place. Each place shows its number by its icon, so a pick by key n
 and typing a letter opens Search with it. With nothing typed, Search lists the actions that
 aren't on the wheel; once something is typed it ranks every action, names that start with it
 first, and offers **Create an action** when nothing matches. The Actions page shows the same
-Orbit as a model of the wheel beside the list that arranges it, and the list view and prompts
-show a small Orbit looking at them. When the shortcut can't
-open the wheel (nothing selected, say), the message that says why holds the keyboard until any
+Orbit as a model of the wheel beside the list that arranges it, and the list form, Search and the
+language picker show a small Orbit looking at them. When the shortcut can't open the wheel (nothing selected, say), the message that says why holds the keyboard until any
 key closes it, so a Return or digit meant for the wheel never reaches the app.
 
 `mascot.rs` draws Orbit from vector shapes (plate, wedges, face, eyes) so each part moves on its
@@ -219,7 +216,7 @@ own, at any size. Its moods:
 
 | Mood | Looks | Moves | Shown |
 | --- | --- | --- | --- |
-| Idle | Big eyes, small smile | Blinks every few seconds | Wheel, floating button, sidebar, Home |
+| Idle | Big eyes, small smile | Blinks every few seconds, except in a window behind another app | Wheel, floating button, sidebar, Home |
 | Thinking | Eyes up, flat mouth | The coral wedge hops round the ring; Orbit breathes | While an action runs |
 | Happy | Closed smiling eyes, open mouth | Spins once, bounces, sparkles twinkle | Text replaced or copied; tapping Orbit on About |
 | Oops | Worried eyes, wavy mouth | Shakes its head; a sweat drop comes and goes every few seconds | Something failed; Home while Accessibility is off |
@@ -228,8 +225,7 @@ own, at any size. Its moods:
 
 Happy acts out the action that finished (`Cheer`): Shorten squishes down and springs back,
 Expand puffs up, Fix grammar nods twice, Friendly bounces with hearts, Professional tips over
-and snaps upright, Translate turns twice. Other actions spin,
-wink or hop, picked at random. In a capsule's close-up the sparkles and hearts sit on the wedges
+and snaps upright, Translate turns twice. Other actions spin, wink or hop, picked at random. In a capsule's close-up the sparkles and hearts sit on the wedges
 with a cream outline, clear of the coral one.
 
 ### Rest
@@ -253,7 +249,11 @@ a process-wide atomic that `State::commit` updates, so each Orbit needn't be tol
 | Calm | Happy is a gentle nod whatever the action: no spins, sparkles or hearts. Oops and Puzzled show their marks without the shake or tilt |
 | Minimal | Faces change but nothing moves except the thinking hop: no blinking, celebrations, bloom or loops. Taps get no reply, so Orbit isn't a button |
 
-Minimal also asks both windows for reduced motion (`mascot::settle` calls `Cx::reduced_motion`), so pages and capsules appear in place instead of sliding. The system's Reduce Motion setting (macOS) or animation setting (Windows) already reaches Rune, which then stops Orbit's loops and transitions except the essential thinking hop. Picking a personality in Settings plays one tap reply on the sidebar's Orbit as a preview (`tips::show_off`).
+Minimal also asks both windows for reduced motion (`mascot::settle` calls `Cx::reduced_motion`),
+so pages and capsules appear in place instead of sliding. The system's Reduce Motion setting
+(macOS) or animation setting (Windows) already reaches Rune, which then stops Orbit's loops and
+transitions except the essential thinking hop. Picking a personality in Settings plays one tap
+reply on the sidebar's Orbit as a preview (`tips::show_off`).
 
 `Preferences::personality` is left out of the file while Lively, so files from before it load
 and are written unchanged.
@@ -268,7 +268,7 @@ and are written unchanged.
   2.5 s ("Trimming it down…"), "Almost there…" at 5.5 s and "Taking a little longer…" from 9 s.
   `State::tick` advances the phase.
 - **Done.** The capsule says what changed instead of "Replaced": "8 words shorter", "3 fixes"
-  (a word-level diff), "In Tamil", "2 points", "Friendlier". It's worked out from the text before
+  (a word-level diff), "In Tamil", "Friendlier". It's worked out from the text before
   and after when the result arrives, and neither is kept or logged.
 
 Under Reduce Motion the moods hold still, except the thinking hop, which shows work is going on.
@@ -375,13 +375,13 @@ A saved action can have one of fourteen Phosphor icons (`wheelai_core::ICONS`, d
 `Saved::icon` is optional and left out of the file when empty, so preferences written before
 icons existed load unchanged; an icon outside the list fails validation.
 
-**Rewritten prompts.** The seven built-in actions in `wheelai_core::DEFAULTS` can have their prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each
-action's shipped prompt, which says only what to do with the text: `RULES` already says how to
+**Rewritten prompts.** The seven built-in actions in `wheelai_core::DEFAULTS` can have their
+prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each action's shipped prompt, which says only what to do with the text: `RULES` already says how to
 answer. Rephrase's is a list of editing rules, kept from a text-improver prompt a WheelAI user
 shared. Translate's is a template with `{language}`, and a rewritten one must keep `{language}`
 exactly once. The ignored `live_probe` test in `wheelai-ai` runs every default on a few samples
-with a signed-in AI (`WHEELAI_PROBE=codex`). `Preferences::prompts` holds only prompts that differ from the default
-(`set_prompt` forgets one set back to it), so a person who never edits gets improved defaults
+with a signed-in AI (`WHEELAI_PROBE=codex`). `Preferences::prompts` holds only prompts that
+differ from the default (`set_prompt` forgets one set back to it), so a person who never edits gets improved defaults
 with each release, and the field stays out of the file while empty. `Preferences::instruction`
 reads `prompt(id)`, so a rewritten prompt is the action's instruction everywhere it runs. Only
 that instruction changes: `wheelai-ai` still sends `RULES` around it, and the answer is checked by
@@ -407,8 +407,8 @@ which AppKit allows off the main thread) twelve at a time, so the list shows at 
 fill in; they're kept for the run. Settings reads the list once per launch when there are
 exclusions, so they show with their names and icons.
 
-When Codex, Copilot or Antigravity isn't installed, or isn't the signed build, the AI page shows the makers'
-own install commands to copy: their installer scripts first, which put the command in
+When Codex, Copilot, Antigravity or `ant` isn't installed, or isn't the signed build, the AI page
+shows the makers' own install commands to copy: their installer scripts first, which put the command in
 `~/.local/bin`, then Homebrew. On Windows they're the makers' PowerShell installers and WinGet
 (`OpenAI.Codex`, `GitHub.Copilot`); a Codex too old for its Windows sandbox gets the same
 commands under "Update Codex". `watch_ai` looks again every four seconds and only changes the
@@ -429,9 +429,9 @@ can't reach the file; the app counts words where the text already is and passes 
 excluded apps; `Selection::source` now keeps it with the selection as a `Source` (id and name,
 `transaction.rs`): the bundle ID on macOS (the executable without one), the Store package family
 or lower-case executable on Windows, the ids Never use in keeps. Nothing about the field or its
-window is kept. `kinds.rs` sorts each kept result into a kind by
-a fixed table of app ids, matched whole and without regard to case (web apps
-a browser installs match by prefix, as browser use), and anything else is Other. Browsers count
+window is kept. `kinds.rs` sorts each kept result into a kind by a fixed table of app ids,
+matched whole and without regard to case (web apps a browser installs match by prefix, as browser
+use), and anything else is Other. Browsers count
 as one kind, since WheelAI never reads the site's address. The kind is stored with the result, so
 a later table change never rewrites history. `Preferences::count_apps` off keeps the kinds and
 no app; **Forget apps** removes the apps already counted. The Usage page loads app icons with the
@@ -563,9 +563,9 @@ The exe is its own installer and uninstaller (`setup.rs`).
 **Providers** (`wheelai-ai/src/win.rs`): each Codex, Copilot or Antigravity run, and the warm
 ACP processes, lives in a Job Object that kills everything it started when the run ends or WheelAI
 exits. The job holds one process, so an AI app can't start any other program; only sign-in,
-which opens the browser, may. An executable runs only with a valid Authenticode signature from its maker ("OpenAI
-OpCo, LLC", "GitHub, Inc." or "Google LLC"), checked with revocation; npm copies, signed by none of them, are
-refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11
+which opens the browser, may. An executable runs only with a valid Authenticode signature from
+its maker ("OpenAI OpCo, LLC", "GitHub, Inc." or "Google LLC"), checked with revocation; npm
+copies, signed by none of them, are refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11
 24H2 and a recent Codex; otherwise Codex shows why and Copilot stays available. The API AIs use
 the signed `curl.exe` in System32 and keep keys in Credential Manager as generic credentials
 named `WheelAI/<id>`, readable only by the signed-in user.

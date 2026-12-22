@@ -6,8 +6,10 @@
 across updates** (sections 3.9 and 4.6). Version 3 adds **where you use it**: the apps and the
 kinds of text (section 3.10), what to borrow from Wispr Flow's Insights (section 3.11), and sets
 the old round trip to **30 s**. Status: **approved** (owner, 22 December 2026: every
-recommendation in section 10 accepted), being built on the `feat/usage-and-prompts` branch,
-editable prompts first. Every file and line count below was read from `main` at `c7ff0e3`.*
+recommendation in section 10 accepted) and **built**. A record of the plan: for how it works today,
+see [the architecture](../architecture/README.md#usage). Custom, Summarize, Bullet points, Simplify,
+Improve prompt and Assertive, which it mentions, were removed later the same day. Every file
+and line count below was read from `main` at `c7ff0e3`.*
 
 > **Progress.** Phases A1 and A2 (editable prompts) are built: `wheelai-core/src/prompts.rs`,
 > `Preferences::prompts`, and the editor in `wheelai/src/prompts.rs`, which opens under the

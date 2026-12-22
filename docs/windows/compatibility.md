@@ -4,7 +4,9 @@ How the Windows app stands against [the plan](README.md): what was checked, wher
 departs from the plan, and the per-app table still to fill in by hand. Update it whenever a
 Windows test is run or a decision changes.
 
-Windows ships with macOS as a full release, from 1.0.0. A push to `main` that changes the app releases a setup.exe and zip for x64 and arm64 alongside macOS. They're unsigned until the signing secrets are set, so SmartScreen warns.
+Windows ships with macOS as a full release, from 1.0.0. A push to `main` that changes the app
+releases a setup.exe and zip for x64 and arm64 alongside macOS. They're unsigned until the signing
+secrets are set, so SmartScreen warns.
 
 ## Checked so far
 
@@ -122,8 +124,10 @@ puts that app under Other.
 
 ## Still to check
 
+- What was added after 1.0, by hand on Windows 11: the wheel with Add and Search, the Create
+  action dialog, editable prompts, the Usage page, the AI logos, the tray menu on a left click, and
+  hiding the tray icon (L21–L23).
 - Each Windows id in the kinds table, on a real install, with the app showing under its kind.
-
 - Windows 11 arm64, 22H2, and two monitors at different scales.
 - 100 %, 150 % and 200 % scaling; a contrast theme; Animation effects and Transparency off.
 - Tamil and Chinese input methods; AltGr layouts.

@@ -1,5 +1,11 @@
 # WheelAI — Product Requirements Document
 
+> **A record of the original requirements, from before WheelAI was built.** It has shipped for
+> macOS and Windows since. Some of what follows changed on the way: the Custom action gave way to
+> your own saved actions, the wheel holds one to seven actions with Add and Search, and AIs can be
+> reached with a key as well as an app. For the app as it is, see the [README](../../README.md)
+> and [the architecture](../architecture/README.md).
+
 **Version:** 0.4 · WheelAI brand confirmation  
 **Date:** 18 December 2026  
 **Status:** Product name, product scope and Rune + Rust technology stack approved by user; native implementation and release validation pending  

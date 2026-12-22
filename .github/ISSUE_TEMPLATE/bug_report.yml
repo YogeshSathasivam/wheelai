@@ -35,12 +35,12 @@ body:
     id: version
     attributes:
       label: WheelAI version
-      description: Shown in Settings ▸ Updates.
-      placeholder: "0.3.1"
+      description: Shown on the About page.
+      placeholder: "1.1.0"
     validations:
       required: true
   - type: input
-    id: macos
+    id: os
     attributes:
       label: OS and version
       placeholder: "macOS 26.1, Apple silicon / Windows 11 24H2, x64"
@@ -50,7 +50,24 @@ body:
     id: ai
     attributes:
       label: AI
-      options: [Codex, Copilot, Not relevant]
+      description: The one running the action. The AI page shows it.
+      options:
+        - Not relevant
+        - Codex
+        - GitHub Copilot
+        - Google Antigravity
+        - OpenRouter
+        - Anthropic sign-in (ant)
+        - Groq
+        - Google Gemini
+        - OpenAI
+        - Anthropic
+        - Mistral
+        - DeepSeek
+        - xAI Grok
+        - Azure OpenAI
+        - Cloudflare Workers AI
+        - Other (OpenAI-compatible)
   - type: textarea
     id: more
     attributes:

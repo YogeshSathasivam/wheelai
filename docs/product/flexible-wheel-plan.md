@@ -1,6 +1,7 @@
 # Plan: a flexible wheel, an easier Actions page and better default prompts
 
-Status: approved and built, 2026-12-22, on the `feat/usage-and-prompts` branch.
+Status: approved and built, 2026-12-22. A record of the plan: for how it works today, see
+[the architecture](../architecture/README.md#orbit).
 
 This plan covers four changes, planned together because they all touch the wheel:
 
