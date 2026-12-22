@@ -170,3 +170,44 @@ fn a_dragged_ai_lands_where_it_is_dropped() {
     assert_eq!(drop(Groq, 3, 0), [Groq, Codex, Copilot, OpenRouter]);
     assert_eq!(drop(Copilot, 1, 9), [Codex, OpenRouter, Groq, Copilot]);
 }
+/// A state whose preferences go to a throwaway folder, never the real file.
+fn scratch_state() -> (State, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = State::new();
+    s.settings = Preferences::default();
+    s.location = Some(dir.path().join("preferences.json"));
+    (s, dir)
+}
+#[test]
+fn a_rewritten_prompt_is_saved_runs_and_restores() {
+    let (mut s, dir) = scratch_state();
+    s.open_prompt("friendly");
+    assert_eq!(s.prompt_text.text, "Make this warm and conversational.");
+    s.prompt_text = TextEdit::new("Talk like a pirate.");
+    s.save_prompt();
+    assert_eq!(s.status, "Saved");
+    assert!(s.prompt_for.is_none());
+    assert_eq!(
+        s.settings.instruction("friendly", "").unwrap(),
+        "Talk like a pirate."
+    );
+    // The wheel's tag follows the new prompt; Translate's keeps naming the language.
+    assert_eq!(s.blurb("friendly"), "Talk like a pirate.");
+    let saved = Preferences::load(&dir.path().join("preferences.json")).unwrap();
+    assert!(saved.edited("friendly"));
+    // A prompt that can't be kept stays open with the reason, and nothing changes.
+    s.open_prompt("translate");
+    s.prompt_text = TextEdit::new("Translate it");
+    s.save_prompt();
+    assert_eq!(s.prompt_for.as_deref(), Some("translate"));
+    assert!(s.status.contains("{language}"));
+    assert!(!s.settings.edited("translate"));
+    s.close_prompt();
+    // Restore default forgets the edit.
+    s.open_prompt("friendly");
+    s.restore_prompt();
+    assert!(!s.settings.edited("friendly") && s.prompt_for.is_none());
+    // Only built-in actions with a prompt open.
+    s.open_prompt("custom");
+    assert!(s.prompt_for.is_none());
+}

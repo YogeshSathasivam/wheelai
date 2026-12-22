@@ -37,6 +37,9 @@ subscription.
   text it replaces is still the text you selected, and Undo puts the original back.
 - **Your own actions.** Save custom instructions, arrange the wheel and give any action its own
   shortcut.
+- **Your own prompts.** Rewrite the prompt behind any built-in action, such as Rephrase or
+  Friendly, and restore the default whenever you like. WheelAI's safety rules and its checks on
+  every answer stay the same.
 - **Translate.** Pick a language each time or always use one.
 - **Works where you write.** Native text fields, browsers and apps built on Chromium, such as
   Teams, Slack and Claude.
@@ -134,6 +137,7 @@ by their makers and are refused. OpenRouter and the key-based AIs need nothing i
 | Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
 | **Actions** page | Arrange the wheel (click a position or move round it with the arrow keys), show it as a list, pick a translation language and save your own actions, each with its own icon |
+| **Actions ▸ Library**, the pen on a row | Rewrite that action's prompt. <kbd>⌘ Return</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd> on Windows) saves; **Restore default** puts the original back. Translate's prompt keeps `{language}` where the language goes |
 | **Settings ▸ General ▸ Orbit** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 

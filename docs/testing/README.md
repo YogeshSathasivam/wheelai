@@ -42,8 +42,10 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 Scenes: `home`, `actions`, `ai`, `keys` (the AI page pasting a key), `drag` (an AI being
 dragged), `spent` (Codex out of uses with OpenRouter standing in), `start` (the first run with no
 AI app), `shortcuts`, `settings`,
-`about`, `ready` (Home after setup) and `access` (Home when macOS wants Accessibility again; on
-Windows it matches `ready`). Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
+`about`, `ready` (Home after setup), `access` (Home when macOS wants Accessibility again; on
+Windows it matches `ready`), `prompt` (Friendly's rewritten prompt open in Actions ▸ Library) and
+`prompt-translate` (Translate's prompt open). The Library is below the fold, so render those two
+tall: add `--size 880x1900`. Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
 sample accounts. On
 Windows, run the built `target\debug\wheelai.exe --snap home.png --scene home` the same way.
 Debug builds can also render the overlay and play scripted input:
@@ -74,6 +76,12 @@ Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `busy`, `done`, `
   first is out of uses: every one should go to the second, and the AI page should label it
   **Standing in**. For Azure, Cloudflare and Other, check that a wrong address or account ID says
   so, and that an `http://` address is refused. Use test keys you can revoke.
+- **Rewritten prompts.** In Actions ▸ Library, rewrite Friendly's prompt, save it with ⌘Return
+  (Ctrl+Enter on Windows) and run Friendly in TextEdit or the Try it box: the wheel's tag shows the
+  new first line and the result follows it. Remove `{language}` from Translate's prompt: it's
+  refused with the reason. **Restore default** clears the "Your prompt" line, and
+  `preferences.json` has no `prompts`. Type a prompt with a Japanese or Chinese IME: Return
+  confirms the word without saving. Reset all settings forgets every rewritten prompt.
 
 ### On Windows
 

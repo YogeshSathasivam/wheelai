@@ -140,6 +140,7 @@ for the reason given:
 | --- | --- |
 | `main.rs` | App state, the menu-bar menu, startup and timers |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
+| `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
 | `panel.rs` | The overlay: wheel, list and prompts, and its keys |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
@@ -299,6 +300,20 @@ A saved action can have one of fourteen Phosphor icons (`wheelai_core::ICONS`, d
 `ui::OWN_ICONS`), shown on the wheel, in the list, on the busy badge and on the Actions page.
 `Saved::icon` is optional and left out of the file when empty, so preferences written before
 icons existed load unchanged; an icon outside the list fails validation.
+
+**Rewritten prompts.** The twelve built-in actions in `wheelai_core::EDITABLE` (all but Custom)
+can have their prompt rewritten in Actions ▸ Library (`prompts.rs`). `ACTIONS` keeps each default;
+Translate's is the template `Translate into {language}`, and a rewritten one must keep
+`{language}` exactly once. `Preferences::prompts` holds only prompts that differ from the default
+(`set_prompt` forgets one set back to it), so a person who never edits gets improved defaults
+with each release, and the field stays out of the file while empty. `Preferences::instruction`
+reads `prompt(id)`, so a rewritten prompt is the action's instruction everywhere it runs. Only
+that instruction changes: `wheelai-ai` still sends `RULES` around it, and the answer is checked by
+the action's id (`workflow::condense`), not its words. Ids are checked for form only, so a file
+from a build that offers another action loads and keeps that prompt unused. Once rewritten, the
+wheel's tag and the Library row show the prompt's first line instead of the shipped one
+(Translate keeps naming its language). The field adds a line on Return and saves on ⌘Return or
+Ctrl+Enter (Rune's `return_inserts_newline`), so Return still confirms an IME word.
 
 **Never use in ▸ Choose apps…** (`apps.rs`) opens a picker in the same card: a search box over
 a scrolling list of every app in `/Applications`, `/System/Applications` and `~/Applications`,

@@ -11,6 +11,7 @@ mod native_tests;
 mod os;
 mod pages;
 mod panel;
+mod prompts;
 mod providers;
 mod reaction;
 #[cfg(windows)]
@@ -75,6 +76,9 @@ struct State {
     instruction: TextEdit,
     /// The icon picked for the action being added or edited.
     icon: String,
+    /// The built-in action whose prompt is open in Actions ▸ Library, and the prompt as typed.
+    prompt_for: Option<String>,
+    prompt_text: TextEdit,
     /// Installed apps and their icons, for Settings ▸ Never use in.
     apps: apps::Apps,
     editing: Option<String>,
@@ -171,6 +175,8 @@ impl State {
             name: TextEdit::new(""),
             instruction: TextEdit::new(""),
             icon: String::new(),
+            prompt_for: None,
+            prompt_text: TextEdit::new(""),
             apps: apps::Apps::default(),
             editing: None,
             slot: 0,
@@ -438,6 +444,18 @@ const SCENES: &[Scene] = &[
         #[cfg(debug_assertions)]
         providers::preview(s);
         s.ask_key(ai::Kind::Groq)
+    }),
+    // Actions ▸ Library with Friendly's prompt rewritten and open; render it tall to reach it.
+    ("prompt", |s| {
+        s.tab = Tab::Actions;
+        let _ = s
+            .settings
+            .set_prompt("friendly", "Make this warm, and keep my sign-off.");
+        s.open_prompt("friendly")
+    }),
+    ("prompt-translate", |s| {
+        s.tab = Tab::Actions;
+        s.open_prompt("translate")
     }),
     ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),

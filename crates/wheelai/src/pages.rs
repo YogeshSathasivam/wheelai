@@ -94,10 +94,15 @@ fn preview(s: &State, p: Paint) -> El {
             )),
     )
 }
-/// What an action does, in the words the wheel uses; a saved action's own instruction.
+/// What an action does, in the words the wheel uses; a saved action's own instruction, and the
+/// start of a built-in's prompt once it's rewritten.
 fn detail(s: &State, id: &str) -> String {
     match s.settings.saved.iter().find(|a| a.id == id) {
         Some(a) => a.instruction.clone(),
+        None if s.settings.edited(id) => format!(
+            "Your prompt: {}",
+            crate::reaction::first_line(s.settings.prompt(id).unwrap_or_default())
+        ),
         None => crate::reaction::blurb(id, &s.settings.language, None) + ".",
     }
 }
@@ -107,18 +112,40 @@ pub fn actions(s: &State, p: Paint) -> Page {
     for (id, name) in s.settings.actions().into_iter().skip(2) {
         let about = detail(s, &id);
         let glyph = action_icon(&id, &own);
-        let control = match s.settings.wheel.iter().position(|v| *v == id) {
+        let place = match s.settings.wheel.iter().position(|v| *v == id) {
             Some(k) if k == s.slot => status(p, "Here", p.good),
             Some(k) => text(format!("Position {}", k + 1))
                 .font(SMALL)
                 .color(p.t.text_secondary),
-            None => button(p, "Use here", move |s: &mut State| {
-                let slot = s.slot;
+            None => button(p, "Use here", {
                 let id = id.clone();
-                s.change(|p| p.wheel[slot] = id)
+                move |s: &mut State| {
+                    let slot = s.slot;
+                    let id = id.clone();
+                    s.change(|p| p.wheel[slot] = id)
+                }
             }),
         };
-        library.push(icon_item(p, glyph, name, &about, control))
+        // A built-in action's prompt opens under its row. Rows without one keep the pen's room,
+        // so every row's place lines up.
+        if wheelai_core::default_prompt(&id).is_none() {
+            let place = line().gap(6.).child(place).child(el().size(28., 28.));
+            library.push(icon_item(p, glyph, name, &about, place));
+            continue;
+        }
+        let control = line()
+            .gap(6.)
+            .child(place)
+            .child(crate::prompts::pen(s, p, &id, &name));
+        let head = icon_item(p, glyph, name.clone(), &about, control);
+        library.push(if s.prompt_for.as_deref() == Some(id.as_str()) {
+            col()
+                .key(id.as_str())
+                .child(head)
+                .child(crate::prompts::editor(s, p, &id, &name))
+        } else {
+            head.key(id.as_str())
+        })
     }
     Page::new()
         .child(group(p, "wheel", "", [preview(s, p)]))

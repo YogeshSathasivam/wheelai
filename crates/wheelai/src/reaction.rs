@@ -3,8 +3,12 @@
 //! text before and after, which is never kept or logged.
 use crate::mascot::{Cheer, Mood};
 
-/// A line under an action's name on the wheel, so new users learn what it does.
+/// A line under an action's name on the wheel, so new users learn what it does. An `instruction`
+/// (a saved action's, or a built-in's rewritten prompt) says it in the person's own words.
 pub fn blurb(id: &str, language: &str, instruction: Option<&str>) -> String {
+    if let Some(i) = instruction {
+        return first_line(i);
+    }
     let words = match id {
         "rephrase" => "Say it more clearly",
         "shorten" => "Cut it down, keep the meaning",
@@ -20,11 +24,12 @@ pub fn blurb(id: &str, language: &str, instruction: Option<&str>) -> String {
         "simple" => "Plain, easy words",
         "prompt" => "Sharpen a prompt for AI",
         "assertive" => "Direct and confident",
-        _ => return instruction.map(first_line).unwrap_or_default(),
+        _ => "",
     };
     words.into()
 }
-fn first_line(s: &str) -> String {
+/// The first line of an instruction, cut to fit the wheel's tag.
+pub fn first_line(s: &str) -> String {
     let line = s.lines().next().unwrap_or("").trim();
     match line.char_indices().nth(48) {
         Some((i, _)) => format!("{}…", line[..i].trim_end()),
@@ -204,6 +209,12 @@ mod tests {
             "Make it rhyme"
         );
         assert!(blurb("mine", "", Some(&"word ".repeat(30))).ends_with('…'));
+        // A rewritten built-in prompt replaces the shipped line.
+        assert_eq!(
+            blurb("friendly", "", Some("Talk like a pirate")),
+            "Talk like a pirate"
+        );
+        assert_eq!(blurb("friendly", "", None), "Warm and conversational");
     }
     #[test]
     fn faces_match_the_message() {

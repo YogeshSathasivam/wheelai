@@ -456,6 +456,7 @@ fn settings(s: &State, p: Paint) -> Page {
                     danger(p, "Reset…", |s: &mut State| {
                         if s.status == "Click Reset again to confirm" {
                             s.cancel();
+                            s.close_prompt();
                             s.change(|p| *p = Preferences::default());
                             s.key = Default::default();
                             if let Err(e) = ai::forget_all() {

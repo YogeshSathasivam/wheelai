@@ -128,14 +128,22 @@ impl State {
         self.stage = stage;
         self.since = Instant::now();
     }
-    /// What an action does, for the wheel.
-    fn blurb(&self, id: &str) -> String {
-        let own = self.settings.saved.iter().find(|a| a.id == id);
-        crate::reaction::blurb(
-            id,
-            &self.settings.language,
-            own.map(|a| a.instruction.as_str()),
-        )
+    /// What an action does, for the wheel: a saved action's instruction, or a built-in's rewritten
+    /// prompt, so the tag never describes a prompt that's no longer used. Translate keeps naming
+    /// its language.
+    pub(crate) fn blurb(&self, id: &str) -> String {
+        let s = &self.settings;
+        let own = s
+            .saved
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.instruction.as_str())
+            .or_else(|| {
+                (id != "translate" && s.edited(id))
+                    .then(|| s.prompt(id))
+                    .flatten()
+            });
+        crate::reaction::blurb(id, &s.language, own)
     }
     /// What changed and how Orbit celebrates it, from the text before and after, and which AI
     /// stood in when it wasn't the usual one.

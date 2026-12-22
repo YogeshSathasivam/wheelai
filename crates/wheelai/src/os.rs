@@ -18,6 +18,8 @@ pub const LIST_HINT: &str = pick(
     "↑↓ choose · return translate · esc cancel",
     "↑↓ choose · Enter translate · Esc cancel",
 );
+/// How a multi-line field, such as a prompt, is saved from the keyboard.
+pub const SAVE_HINT: &str = pick("⌘Return saves.", "Ctrl+Enter saves.");
 /// Where a person types the commands that install a provider.
 pub const SHELL: &str = pick("Terminal", "PowerShell");
 pub const STAYS: &str = pick(
