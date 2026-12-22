@@ -2,7 +2,7 @@
 //! list form are drawn in `panel_wheel.rs`, Search in `panel_search.rs`.
 use super::*;
 use crate::mascot::{Cheer, Mood, orbit, turn_to};
-use crate::status::{self, Fix, undo_track};
+use crate::status::{self, Fix};
 use crate::ui::{self, *};
 use rune::{
     Cx, El, Haptic, ImpactStrength, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code,
@@ -130,7 +130,7 @@ impl Panel {
                 Mode::Busy("shorten".into(), "Shorten".into())
             }
             "done" | "done-fix" | "done-friendly" => {
-                self.undo = Some(undo_track(8));
+                self.undo = Some(status::undo_track(8));
                 self.undo_left = Some(rune::LiveText::new(status::undo_words(8)));
                 match mode.as_str() {
                     "done" => Mode::Done("8 words shorter".into(), Cheer::Squish),
