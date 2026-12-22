@@ -14,6 +14,8 @@ fn run(action: &str, outcome: Outcome, start: Start, pick_ms: u64) -> Run<'_> {
         pick_ms,
         done_ms: pick_ms + 3000,
         language: "",
+        app: None,
+        kind: None,
     }
 }
 
@@ -268,12 +270,14 @@ fn the_first_format_still_loads() {
 #[test]
 fn usage_preferences_stay_out_of_the_file_until_changed() {
     let p = Preferences::default();
-    assert!(p.keep_usage);
+    assert!(p.keep_usage && p.count_apps);
     assert_eq!(p.old_way_s, OLD_WAY_S);
     let json = serde_json::to_string(&p).unwrap();
     assert!(!json.contains("keep_usage") && !json.contains("old_way_s"));
+    assert!(!json.contains("count_apps"));
     let mut q = p.clone();
     q.keep_usage = false;
+    q.count_apps = false;
     q.old_way_s = 45;
     let back: Preferences = serde_json::from_str(&serde_json::to_string(&q).unwrap()).unwrap();
     assert_eq!(back, q);
@@ -281,4 +285,63 @@ fn usage_preferences_stay_out_of_the_file_until_changed() {
         q.old_way_s = bad;
         assert!(q.validate().is_err(), "{bad}");
     }
+}
+
+#[test]
+fn apps_and_kinds_count_kept_results_and_undo_takes_them_back() {
+    let mut s = Stats::new(DAY);
+    let slack = Source::new("com.tinyspeck.slackmacgap", "Slack");
+    let mut r = run("rephrase", Outcome::Replaced, Start::Wheel, 0);
+    r.app = Some(&slack);
+    r.kind = Some(kind_of(r.action, &slack.id));
+    let kept = s.record(DAY, &r);
+    s.record(DAY, &r);
+    // A failed run and Try it count for neither.
+    let mut failed = r;
+    failed.outcome = Outcome::Failed;
+    s.record(DAY, &failed);
+    let mut practice = r;
+    practice.start = Start::TryIt;
+    s.record(DAY, &practice);
+    let day = s.span(DAY, Some(1));
+    assert_eq!(day.kinds["messages"], 2);
+    let a = &day.apps["com.tinyspeck.slackmacgap"];
+    assert_eq!(
+        (a.name.as_str(), a.kind.as_str(), a.results),
+        ("Slack", "messages", 2)
+    );
+    assert_eq!(a.by["rephrase"], 2);
+    // Undo after midnight takes it back on the day it was counted.
+    s.undone("2026-12-23", "rephrase", kept.as_ref());
+    let day = s.span(DAY, Some(1));
+    assert_eq!(day.kinds["messages"], 1);
+    assert_eq!(day.apps["com.tinyspeck.slackmacgap"].results, 1);
+    assert_eq!(s.total.apps["com.tinyspeck.slackmacgap"].by["rephrase"], 1);
+}
+
+#[test]
+fn apps_can_be_left_out_or_forgotten_and_kinds_stay() {
+    let mut s = Stats::new(DAY);
+    let mail = Source::new("com.apple.mail", "Mail");
+    // Count which apps off: the kind is still counted, the app isn't.
+    let mut r = run("prompt", Outcome::Copied, Start::Shortcut, 0);
+    r.kind = Some(kind_of(r.action, &mail.id));
+    s.record(DAY, &r);
+    assert_eq!(s.total.kinds["prompts"], 1);
+    assert!(!s.has_apps());
+    r.app = Some(&mail);
+    s.record(DAY, &r);
+    assert!(s.has_apps());
+    s.forget_apps();
+    assert!(!s.has_apps());
+    assert_eq!(s.span(DAY, Some(1)).kinds["prompts"], 2);
+    // An app whose name couldn't be kept isn't counted by app.
+    let odd = Source {
+        id: "x.exe".into(),
+        name: "bad\nname".into(),
+    };
+    r.app = Some(&odd);
+    s.record(DAY, &r);
+    assert!(!s.has_apps());
+    assert!(s.validate().is_ok());
 }

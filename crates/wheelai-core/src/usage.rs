@@ -27,6 +27,7 @@ const MOST_AIS: usize = 32;
 const MOST_LANGUAGES: usize = 32;
 const MOST_APPS: usize = 64;
 const MOST_KINDS: usize = 16;
+const MOST_BY_APP: usize = 16;
 
 fn zero32(n: &u32) -> bool {
     *n == 0
@@ -206,6 +207,10 @@ pub struct Run<'a> {
     pub done_ms: u64,
     /// Translate's language, or empty.
     pub language: &'a str,
+    /// The app the result went to, unless apps aren't counted.
+    pub app: Option<&'a crate::Source>,
+    /// The kind of text, for a result in another app.
+    pub kind: Option<crate::Kind>,
 }
 /// One AI's part in a run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -220,6 +225,8 @@ pub struct Kept {
     pub day: String,
     pub action: String,
     pub pick_ms: u64,
+    pub kind: Option<crate::Kind>,
+    pub app: Option<String>,
 }
 /// Why the usage file wasn't loaded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -378,7 +385,7 @@ impl Day {
                     && a.name.chars().count() <= 80
                     && !a.name.chars().any(char::is_control)
                     && (a.kind.is_empty() || usage_id(&a.kind))
-                    && a.by.len() <= 16
+                    && a.by.len() <= MOST_BY_APP
                     && a.by.keys().all(|k| usage_id(k))
             })
     }
@@ -443,6 +450,10 @@ impl Stats {
         let kept = result && run.start != Start::TryIt;
         let pick = run.pick_ms.min(PICK_CAP_MS);
         let language = (result && super::language(run.language)).then_some(run.language);
+        // An app with no usable id, or a name that couldn't be kept, isn't counted by app.
+        let app = run.app.filter(|s| {
+            app_id(&s.id) && s.name.chars().count() <= 80 && !s.name.chars().any(char::is_control)
+        });
         self.each(today, |d| {
             match run.start {
                 Start::Wheel => add(&mut d.starts.wheel, 1),
@@ -483,11 +494,31 @@ impl Stats {
                     add(&mut a.kept_copied, 1)
                 }
             }
+            if !kept {
+                return;
+            }
+            if let Some(k) = run.kind
+                && let Some(n) = slot(&mut d.kinds, k.id(), MOST_KINDS)
+            {
+                add(n, 1)
+            }
+            if let Some(s) = app
+                && let Some(t) = slot(&mut d.apps, &s.id, MOST_APPS)
+            {
+                t.name.clone_from(&s.name);
+                t.kind = run.kind.map_or("", |k| k.id()).into();
+                add(&mut t.results, 1);
+                if let Some(n) = slot(&mut t.by, run.action, MOST_BY_APP) {
+                    add(n, 1)
+                }
+            }
         });
         (kept && day_number(today).is_some()).then(|| Kept {
             day: today.into(),
             action: run.action.into(),
             pick_ms: pick,
+            kind: run.kind,
+            app: app.map(|s| s.id.clone()),
         })
     }
     /// Counts one AI's part in a run.
@@ -529,11 +560,31 @@ impl Stats {
                 a.kept = a.kept.saturating_sub(1);
                 a.pick_ms = a.pick_ms.saturating_sub(k.pick_ms);
             }
+            if let Some(n) = k.kind.and_then(|kind| d.kinds.get_mut(kind.id())) {
+                *n = n.saturating_sub(1)
+            }
+            if let Some(t) = k.app.as_ref().and_then(|id| d.apps.get_mut(id)) {
+                t.results = t.results.saturating_sub(1);
+                if let Some(n) = t.by.get_mut(&k.action) {
+                    *n = n.saturating_sub(1)
+                }
+            }
         };
         if let Some(d) = self.days.get_mut(&k.day) {
             take(d)
         }
         take(&mut self.total)
+    }
+    /// Removes every app id and name, keeping the kinds of text.
+    pub fn forget_apps(&mut self) {
+        self.total.apps.clear();
+        for d in self.days.values_mut() {
+            d.apps.clear()
+        }
+    }
+    /// Whether any app is kept.
+    pub fn has_apps(&self) -> bool {
+        !self.total.apps.is_empty() || self.days.values().any(|d| !d.apps.is_empty())
     }
     /// Applies a change to today and to the total, dropping days past [`KEEP_DAYS`].
     fn each(&mut self, today: &str, f: impl Fn(&mut Day)) {

@@ -97,6 +97,9 @@ pub struct Preferences {
     /// on, so files from before it load, and are written, unchanged.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub keep_usage: bool,
+    /// Whether usage also notes which apps results went to; kinds of text are kept either way.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub count_apps: bool,
     /// How long the old way took, copying text to an AI chat and back, in seconds: what time
     /// saved is worked out from. Left out of the file while it's the default.
     #[serde(default = "old_way", skip_serializing_if = "is_old_way")]
@@ -197,6 +200,7 @@ impl Default for Preferences {
             recent_languages: vec![],
             auto_update: true,
             keep_usage: true,
+            count_apps: true,
             old_way_s: OLD_WAY_S,
         }
     }
