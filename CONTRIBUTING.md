@@ -54,7 +54,12 @@ some text, run an action and undo it.
 - **One canonical implementation.** Extend what exists instead of adding a parallel path.
 - **Small files.** Aim for 750 lines and never pass 1,000. Keep view nesting to three levels.
 - **Privacy first.** Never log drafts, AI output, credentials or window titles. Don't collect
-  general keystrokes, clipboard history or the screen.
+  general keystrokes, clipboard history or the screen. Usage counts hold ids and numbers only:
+  recording never takes text, and nothing in `usage.json` leaves the computer.
+- **Saved files only grow.** In `preferences.json` and `usage.json`, add fields with defaults and
+  never rename or remove one. A change to `usage.json` raises `STATS_VERSION`, and a file from
+  every released version stays in `crates/wheelai-core/tests/fixtures/`, never edited, so each
+  build is tested against it.
 - **Fail closed.** On an unknown control, untrusted input or an ambiguous edit, change nothing and
   say why. Never send messages or press Enter in another app.
 - **Rune stays pinned.** Move the Rune revision on purpose and test both platforms.

@@ -283,3 +283,19 @@ fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
     s.clear_usage();
     assert!(s.tally.stats.total.actions.is_empty());
 }
+#[test]
+fn usage_figures_read_plainly() {
+    use usage_page::{commas, comparison, saved_words};
+    assert_eq!(saved_words(59_999), "Less than a minute");
+    assert_eq!(saved_words(165_000), "About 2 min");
+    assert_eq!(saved_words(38 * 60_000 + 59_000), "About 38 min");
+    assert_eq!(saved_words(70 * 60_000), "About 1 h 10 min");
+    assert_eq!(saved_words(120 * 60_000), "About 2 h");
+    assert_eq!(saved_words(12 * 3_600_000 + 1), "About 12 hours");
+    assert_eq!(commas(0), "0");
+    assert_eq!(commas(3410), "3,410");
+    assert_eq!(commas(1_234_567), "1,234,567");
+    assert_eq!(comparison(499), None);
+    assert_eq!(comparison(1_750).as_deref(), Some("about 7 pages"));
+    assert_eq!(comparison(50_000).as_deref(), Some("as much as a novella"));
+}

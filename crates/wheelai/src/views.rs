@@ -11,10 +11,11 @@ pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
 }
 /// Each page, with its icon and the filled one it shows while chosen.
 type Icons = (&'static Icon, &'static Icon);
-const TABS: [(Tab, &str, Icons); 5] = [
+const TABS: [(Tab, &str, Icons); 6] = [
     (Tab::Home, "Home", (&HOME, &HOME_ON)),
     (Tab::Actions, "Actions", (&GRID, &GRID_ON)),
     (Tab::Ai, "AI", (&SPARK, &SPARK_ON)),
+    (Tab::Usage, "Usage", (&CHART, &CHART_ON)),
     (Tab::Shortcuts, "Shortcuts", (&KEYBOARD, &KEYBOARD_ON)),
     (Tab::Settings, "Settings", (&GEAR, &GEAR_ON)),
 ];
@@ -177,6 +178,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Tab::Home => ("Home", home(s, p)),
         Tab::Actions => ("Actions", pages::actions(s, p)),
         Tab::Ai => ("AI", ai_page::page(s, p)),
+        Tab::Usage => ("Usage", usage_page::page(s, p)),
         Tab::Shortcuts => ("Shortcuts", shortcuts::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
         Tab::About => ("About", about(s, p)),
@@ -452,7 +454,7 @@ fn settings(s: &State, p: Paint) -> Page {
                 item(
                     p,
                     "Reset all settings",
-                    "Shortcuts, actions and preferences return to their defaults, and saved AI keys are deleted.",
+                    "Shortcuts, actions and preferences return to their defaults, saved AI keys are deleted and usage stats are cleared.",
                     danger(p, "Reset…", |s: &mut State| {
                         if s.status == "Click Reset again to confirm" {
                             s.cancel();

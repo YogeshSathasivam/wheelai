@@ -44,8 +44,9 @@ dragged), `spent` (Codex out of uses with OpenRouter standing in), `start` (the 
 AI app), `shortcuts`, `settings`,
 `about`, `ready` (Home after setup), `access` (Home when macOS wants Accessibility again; on
 Windows it matches `ready`), `prompt` (Friendly's rewritten prompt open in Actions ▸ Library) and
-`prompt-translate` (Translate's prompt open). The Library is below the fold, so render those two
-tall: add `--size 880x1900`. Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
+`prompt-translate` (Translate's prompt open), `usage` (the Usage page with sample use),
+`usage-empty` (nothing counted yet) and `usage-off` (counting switched off). The Library is below the fold, so render those two
+and the Usage scenes tall: add `--size 880x1900`. Debug builds with `WHEELAI_PREVIEW=linked` fill the AI page with
 sample accounts. On
 Windows, run the built `target\debug\wheelai.exe --snap home.png --scene home` the same way.
 Debug builds can also render the overlay and play scripted input:
@@ -76,6 +77,13 @@ Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `busy`, `done`, `
   first is out of uses: every one should go to the second, and the AI page should label it
   **Standing in**. For Azure, Cloudflare and Other, check that a wrong address or account ID says
   so, and that an `http://` address is refused. Use test keys you can revoke.
+- **Usage.** Run a few actions in TextEdit across two AIs, with the first signed out once, undo
+  one and copy one from a field that can't be written: the Usage page shows each, "Stood in",
+  "Couldn't answer" and "Undone once", and time saved drops by the undone one. Quit and reopen:
+  the counts are kept. Write a few bytes of nonsense into `usage.json` while WheelAI is quit: the
+  page says it couldn't be read, preferences still load, and **Start over** leaves
+  `usage.json.bad`. Switch counting off and run an action: nothing new is counted. Search
+  `usage.json` for a word of the text you rewrote: it isn't there.
 - **Rewritten prompts.** In Actions ▸ Library, rewrite Friendly's prompt, save it with ⌘Return
   (Ctrl+Enter on Windows) and run Friendly in TextEdit or the Try it box: the wheel's tag shows the
   new first line and the result follows it. Remove `{language}` from Translate's prompt: it's

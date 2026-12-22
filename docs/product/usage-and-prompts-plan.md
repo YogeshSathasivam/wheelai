@@ -13,7 +13,23 @@ editable prompts first. Every file and line count below was read from `main` at 
 > `Preferences::prompts`, and the editor in `wheelai/src/prompts.rs`, which opens under the
 > action's row in the Library with a pen at the row's end. As built, an edited row's detail reads
 > "Your prompt: …" in place of a separate Edited chip, and `Preferences::prompts` allows 32
-> entries. Next: phase B (usage).
+> entries.
+>
+> Phase B (usage) is built: `files.rs`, `days.rs` and `usage.rs` in `wheelai-core`, `tally.rs`
+> and `usage_page.rs` in the app, `Tab::Usage` and the `usage`, `usage-empty` and `usage-off`
+> scenes. As built, it differs from the plan in a few ways:
+> - The summary shows four figures: time saved, actions run, words rewritten and the most used
+>   action. The AI that did most of the work is the top row of the AIs group.
+> - The streak counts days with a result, Try it included, so it matches the calendar.
+> - Day records already hold `apps` and `kinds` (empty until phase E), so format v1 is complete
+>   at release. Any later change, even an added field, raises the version.
+> - A newer WheelAI's file is left untouched, but isn't shown.
+> - The AIs group links to the AI page instead of repeating each plan's window.
+> - Keep usage stats lives only on the Usage page, one control in one place.
+> - A copied result counts when it's copied. A result offered to copy and never copied counts as
+>   cancelled.
+>
+> Next: phase E (apps and kinds of text).
 
 ---
 

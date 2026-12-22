@@ -22,6 +22,7 @@ mod tally;
 mod tips;
 mod ui;
 mod update;
+mod usage_page;
 mod views;
 mod welcome;
 mod workflow;
@@ -45,6 +46,7 @@ enum Tab {
     Home,
     Actions,
     Ai,
+    Usage,
     Shortcuts,
     Settings,
     About,
@@ -133,6 +135,8 @@ struct State {
     heard_shortcut: bool,
     /// Usage counted on this computer, for the Usage page.
     tally: tally::Tally,
+    /// Which period the Usage page shows: an index into `usage_page::SPANS`.
+    usage_span: usize,
 }
 impl State {
     fn new() -> Self {
@@ -214,6 +218,7 @@ impl State {
             cheered: mascot::Cheer::Spin,
             glyph: glyph::Glyph::Idle,
             tally: tally::Tally::load(folder),
+            usage_span: 1,
             settings,
         }
     }
@@ -462,6 +467,19 @@ const SCENES: &[Scene] = &[
     ("prompt-translate", |s| {
         s.tab = Tab::Actions;
         s.open_prompt("translate")
+    }),
+    // The Usage page with a month of sample use, with nothing counted, and switched off.
+    ("usage", |s| {
+        s.tab = Tab::Usage;
+        #[cfg(debug_assertions)]
+        usage_page::preview(s)
+    }),
+    ("usage-empty", |s| s.tab = Tab::Usage),
+    ("usage-off", |s| {
+        s.tab = Tab::Usage;
+        s.settings.keep_usage = false;
+        #[cfg(debug_assertions)]
+        usage_page::preview(s)
     }),
     ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),

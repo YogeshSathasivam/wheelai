@@ -4,7 +4,7 @@ WheelAI is a Rust workspace with four crates. The app is drawn with
 [Rune](https://github.com/anomalyco/rune), pinned to one revision in `crates/wheelai/Cargo.toml`.
 
 ```
-wheelai ──► wheelai-core       preferences, actions, edit transactions
+wheelai ──► wheelai-core       preferences, actions, edit transactions, usage counts
    │   └──► wheelai-platform   read and replace the selection (macOS AX / Windows UIA)
    └──────► wheelai-ai         run the AIs (apps, OpenRouter, keys), isolated
 ```
@@ -140,6 +140,8 @@ for the reason given:
 | --- | --- |
 | `main.rs` | App state, the menu-bar menu, startup and timers |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
+| `usage_page.rs` | The Usage page: time saved, actions, words, streak calendar, each action and AI, how actions start, the old-way stepper, the switch and Clear |
+| `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
 | `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
 | `panel.rs` | The overlay: wheel, list and prompts, and its keys |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
@@ -339,6 +341,40 @@ commands under "Update Codex". `watch_ai` looks again every four seconds and onl
 row when the result does. AIs that need nothing installed have no install help: OpenRouter
 offers **Sign in**, and the key-based AIs a masked field (Rune's `SecretInput`) and a link to
 their key page.
+
+## Usage
+
+The Usage page shows what WheelAI did, counted on this computer only. `wheelai_core::Stats`
+(`usage.rs`) keeps, per local day and in an all-time total, ids and numbers only: how each
+action's runs ended (replaced, copied, already fine, turned down, failed, cancelled, undone),
+each AI's answers, stand-ins, failures and reply time, Translate's languages, how actions
+started, word counts, and the inputs to time saved. Recording takes no text argument, so text
+can't reach the file; the app counts words where the text already is and passes the counts.
+
+`tally.rs` hooks into the rewrite flow: `activate` notes how the action started and when choosing
+began; `run` closes the choosing time before the AI is asked; the worker times each AI and hands
+back numbers; `finish`, `copied`, the failure path and `cancel` record how the run ended, once;
+`restore` takes an undone result back out of the day it was counted on (kept with the result, so
+an Undo after midnight still finds it). Try it runs count as practice, never as time saved.
+
+**Time saved** is `kept × old way − time spent choosing − 2 s per copied result`, never below
+zero per action. The old way defaults to 30 s (`OLD_WAY_S`); people set their own from 5 to 120 s
+(`Preferences::old_way_s`). The file keeps the inputs rather than seconds, so changing it
+recalculates all of history. Choosing is capped at 120 s per action.
+
+**The file** is `usage.json` beside `preferences.json`, written by the same guarded atomic write
+(`files.rs`: no links, at most 1 MiB, replaced whole). It's saved at most every 15 s from the
+tick, and on quit. Days older than 400 are pruned; the total keeps everything. A damaged file is
+never overwritten: counting stops and the page offers **Start over**, which keeps it as
+`usage.json.bad`. Previews and tests never read or write it. **Reset all settings** and
+**Clear** empty it; `Preferences::keep_usage` stops counting without clearing.
+
+**Format rules.** The format only grows: fields are added with defaults, never renamed or
+removed, and every change, even an added field, raises `STATS_VERSION`. A file from a newer
+WheelAI is left untouched rather than read with fields dropped. `tests/fixtures/usage-v1.json`
+is what the first release writes; it's never edited, and every build must load it. Action and AI
+ids are checked for form only, so counts for a deleted action or an AI a later build drops stay,
+shown as "Removed action" or "Removed AI".
 
 ## Window motion
 

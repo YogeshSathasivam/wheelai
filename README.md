@@ -47,6 +47,9 @@ subscription.
   handle, or use the arrow keys), each with the cheapest model by default. When the first is
   offline, signed out, busy or out of usage, the next one runs the action. **Use free options
   first** tries plans and free AIs before paid ones.
+- **Usage.** See the time WheelAI saved you, how many actions ran and words it rewrote, your
+  streak, which actions and AIs you use most and how you start them, over 7 days, 30 days or all
+  time. Counted on this computer only, as numbers: switch it off or clear it on the page.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
 
 ## Install
@@ -137,6 +140,7 @@ by their makers and are refused. OpenRouter and the key-based AIs need nothing i
 | Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
 | **Actions** page | Arrange the wheel (click a position or move round it with the arrow keys), show it as a list, pick a translation language and save your own actions, each with its own icon |
+| **Usage** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
 | **Actions ▸ Library**, the pen on a row | Rewrite that action's prompt. <kbd>⌘ Return</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd> on Windows) saves; **Restore default** puts the original back. Translate's prompt keeps `{language}` where the language goes |
 | **Settings ▸ General ▸ Orbit** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
@@ -164,6 +168,8 @@ Release builds check GitHub every few hours, download a new version, verify it a
 over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu (the taskbar
 corner on Windows) and on the Home page. Turn this off, or check by hand, in **Settings ▸ Updates**.
 
+Updates replace only the app: your preferences, edited prompts and usage stats are kept.
+
 If macOS asks for Accessibility again after an update, WheelAI opens with the steps on Home:
 remove the old WheelAI from the Accessibility list, then click **Allow…** and switch it on.
 
@@ -171,7 +177,10 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
 
 - WheelAI reads text only when you run an action, and sends only that text and the action's
   instruction to the AI running it.
-- It keeps no history and does no clipboard monitoring, keystroke logging or analytics.
+- It keeps no history of your text and does no clipboard monitoring, keystroke logging or
+  analytics. The Usage page counts actions and AIs on this computer only, as ids and numbers per
+  day (`usage.json` beside the preferences). It never keeps your text, the AI's answers, what you
+  type, window titles or the time of day, and it can be switched off or cleared on that page.
 - Every AI runs without tools, web search or access to your files.
 - Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
   in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when

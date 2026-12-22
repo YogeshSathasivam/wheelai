@@ -208,6 +208,23 @@ impl State {
             self.status = "Couldn't clear usage. Try again.".into()
         }
     }
+    /// Sets the damaged file aside as `usage.json.bad`, replacing an older one, and starts again.
+    pub fn start_usage_over(&mut self) {
+        if self.tally.unread != Some(Unread::Damaged) {
+            return;
+        }
+        if let Some(p) = &self.tally.path {
+            let bad = p.with_extension("json.bad");
+            // Windows won't rename over a file, so the older copy goes first.
+            let _ = std::fs::remove_file(&bad);
+            if std::fs::rename(p, &bad).is_err() {
+                self.status = "Couldn't set the old usage aside.".into();
+                return;
+            }
+        }
+        self.tally.unread = None;
+        self.clear_usage()
+    }
     /// Saves counts that are due; called every tick.
     pub fn save_usage(&mut self, now: bool) {
         self.tally.save(now)

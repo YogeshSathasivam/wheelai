@@ -1,0 +1,561 @@
+//! The Usage page: what WheelAI did, counted on this computer. Time saved, actions, words, the
+//! streak, each action and AI, and how actions start, over 7 days, 30 days or all time.
+use super::*;
+use crate::mascot::{Mood, orbit};
+use crate::ui::*;
+use rune::{Align, El, Tx, col, el, row, text};
+use wheelai_core::{Act, Day, OLD_WAY_S, Unread, day_key, day_number, month_of, weekday};
+
+/// The periods the page shows, and how many days each covers.
+pub const SPANS: [(&str, Option<i64>); 3] = [
+    ("7 days", Some(7)),
+    ("30 days", Some(30)),
+    ("All time", None),
+];
+/// Weeks in the streak calendar.
+const WEEKS: i64 = 16;
+/// A calendar square and the room between squares.
+const CELL: f32 = 11.;
+const STEP: f32 = 14.;
+const BAR_W: f32 = 140.;
+const CONFIRM: &str = "Click Clear again to confirm";
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const DAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+pub fn page(s: &State, p: Paint) -> Page {
+    let today = tally::today();
+    let t = &s.tally;
+    let span = t.stats.span(&today, SPANS[s.usage_span].1);
+    let mut page = Page::new().child(period(s, p));
+    match t.unread {
+        Some(Unread::Damaged) => page = page.child(group(p, "unread", "", [item(
+            p,
+            "Usage couldn't be read",
+            "The file is damaged, so nothing is counted. Start over keeps it aside as usage.json.bad.",
+            button(p, "Start over", |s: &mut State| s.start_usage_over()),
+        )])),
+        Some(Unread::Newer) => page = page.child(group(p, "unread", "", [item(
+            p,
+            "Usage was saved by a newer WheelAI",
+            "It's left as it is, so nothing is counted here. Update WheelAI to see it.",
+            el(),
+        )])),
+        None => {}
+    }
+    if t.stats.total.runs() == 0 {
+        return page
+            .child(empty(p))
+            .child(time_saved(s, p))
+            .child(keep(s, p));
+    }
+    page = page.child(summary(s, p, &span)).child(streak(s, p, &today));
+    if span.runs() == 0 {
+        page = page.child(group(
+            p,
+            "quiet",
+            "",
+            [item(
+                p,
+                format!("Nothing in the last {}", SPANS[s.usage_span].0),
+                "Pick All time to see everything counted.",
+                el(),
+            )],
+        ))
+    } else {
+        page = page
+            .child(actions(s, p, &span))
+            .child(ais(s, p, &span))
+            .child(starts(p, &span))
+    }
+    page.child(time_saved(s, p)).child(keep(s, p))
+}
+/// The period control, with when counting started.
+fn period(s: &State, p: Paint) -> El {
+    let since = day_number(&s.tally.stats.since).map_or(String::new(), |n| {
+        let (_, m, d) = civil(n);
+        format!("Counted since {d} {}", MONTHS[m as usize - 1])
+    });
+    line().child(note(p, since).grow(1.)).child(segmented(
+        p,
+        "period",
+        &SPANS.map(|s| s.0),
+        s.usage_span,
+        |s: &mut State, v| s.usage_span = SPANS.iter().position(|x| x.0 == v).unwrap_or(1),
+    ))
+}
+/// The day and month of a day number.
+fn civil(n: i64) -> (i64, u32, u32) {
+    let key = day_key(n);
+    let num = |r: std::ops::Range<usize>| key[r].parse().unwrap_or(1);
+    (num(0..4) as i64, num(5..7), num(8..10))
+}
+fn empty(p: Paint) -> El {
+    group(
+        p,
+        "empty",
+        "",
+        [col()
+            .py(20.)
+            .gap(10.)
+            .center()
+            .child(orbit(56., Mood::Idle).el().a11y_hidden())
+            .child(label(p, "Run an action and it shows up here."))
+            .child(note(p, "Only counts are kept, on this computer."))],
+    )
+}
+
+/// The four figures, then the average time and how many words that is.
+fn summary(s: &State, p: Paint, d: &Day) -> El {
+    let top = d
+        .actions
+        .iter()
+        .max_by_key(|(id, a)| (a.results(), std::cmp::Reverse(id.as_str())))
+        .filter(|(_, a)| a.results() > 0)
+        .map_or("—".to_string(), |(id, _)| action_name(s, id));
+    let figures = row()
+        .px(14.)
+        .py(12.)
+        .gap(16.)
+        .child(figure(
+            p,
+            saved_words(d.saved_ms(s.settings.old_way_s)),
+            "saved",
+        ))
+        .child(figure(p, commas(d.runs() as u64), "actions run"))
+        .child(figure(p, commas(d.words_in), "words rewritten"))
+        .child(figure(p, top, "used most"));
+    let mut words = vec![];
+    if let Some(ms) = d.average_ms() {
+        words.push(format!(
+            "From shortcut to done in {:.1} s on average.",
+            ms as f32 / 1000.
+        ))
+    }
+    if let Some(c) = comparison(d.words_in) {
+        words.push(format!("You've rewritten {c}."))
+    }
+    let mut rows = vec![figures];
+    if !words.is_empty() {
+        rows.push(col().px(14.).py(10.).child(note(p, words.join(" "))))
+    }
+    group(p, "summary", "", rows)
+}
+fn figure(p: Paint, value: String, what: &str) -> El {
+    col()
+        .grow(1.)
+        .min_w(0.)
+        .gap(2.)
+        .child(text(value).font(HEADLINE).color(p.t.text).wrap())
+        .child(text(what.to_string()).font(SMALL).color(p.t.text_secondary))
+}
+
+/// The run of days, and a calendar of the last sixteen weeks shaded by results.
+fn streak(s: &State, p: Paint, today: &str) -> El {
+    let (current, best) = s.tally.stats.streak(today);
+    let Some(now) = day_number(today) else {
+        return el();
+    };
+    let first = now - weekday(now) as i64 - (WEEKS - 1) * 7;
+    let daily = s.tally.stats.daily(today, now - first + 1);
+    let most = daily.iter().copied().max().unwrap_or(0).max(1);
+    let words = if current > 0 {
+        format!("{current} {} · Best {best}", plural(current, "day", "days"))
+    } else {
+        let last = daily.iter().rposition(|n| *n > 0);
+        match last {
+            Some(i) => format!(
+                "Ended {} · Start again today · Best {best}",
+                DAYS[weekday(first + i as i64) as usize]
+            ),
+            None => "Start one today".into(),
+        }
+    };
+    let (busiest, busy) = daily
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, n)| (**n, *i))
+        .map_or((now, 0), |(i, n)| (first + i as i64, *n));
+    let mut months = el().h(14.).w(WEEKS as f32 * STEP).a11y_hidden();
+    let mut weeks = row().gap(STEP - CELL);
+    for w in 0..WEEKS {
+        let start = first + w * 7;
+        if w == 0 || month_of(start) != month_of(start - 7) {
+            months = months.child(
+                text(MONTHS[month_of(start) as usize - 1])
+                    .font(SMALL)
+                    .color(p.t.text_secondary)
+                    .absolute(w as f32 * STEP, 0.),
+            )
+        }
+        let mut days = col().gap(STEP - CELL);
+        for d in 0..7 {
+            let n = start + d;
+            let count = daily.get((n - first) as usize).copied().unwrap_or(0);
+            let fill = if n > now {
+                rune::Color::TRANSPARENT
+            } else if count == 0 {
+                p.t.control_track
+            } else {
+                // Four steps against the busiest day: a few, some, many.
+                let step = (count * 3).div_ceil(most).clamp(1, 3) as f32;
+                p.accent.alpha(0.25 + 0.25 * step)
+            };
+            days = days.child(el().size(CELL, CELL).radius(3.).fill(fill))
+        }
+        weeks = weeks.child(days)
+    }
+    let calendar = col()
+        .gap(6.)
+        .role("img")
+        .label(if busy > 0 {
+            format!(
+                "Busiest day {} {}, {busy} {}",
+                DAYS[weekday(busiest) as usize],
+                civil(busiest).2,
+                plural(busy, "result", "results")
+            )
+        } else {
+            "No results yet".into()
+        })
+        .child(months)
+        .child(weeks.a11y_hidden());
+    group(
+        p,
+        "streak",
+        "Streak",
+        [col()
+            .px(14.)
+            .py(12.)
+            .gap(10.)
+            .child(label(p, words))
+            .child(calendar)],
+    )
+}
+
+/// Every action run in the period, most used first.
+fn actions(s: &State, p: Paint, d: &Day) -> El {
+    let own = own_icons(&s.settings);
+    let old = s.settings.old_way_s;
+    let mut acts: Vec<(&String, &Act)> = d.actions.iter().filter(|(_, a)| a.runs() > 0).collect();
+    acts.sort_by(|a, b| b.1.runs().cmp(&a.1.runs()).then(a.0.cmp(b.0)));
+    let most = acts.first().map_or(1, |a| a.1.runs());
+    let rows = acts.into_iter().map(|(id, a)| {
+        let mut said = vec![];
+        if id == "translate" {
+            let mut langs: Vec<_> = d.languages.iter().collect();
+            langs.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            said.extend(langs.iter().take(3).map(|(l, n)| format!("{l} {n}")))
+        }
+        if a.undone > 0 {
+            said.push(format!("Undone {}", times(a.undone)))
+        }
+        let saved = a.saved_ms(old);
+        if saved >= 60_000 {
+            said.push(format!("{} saved", saved_words(saved).to_lowercase()))
+        }
+        let trouble = a.failed + a.refused;
+        if trouble > 0 {
+            said.push(format!("Didn't finish {}", times(trouble)))
+        }
+        icon_item(
+            p,
+            action_icon(id, &own),
+            action_name(s, id),
+            &said.join(" · "),
+            tally_bar(p, a.runs(), most),
+        )
+        .key(id.as_str())
+    });
+    group(p, "actions", "Your actions", rows)
+}
+/// Each AI that took part, most answers first.
+fn ais(s: &State, p: Paint, d: &Day) -> El {
+    let mut list: Vec<_> = d.ais.iter().collect();
+    list.sort_by(|a, b| b.1.answered.cmp(&a.1.answered).then(a.0.cmp(b.0)));
+    let most = list.first().map_or(1, |a| a.1.answered);
+    let mut rows: Vec<El> = list
+        .into_iter()
+        .map(|(id, t)| {
+            let kind = ai::Kind::from_id(id);
+            let name = kind.map_or("Removed AI", |k| k.name());
+            let mut said = vec![];
+            if t.answered > 0 {
+                said.push(format!(
+                    "Answers in {:.1} s on average",
+                    t.ms as f32 / t.answered as f32 / 1000.
+                ))
+            }
+            if t.stood_in > 0 {
+                said.push(format!("Stood in {}", times(t.stood_in)))
+            }
+            if t.unavailable > 0 {
+                said.push(format!("Couldn't answer {}", times(t.unavailable)))
+            }
+            if t.refused > 0 {
+                said.push(format!("Answer turned down {}", times(t.refused)))
+            }
+            let glyph = kind.map_or(&SPARK, crate::ai_page::glyph_for);
+            icon_item(
+                p,
+                glyph,
+                name,
+                &said.join(" · "),
+                tally_bar(p, t.answered, most),
+            )
+            .key(id.as_str())
+        })
+        .collect();
+    let _ = s;
+    rows.push(item(
+        p,
+        "Plans and limits",
+        "How much of each plan is left is on the AI page.",
+        button(p, "Open AI page", |s: &mut State| s.go(Tab::Ai)),
+    ));
+    group(p, "ais", "AIs", rows)
+}
+fn starts(p: Paint, d: &Day) -> El {
+    let s = &d.starts;
+    let words: Vec<_> = [
+        ("Wheel", s.wheel),
+        ("Your shortcuts", s.shortcut),
+        ("Floating button", s.floating),
+        ("Try it", s.try_it),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .map(|(w, n)| format!("{w} {}", commas(n as u64)))
+    .collect();
+    group(
+        p,
+        "starts",
+        "How you start actions",
+        [item(p, words.join(" · "), "", el())],
+    )
+}
+
+/// The old way's length, which time saved is worked out from.
+fn time_saved(s: &State, p: Paint) -> El {
+    let old = s.settings.old_way_s;
+    group(p, "time", "Time saved", [item(
+        p,
+        "Your old way took about",
+        "Copying text into an AI chat, asking, and pasting the answer back. Each result you keep counts that, minus the time you spent choosing. The AI's wait, undone results, failures and Try it count nothing.",
+        stepper(
+            p,
+            format!("{old} s"),
+            |s: &mut State| s.change(|p| p.old_way_s = p.old_way_s.saturating_sub(5).max(5)),
+            |s: &mut State| s.change(|p| p.old_way_s = (p.old_way_s + 5).min(120)),
+        ),
+    )])
+    .key(if old == OLD_WAY_S { "time" } else { "time-own" })
+}
+/// The switch, and Clear.
+fn keep(s: &State, p: Paint) -> El {
+    let on = s.settings.keep_usage;
+    group(
+        p,
+        "keep",
+        "",
+        [
+            item(
+                p,
+                "Keep usage stats on this computer",
+                if on {
+                    "Counts only. Your text, the AI's answers and what you type are never kept."
+                } else {
+                    "Off: nothing new is counted. What's here stays until you clear it."
+                },
+                switch(p, "Keep usage stats", on, move |s: &mut State| {
+                    s.change(|p| p.keep_usage = !on)
+                }),
+            ),
+            item(
+                p,
+                "Clear usage",
+                "Starts counting again from today.",
+                danger(p, "Clear…", |s: &mut State, _: &mut Tx| {
+                    if s.status == CONFIRM {
+                        s.clear_usage();
+                        s.status = "Usage cleared".into()
+                    } else {
+                        s.status = CONFIRM.into()
+                    }
+                }),
+            ),
+        ],
+    )
+}
+
+/// A count with its bar, as long as its share of the top count.
+fn tally_bar(p: Paint, n: u32, most: u32) -> El {
+    let share = n as f32 / most.max(1) as f32;
+    let fill = if n == 0 { 0. } else { (BAR_W * share).max(4.) };
+    row()
+        .gap(10.)
+        .center_y()
+        .child(
+            el().w(BAR_W)
+                .h(6.)
+                .radius(3.)
+                .fill(p.t.control_track)
+                .border(if p.solid { 1. } else { 0. }, p.t.separator)
+                .a11y_hidden()
+                .child(
+                    el().key("fill")
+                        .w(fill)
+                        .h(6.)
+                        .radius(3.)
+                        .fill(p.accent)
+                        .motion(GLIDE),
+                ),
+        )
+        .child(
+            text(commas(n as u64))
+                .font(LABEL)
+                .color(p.t.text)
+                .min_w(36.)
+                .align(Align::End),
+        )
+}
+fn action_name(s: &State, id: &str) -> String {
+    let name = s.settings.name(id);
+    if name.is_empty() {
+        "Removed action".into()
+    } else {
+        name
+    }
+}
+fn plural(n: u32, one: &'static str, many: &'static str) -> &'static str {
+    if n == 1 { one } else { many }
+}
+fn times(n: u32) -> String {
+    match n {
+        1 => "once".into(),
+        2 => "twice".into(),
+        n => format!("{n} times"),
+    }
+}
+/// A number with thousands separated: 3,410.
+pub fn commas(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',')
+        }
+        out.push(c)
+    }
+    out
+}
+/// Time saved in plain words, always an estimate and never rounded up.
+pub fn saved_words(ms: u64) -> String {
+    let min = ms / 60_000;
+    match min {
+        0 => "Less than a minute".into(),
+        1..60 => format!("About {min} min"),
+        60..600 if min.is_multiple_of(60) => format!("About {} h", min / 60),
+        60..600 => format!("About {} h {} min", min / 60, min % 60),
+        _ => format!("About {} hours", min / 60),
+    }
+}
+/// A light comparison for words rewritten, from fixed thresholds.
+pub fn comparison(words: u64) -> Option<String> {
+    Some(match words {
+        0..500 => return None,
+        500..7_500 => format!("about {} pages", words / 250),
+        7_500..17_500 => "as much as a short story".into(),
+        17_500..40_000 => "as much as a novelette".into(),
+        40_000..80_000 => "as much as a novella".into(),
+        _ => "as much as a novel".into(),
+    })
+}
+
+/// A month of sample use, so the page can be previewed: `wheelai --snap … --scene usage`.
+#[cfg(debug_assertions)]
+pub fn preview(s: &mut State) {
+    use wheelai_core::{Attempt, Outcome, Run, Start, Stats};
+    let today = tally::today();
+    let now = day_number(&today).unwrap_or(0);
+    let mut st = Stats::new(&day_key(now - 70));
+    let acts = [
+        "rephrase",
+        "grammar",
+        "shorten",
+        "friendly",
+        "translate",
+        "professional",
+    ];
+    for back in 0..70i64 {
+        // Every day but a few, busier midweek, with today's streak five days long.
+        if back == 5 || back % 11 == 7 {
+            continue;
+        }
+        let day = day_key(now - back);
+        let n = 1 + ((back * 7 + 3) % 9) as usize;
+        for i in 0..n {
+            let id = acts[(i * i + back as usize) % acts.len()];
+            let outcome = if i % 13 == 12 {
+                Outcome::Copied
+            } else {
+                Outcome::Replaced
+            };
+            let start = [Start::Wheel, Start::Shortcut, Start::Wheel, Start::Floating][i % 4];
+            st.record(
+                &day,
+                &Run {
+                    action: id,
+                    outcome,
+                    start,
+                    words_in: 20 + (i as u32 * 7) % 60,
+                    words_out: 18 + (i as u32 * 5) % 50,
+                    pick_ms: 600 + (i as u64 * 900) % 6000,
+                    done_ms: 3200 + (i as u64 * 700) % 4000,
+                    language: if id == "translate" {
+                        ["Tamil", "French"][i % 2]
+                    } else {
+                        ""
+                    },
+                },
+            );
+            let by = if i % 9 == 8 { "openrouter" } else { "codex" };
+            st.ai(
+                &day,
+                by,
+                Attempt::Answered {
+                    ms: 2400 + (i as u64 * 300) % 2000,
+                    stood_in: by != "codex",
+                },
+            );
+            if i % 9 == 8 {
+                st.ai(&day, "codex", Attempt::Unavailable)
+            }
+        }
+        if back % 6 == 0 {
+            st.record(
+                &day,
+                &Run {
+                    action: "rephrase",
+                    outcome: Outcome::Replaced,
+                    start: Start::TryIt,
+                    words_in: 20,
+                    words_out: 18,
+                    pick_ms: 0,
+                    done_ms: 2900,
+                    language: "",
+                },
+            );
+        }
+    }
+    s.tally.stats = st;
+}
