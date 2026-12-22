@@ -9,7 +9,7 @@ use core_foundation::{
     url::CFURL,
 };
 use std::ptr;
-use wheelai_core::{Check, Selection, validate_text};
+use wheelai_core::{Check, Selection, Source, validate_text};
 #[path = "chromium.rs"]
 mod chromium;
 #[path = "paste.rs"]
@@ -144,6 +144,8 @@ pub struct Focus {
     pid: i32,
     field: CFType,
     writable: bool,
+    /// The app, by bundle ID (its executable when it has none), for the Usage page.
+    app: Source,
 }
 fn settable(field: &CFType, name: &str) -> bool {
     let mut yes = 0;
@@ -289,10 +291,12 @@ fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
     }
     // Some editors only expose their value as settable; those take the paste fallback.
     let writable = settable(&field, "AXSelectedText") || settable(&field, "AXValue");
+    let app = Source::new(if id.is_empty() { &exe } else { &id }, &name);
     Ok(Focus {
         pid,
         field,
         writable,
+        app,
     })
 }
 /// The text in `r`: by range where the app supports it, else the live selection.
@@ -454,6 +458,9 @@ impl Selection for Snapshot {
     fn writable(&self) -> bool {
         self.source.writable
     }
+    fn source(&self) -> Option<&Source> {
+        Some(&self.source.app)
+    }
     /// The field is still focused, or its app is still in front and reports no focus at all,
     /// as Chromium-based apps do while WheelAI's overlay has the keyboard (Windows checks the
     /// same way while the overlay is in front). Clicking another field, switching apps or
@@ -525,6 +532,7 @@ impl Selection for Snapshot {
                 pid: self.source.pid,
                 field: self.source.field.clone(),
                 writable: true,
+                app: self.source.app.clone(),
             },
             span,
             content: value.into(),
@@ -702,6 +710,10 @@ mod tests {
             }
         }
         let t = wheelai_core::Transaction::begin(capture(&[]).unwrap()).unwrap();
+        assert!(
+            t.source().is_some_and(|a| !a.name.is_empty()),
+            "app not reported"
+        );
         let start = std::time::Instant::now();
         let edited = format!("{} (edited)", t.text().trim());
         let undo = t.apply(&edited, 8).unwrap();

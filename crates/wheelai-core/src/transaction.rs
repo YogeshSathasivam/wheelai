@@ -3,6 +3,34 @@ use std::time::{Duration, Instant};
 
 pub type Check<T> = Result<T, &'static str>;
 
+/// The app a selection came from: the id Settings ▸ Never use in keeps (a bundle ID, package
+/// family or executable name) and the name people see. Nothing about the field or its window.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Source {
+    pub id: String,
+    pub name: String,
+}
+impl Source {
+    /// The app's id and name, made safe to keep: an id that isn't plain printable ASCII is
+    /// dropped, and the name loses control characters and is cut at 80 characters.
+    pub fn new(id: &str, name: &str) -> Self {
+        let id = id.trim();
+        let ok = !id.is_empty()
+            && id.len() <= 255
+            && id.chars().all(|c| c.is_ascii_graphic() || c == ' ');
+        let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+        let name = name.trim();
+        Self {
+            id: if ok { id.into() } else { String::new() },
+            name: if name.is_empty() {
+                id.into()
+            } else {
+                name.into()
+            },
+        }
+    }
+}
+
 /// Implementations must compare identity, range and contents again at the write boundary.
 pub trait Selection: Sized {
     fn text(&self) -> &str;
@@ -11,6 +39,10 @@ pub trait Selection: Sized {
     /// Whether the control accepts edits; read-only selections can still be copied.
     fn writable(&self) -> bool {
         true
+    }
+    /// The app the selection is in, when the platform knows it.
+    fn source(&self) -> Option<&Source> {
+        None
     }
 }
 
@@ -42,6 +74,9 @@ impl<S: Selection> Transaction<S> {
     }
     pub fn writable(&self) -> bool {
         self.target.writable()
+    }
+    pub fn source(&self) -> Option<&Source> {
+        self.target.source().filter(|s| !s.id.is_empty())
     }
     pub fn apply(self, result: &str, seconds: u64) -> Check<Undo<S>> {
         validate_output(self.text(), result, true)?;

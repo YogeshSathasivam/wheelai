@@ -33,6 +33,22 @@ pub(super) struct Names {
     pub exe: String,
 }
 impl Names {
+    /// The app as the Usage page keeps it: by package family for a Store app, else by its
+    /// executable in lower case, the ids exclusions keep; named as Task Manager names it.
+    pub fn source(&self) -> wheelai_core::Source {
+        let id = if self.family.is_empty() {
+            self.exe.to_lowercase()
+        } else {
+            self.family.clone()
+        };
+        let stem = self.exe.strip_suffix(".exe").unwrap_or(&self.exe);
+        let name = if self.display.is_empty() {
+            stem
+        } else {
+            &self.display
+        };
+        wheelai_core::Source::new(&id, name)
+    }
     /// Whether an exclusion entry names this app. Entries keep the app picker's ID (a package
     /// family or an executable name) or whatever was typed: a name, with or without `.exe`.
     pub fn excluded(&self, excluded: &[String]) -> bool {
@@ -252,6 +268,22 @@ mod tests {
             exe: "Notepad.exe".into(),
         };
         assert!(store.excluded(&["microsoft.windowsnotepad_8wekyb3d8bbwe".into()]));
+    }
+    #[test]
+    fn usage_keeps_apps_by_the_ids_exclusions_use() {
+        let chrome = names().source();
+        assert_eq!(
+            (chrome.id.as_str(), chrome.name.as_str()),
+            ("chrome.exe", "Google Chrome")
+        );
+        let store = Names {
+            display: String::new(),
+            family: "Microsoft.WindowsNotepad_8wekyb3d8bbwe".into(),
+            exe: "Notepad.exe".into(),
+        }
+        .source();
+        assert_eq!(store.id, "Microsoft.WindowsNotepad_8wekyb3d8bbwe");
+        assert_eq!(store.name, "Notepad");
     }
     #[test]
     fn terminals_are_refused_before_exclusions() {

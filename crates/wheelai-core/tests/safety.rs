@@ -317,3 +317,18 @@ fn edited_prompts() {
     // Reset forgets them.
     assert!(Preferences::default().prompts.is_empty());
 }
+
+#[test]
+fn an_app_source_keeps_only_a_plain_id_and_a_short_name() {
+    let s = Source::new(" com.tinyspeck.slackmacgap ", "Slack\u{7}");
+    assert_eq!(
+        (s.id.as_str(), s.name.as_str()),
+        ("com.tinyspeck.slackmacgap", "Slack")
+    );
+    assert_eq!(Source::new("ms-teams.exe", "").name, "ms-teams.exe");
+    assert_eq!(Source::new("bad\nid", "App").id, "");
+    assert_eq!(
+        Source::new("x.exe", &"n".repeat(200)).name.chars().count(),
+        80
+    );
+}
