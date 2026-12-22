@@ -83,7 +83,9 @@ some text, run an action and undo it.
    is a `Recipe` for `acp.rs`, like `copilot.rs` or `antigravity.rs`: find the maker's signed
    executable, start it with every tool off or denied in a throwaway folder, word its failures,
    and give it a warm slot (raise `SLOTS`). Anything else gets its own module, like `codex.rs`.
-   Add the app's install commands to `install.rs`.
+   An app that only hands over a sign-in for a provider's API, like `ant.rs`, reuses that API's
+   request in `api.rs` (`wire`) with its token in place of a key. Add the app's install commands
+   to `install.rs`.
 3. Give it an icon in `ai_page.rs` and a preview row in `providers::preview`.
 4. Test model filtering and reply parsing on recorded JSON, never with a real key in the
    repository, then try it by hand with your own key.

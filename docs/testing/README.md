@@ -43,7 +43,8 @@ Scenes: `home`, `actions`, `ai`, `keys` (the AI page pasting a key), `drag` (an 
 dragged), `wheel-drag` (one of the wheel's actions being dragged on the Actions page), `create`
 (the Create action dialog as the wheel's Add opens it), `create-full` (the dialog over a full
 wheel, refusing a name that's taken), `spent` (Codex out of uses with OpenRouter standing in), `start` (the first run with no
-AI app), `shortcuts`, `settings`,
+AI app), `anthropic-signin` (the Anthropic sign-in signed out, with an Anthropic key below it),
+`anthropic-install` (the Anthropic sign-in with no `ant` installed), `shortcuts`, `settings`,
 `about`, `ready` (Home after setup), `access` (Home when macOS wants Accessibility again; on
 Windows it matches `ready`), `prompt` (Friendly's rewritten prompt open in Actions ▸ Library) and
 `prompt-translate` (Translate's prompt open), `usage` (the Usage page with sample use),
@@ -88,6 +89,14 @@ which wrap onto a second line).
   first is out of uses: every one should go to the second, and the AI page should label it
   **Standing in**. For Azure, Cloudflare and Other, check that a wrong address or account ID says
   so, and that an `http://` address is refused. Use test keys you can revoke.
+- **Anthropic sign-in (Mac).** Add it with no `ant` installed: the AI page shows the installer
+  and Homebrew commands, and picks `ant` up once it's installed. Put a script named `ant` in
+  `~/.local/bin`: it reads as not Anthropic's signed build. Click **Sign in…**, finish in the
+  browser, and run an action in TextEdit: it says "Signed in with ant", and runs with an
+  Anthropic key entry listed below it too. Run `ant auth logout` in Terminal and run an action:
+  it goes to the next AI and the row offers **Sign in…** again. Remove the entry: `ant auth
+  status` still shows you signed in, and the Anthropic key entry is untouched. Each action is
+  billed to your Console organization, so keep the test short.
 - **Usage.** Run a few actions in TextEdit across two AIs, with the first signed out once, undo
   one and copy one from a field that can't be written: the Usage page shows each, "Stood in",
   "Couldn't answer" and "Undone once", and time saved drops by the undone one. Quit and reopen:

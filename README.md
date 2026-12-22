@@ -22,9 +22,10 @@
 WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
 document, select it, and run an action without copying, switching apps or typing a prompt. It uses
 the AI you already have: your **ChatGPT** plan through Codex, your **GitHub Copilot** plan
-(Copilot Free included), a free **OpenRouter** account, or your own key for **Groq**, **Google
-Gemini**, **OpenAI**, **Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**,
-**Cloudflare Workers AI** or any OpenAI-compatible service. There is no WheelAI account, server or
+(Copilot Free included), a free **OpenRouter** account, your **Claude Console** sign-in through
+Anthropic's `ant` app on a Mac, or your own key for **Groq**, **Google Gemini**, **OpenAI**,
+**Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**, **Cloudflare Workers
+AI** or any OpenAI-compatible service. There is no WheelAI account, server or
 subscription.
 
 ## Features
@@ -77,6 +78,10 @@ Then:
      ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
      Copilot Free included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
      (`agy`, with a Google account and its free weekly allowance).
+   - **Your Claude Console sign-in (Mac):** add **Anthropic sign-in** and sign in through
+     Anthropic's [`ant` app](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
+     No key to paste; Claude is billed per use to your Console organization, apart from Claude
+     plans. The sign-in is the one `ant` shares with Anthropic's other tools on your Mac.
    - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
      [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
      from [OpenAI](https://platform.openai.com/api-keys),
@@ -151,7 +156,7 @@ by their makers and are refused. OpenRouter and the key-based AIs need nothing i
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
 AI, and try a first rewrite in the **Try it here** box. If no AI app is found, the Connect step
 offers **Sign in free…** with OpenRouter, so you can start without a plan or installing
-anything. If Codex, Copilot or Antigravity isn't installed,
+anything. If Codex, Copilot, Antigravity or `ant` isn't installed,
 the AI page shows the install command to copy and picks the app up as soon as it's there. Under
 **Add an AI**, each AI says what it costs and who sees your text before you add it. An AI that
 is out of uses says when it's back, and the one running actions in its place reads
@@ -235,7 +240,7 @@ As on the Mac, source builds don't update themselves.
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
 | `crates/wheelai-core` | Preferences, actions and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
-| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, OpenRouter and the key-based APIs, isolated from tools and your files |
+| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
 | `docs/` | [Architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md) and the [product requirements](docs/product/WheelAI_PRD_v0.4.md) |
 
 ## Contributing

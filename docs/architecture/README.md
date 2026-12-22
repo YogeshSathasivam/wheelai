@@ -55,8 +55,8 @@ how it's reached (`Door`: an installed app, an account to sign in to, or a paste
 costs (`Billing`), who sees the text and where to get a key. Adding an AI starts there; see
 [CONTRIBUTING](../../CONTRIBUTING.md#adding-an-ai).
 
-**Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never touches
-their credentials:
+**Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never reads their
+credential files:
 
 - **Codex:** OpenAI's signed `codex` CLI, any version, in a temporary folder. WheelAI reads its
   `features list` and switches off everything enabled, so features a later release adds are off
@@ -76,6 +76,17 @@ their credentials:
   replaced, its folder deleted. It also serves a local HTTP port guarded by a token kept in that
   folder. Signatures: Authenticode "Google LLC" on Windows; Developer ID team `EQHXZ8M8AV`,
   identifier `cli` on macOS.
+- **Anthropic sign-in** (macOS): Anthropic's `ant` app, found at `~/.local/bin`,
+  `/opt/homebrew/bin` or `/usr/local/bin` and signed with Developer ID team `Q6L2SF6YDW` (the
+  requirement Anthropic's install script checks), so Apache Ant or a `go install` build is passed
+  over. WheelAI runs only `ant auth print-credentials --access-token`, which Anthropic documents
+  for other HTTP clients, and `ant auth login` when the person clicks **Sign in…**; with the
+  cleared environment, `ANTHROPIC_API_KEY` and its kin never reach it. The short-lived token stays
+  in memory for ten minutes at most and goes to the Anthropic API as a bearer token (see APIs);
+  after a refusal it's asked for once more and used only if it changed. WheelAI never reads
+  `ant`'s files and never signs out, because the sign-in is shared with Anthropic's other tools,
+  and it asks `ant` for nothing until the entry is on the list. It isn't offered on Windows,
+  where `ant` has no signed build.
 
 **The ACP engine** (`acp.rs`). Apps that speak the
 [Agent Client Protocol](https://agentclientprotocol.com) share one client. Each app is a short
@@ -108,19 +119,23 @@ address the user gives:
   OpenRouter the free ones first. Cloudflare uses a fixed list of Workers AI models that support
   JSON mode, narrowed to those its model search returns. Azure uses the deployment the user named,
   and **Other** the model the user named or the service's own list.
-- `api.rs` reads the account (OpenRouter's free uses left, or "Key ending 1234") and sends one
+- `api.rs` reads the account (OpenRouter's free uses left, "Key ending 1234", or "Signed in
+  with ant") and sends one
   request with no tools and a JSON schema for the answer where the API takes one (plain JSON mode
   for Groq's other models, DeepSeek, Cloudflare and Other). xAI goes through its Responses API.
-  OpenAI and xAI requests set `store: false`; DeepSeek's thinking is off and it gets one retry if
+  The Anthropic sign-in sends the Anthropic key entry's request with `Authorization: Bearer` and
+  `anthropic-beta: oauth-2025-04-20` in place of `x-api-key`. OpenAI and xAI requests set
+  `store: false`; DeepSeek's thinking is off and it gets one retry if
   it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
   shown or logged. A missing address or model (404) hands the action to the next AI.
 
 **Looked at, not added** (checked December 2026). The list of AIs above is complete: by the
-owner's decision, no more providers are planned. These were looked at and left out, or wait
+owner's decision, no more providers are planned beyond the Anthropic sign-in, added December
+2026. These were looked at and left out, or wait
 for the reason given:
 
 - **Claude Code:** Anthropic's terms are unclear on whether another app may drive a Claude plan
-  through it. Claude is reached with an Anthropic key instead.
+  through it. Claude is reached with an Anthropic key, or the Console sign-in in `ant`, instead.
 - **Kiro CLI:** it speaks ACP, but its sign-in is interactive in a terminal, its signer hasn't
   been checked, and the MCP servers Kiro ships start even in its untrusted mode.
 - **A faster Codex:** Codex's `app-server` would keep a process warm like the ACP apps, but it
