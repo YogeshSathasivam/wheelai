@@ -1,7 +1,7 @@
 //! The Actions page: the wheel's eight positions, how actions show and translate, custom
 //! actions and the action library.
 use super::*;
-use crate::mascot::{Mood, orbit, turn_to};
+use crate::mascot::{Mood, angle, orbit, turn_to};
 use crate::ui::*;
 use rune::{El, PopupItem, PopupMenu, Tx, col, el, icon, oklch, row, text};
 
@@ -17,6 +17,7 @@ fn preview(s: &State, p: Paint) -> El {
     let own = own_icons(&s.settings);
     let c = PLATE / 2.;
     let ink = oklch(0.29, 0.042, 224.);
+    let n = s.settings.wheel.len();
     let mut disc = el()
         .key("disc")
         .role("radiogroup")
@@ -34,14 +35,15 @@ fn preview(s: &State, p: Paint) -> El {
             orbit(ART, Mood::Idle)
                 .bare()
                 .turn(s.slot_turn)
-                .gaze(std::f32::consts::FRAC_PI_4 * s.slot as f32)
+                .wedges(n)
+                .gaze(angle(s.slot, n))
                 .nudge(s.slot)
                 .el()
                 .absolute(c - ART / 2., c - ART / 2.)
                 .a11y_hidden(),
         );
     for (i, id) in s.settings.wheel.iter().enumerate() {
-        let a = std::f32::consts::FRAC_PI_4 * i as f32;
+        let a = angle(i, n);
         let on = s.slot == i;
         disc = disc.child(
             el().key(format!("slot{i}"))
@@ -330,7 +332,7 @@ impl State {
     /// Picks a position on the Actions page's wheel; its coral wedge turns the short way there.
     fn pick_slot(&mut self, i: usize) {
         self.slot = i;
-        self.slot_turn = turn_to(self.slot_turn, i)
+        self.slot_turn = turn_to(self.slot_turn, i, self.settings.wheel.len())
     }
 }
 pub fn save_action(s: &mut State) {

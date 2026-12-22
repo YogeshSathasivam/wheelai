@@ -1,6 +1,6 @@
 //! The floating overlay: the action wheel, its list form, the instruction prompt and status.
 use super::*;
-use crate::mascot::{Cheer, Mood, orbit, turn_to};
+use crate::mascot::{Cheer, Mood, angle, orbit, turn_to};
 use crate::status::{self, Fix, undo_track};
 use crate::ui::{self, *};
 use rune::{
@@ -8,7 +8,6 @@ use rune::{
     Spring, SpringPair, SystemMaterial, Transition, Tween, Tx, TxHandler, col, el, icon, oklch,
     oklcha, row, text, text_input,
 };
-use std::f32::consts::FRAC_PI_4;
 
 pub enum Mode {
     Floating,
@@ -126,7 +125,7 @@ impl Panel {
         self
     }
     fn select(&mut self, i: usize) {
-        self.turn = turn_to(self.turn, i);
+        self.turn = turn_to(self.turn, i, self.actions.len());
         self.at = i
     }
     /// Picks `i` under the pointer, with a trackpad tick when the pick moves.
@@ -309,14 +308,16 @@ pub fn glass(p: Paint, e: El) -> El {
         .border(1., p.t.card_border)
         .shadow(16., 40., p.t.shadow)
 }
-fn slot(i: usize) -> (f32, f32) {
-    let a = FRAC_PI_4 * i as f32;
+/// Where place `i` of `n` sits, as a direction from the wheel's centre.
+fn slot(i: usize, n: usize) -> (f32, f32) {
+    let a = angle(i, n);
     (a.sin(), -a.cos())
 }
 /// The wheel is Orbit itself, on its ink plate: each wedge holds an action, the coral wedge is
 /// the one picked, and Orbit's eyes follow it round.
 fn radial(panel: &Panel, p: Paint) -> El {
     let c = DISC / 2.;
+    let n = panel.actions.len();
     let mut disc = el()
         .key("disc")
         .role("menu")
@@ -345,7 +346,8 @@ fn radial(panel: &Panel, p: Paint) -> El {
                 .bare()
                 .bloom()
                 .turn(panel.turn)
-                .gaze(FRAC_PI_4 * panel.at as f32)
+                .wedges(n)
+                .gaze(angle(panel.at, n))
                 .nudge(panel.at)
                 .el()
                 .key("orbit")
@@ -354,7 +356,7 @@ fn radial(panel: &Panel, p: Paint) -> El {
         );
     let ink = oklch(0.29, 0.042, 224.);
     for (i, (id, name)) in panel.actions.iter().enumerate() {
-        let (x, y) = slot(i);
+        let (x, y) = slot(i, n);
         let on = panel.at == i;
         disc = disc.child(
             el().key(format!("slot-{i}"))
