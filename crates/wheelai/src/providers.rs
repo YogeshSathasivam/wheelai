@@ -44,11 +44,11 @@ impl State {
             self.refresh(kind)
         }
     }
-    /// Whether WheelAI may look at this AI before the person adds it. Anthropic's `ant` app is
-    /// asked for a token only once the Anthropic sign-in is on the list, since asking can renew
+    /// Whether WheelAI looks at this AI. One reached through an app waits until it's on the list:
+    /// looking starts the app, which takes a hundred megabytes or more, and asking `ant` can renew
     /// a sign-in that other tools share.
     pub fn looked_at(&self, kind: Kind) -> bool {
-        kind.offered() && (kind != Kind::AnthropicSignIn || self.listed().contains(&kind))
+        kind.offered() && (kind.door() != Door::App || self.listed().contains(&kind))
     }
     /// Reads where this AI stands. One that's ready stays usable while it's read again.
     pub fn refresh(&mut self, kind: Kind) {

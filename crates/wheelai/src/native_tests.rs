@@ -179,6 +179,19 @@ fn the_anthropic_sign_in_stands_beside_the_key_and_leaves_it_alone() {
     assert!(matches!(s.link(Anthropic), providers::Link::Ready(_)));
 }
 #[test]
+fn an_ai_app_is_looked_at_only_once_its_on_the_list() {
+    use ai::{Door, Kind};
+    let (mut s, _dir) = scratch_state();
+    s.settings.ais = vec![wheelai_core::Ai::new(Kind::OpenRouter.id())];
+    for kind in Kind::ALL {
+        assert_eq!(s.looked_at(kind), kind.door() != Door::App, "{kind:?}");
+    }
+    for kind in [Kind::Codex, Kind::Copilot, Kind::Antigravity] {
+        s.settings.ais.push(wheelai_core::Ai::new(kind.id()));
+        assert!(s.looked_at(kind), "{kind:?}");
+    }
+}
+#[test]
 fn a_reset_reads_in_hours_and_minutes() {
     use crate::ai_page::wait;
     let now = ai::now();
