@@ -194,7 +194,10 @@ fn scratch_state() -> (State, tempfile::TempDir) {
 fn a_rewritten_prompt_is_saved_runs_and_restores() {
     let (mut s, dir) = scratch_state();
     s.open_prompt("friendly");
-    assert_eq!(s.prompt_text.text, "Make this warm and conversational.");
+    assert_eq!(
+        s.prompt_text.text,
+        wheelai_core::default_prompt("friendly").unwrap()
+    );
     s.prompt_text = TextEdit::new("Talk like a pirate.");
     s.save_prompt();
     assert_eq!(s.status, "Saved");

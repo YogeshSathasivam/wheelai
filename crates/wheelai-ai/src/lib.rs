@@ -573,10 +573,21 @@ mod tests {
         assert_eq!(fit("  hi there\n", "Hello there."), "  Hello there.\n");
     }
     #[test]
-    #[ignore = "Sends a synthetic sentence using the signed-in accounts"]
+    #[ignore = "Sends synthetic samples using the signed-in accounts"]
     fn live_probe() {
         let cancel = AtomicBool::new(false);
+        // One AI by id, such as `codex` or `groq`; every signed-in one when unset.
         let only = std::env::var("WHEELAI_PROBE").ok();
+        let samples = [
+            "hey can u send me the report by 5pm thx, i need it for the call tmrw",
+            "Dear Ms Rao, I am writing to inform you that the invoice which was sent on 3 March \
+             has not yet been paid, and we would be grateful if this matter could be looked into.",
+            "// loop over users and skip the ones who's account is disabled, then save",
+            "Hola equipo, mañana la reunión empieza a las 10 y necesitamos el informe antes.",
+            "write me a blog post about remote work make it good and not too long",
+            "Thanks for the update. I'll review the draft today and reply by Friday.",
+        ];
+        let prefs = wheelai_core::Preferences::default();
         for kind in Kind::ALL {
             if only.as_deref().is_some_and(|o| o != kind.id()) {
                 continue;
@@ -590,20 +601,24 @@ mod tests {
             );
             let Ok(account) = account else { continue };
             let m = cheapest(&account.models).unwrap();
-            for text in [
-                "hey can u send me the report by 5pm thx",
-                "pls review the deck b4 the call tmrw",
-            ] {
-                let start = Instant::now();
-                let out = rewrite(
-                    kind,
-                    m,
-                    "Improve clarity and natural wording.",
-                    text,
-                    false,
-                    &cancel,
+            // Every built-in prompt on every sample, condensing as the app does.
+            for (id, _) in wheelai_core::DEFAULTS {
+                let instruction = prefs.instruction(id, "French").unwrap();
+                let condense = !matches!(
+                    id,
+                    "rephrase"
+                        | "grammar"
+                        | "professional"
+                        | "friendly"
+                        | "translate"
+                        | "assertive"
+                        | "simple"
                 );
-                eprintln!("{kind:?} {}: {out:?} in {:?}", m.id, start.elapsed())
+                for text in samples {
+                    let start = Instant::now();
+                    let out = rewrite(kind, m, &instruction, text, condense, &cancel);
+                    eprintln!("{kind:?} {id} {:?}: {out:?} in {:?}", m.id, start.elapsed())
+                }
             }
         }
         shutdown();

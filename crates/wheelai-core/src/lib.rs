@@ -15,50 +15,24 @@ pub use settings::*;
 pub use transaction::*;
 pub use usage::*;
 
-pub const ACTIONS: [(&str, &str, &str); 15] = [
-    ("wheel", "Open action wheel", ""),
-    ("pause", "Pause or resume", ""),
-    (
-        "rephrase",
-        "Rephrase",
-        "Improve clarity and natural wording.",
-    ),
-    (
-        "shorten",
-        "Shorten",
-        "Be concise without losing information.",
-    ),
-    (
-        "grammar",
-        "Fix grammar",
-        "Correct grammar and spelling with minimal changes.",
-    ),
-    (
-        "professional",
-        "Professional",
-        "Use clear and respectful workplace language.",
-    ),
-    ("friendly", "Friendly", "Make this warm and conversational."),
-    (
-        "expand",
-        "Expand",
-        "Clarify without adding facts or commitments.",
-    ),
-    ("translate", "Translate", "Translate into {language}"),
-    ("custom", "Custom", ""),
-    ("summary", "Summarize", "Summarize the main points."),
-    (
-        "bullets",
-        "Bullet points",
-        "Organize into concise bullet points.",
-    ),
-    ("simple", "Simplify", "Explain in plain language."),
-    (
-        "prompt",
-        "Improve prompt",
-        "Clarify this prompt without executing it.",
-    ),
-    ("assertive", "Assertive", "Make this direct and respectful."),
+/// Every action: its id and name. The first two aren't rewrites: they open the wheel and pause
+/// WheelAI. The built-in rewrites' prompts are in [`DEFAULTS`].
+pub const ACTIONS: [(&str, &str); 15] = [
+    ("wheel", "Open action wheel"),
+    ("pause", "Pause or resume"),
+    ("rephrase", "Rephrase"),
+    ("shorten", "Shorten"),
+    ("grammar", "Fix grammar"),
+    ("professional", "Professional"),
+    ("friendly", "Friendly"),
+    ("expand", "Expand"),
+    ("translate", "Translate"),
+    ("custom", "Custom"),
+    ("summary", "Summarize"),
+    ("bullets", "Bullet points"),
+    ("simple", "Simplify"),
+    ("prompt", "Improve prompt"),
+    ("assertive", "Assertive"),
 ];
 
 pub fn validate_text(text: &str) -> Result<(), &'static str> {

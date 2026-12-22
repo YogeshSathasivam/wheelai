@@ -140,7 +140,7 @@ fn junction_refused() {
 #[test]
 fn catalog() {
     let mut p = Preferences::default();
-    for (id, _, _) in &ACTIONS[2..] {
+    for (id, _) in &ACTIONS[2..] {
         assert!(p.instruction(id, "Tamil").is_ok())
     }
     p.saved.push(Saved {
@@ -249,12 +249,20 @@ fn edited_prompts() {
     assert!(!serde_json::to_string(&p).unwrap().contains("prompts"));
     assert_eq!(
         p.instruction("rephrase", "").unwrap(),
-        "Improve clarity and natural wording."
+        default_prompt("rephrase").unwrap()
     );
-    assert_eq!(
-        p.instruction("translate", "Tamil").unwrap(),
-        "Translate into Tamil"
+    assert!(
+        p.instruction("translate", "Tamil")
+            .unwrap()
+            .starts_with("Translate the text into Tamil.")
     );
+    // Every default is one a person could type: tidy, within the limit, and Translate's keeps
+    // one {language}.
+    for (id, text) in DEFAULTS {
+        assert_eq!(tidy_prompt(text), text, "{id}");
+        check_prompt(id, text).unwrap();
+        assert!(p.instruction(id, "Tamil").is_ok(), "{id}");
+    }
     // A rewritten prompt runs instead of the default, tidied as it's kept.
     p.set_prompt("rephrase", "  Make it sound like me.\r\nKeep it short.  ")
         .unwrap();
@@ -268,7 +276,7 @@ fn edited_prompts() {
     assert!(json.contains("Make it sound like me."));
     assert_eq!(serde_json::from_str::<Preferences>(&json).unwrap(), p);
     // Setting the default again forgets the edit.
-    p.set_prompt("rephrase", "Improve clarity and natural wording.")
+    p.set_prompt("rephrase", default_prompt("rephrase").unwrap())
         .unwrap();
     assert!(!p.edited("rephrase") && p.prompts.is_empty());
     // Translate keeps one {language}, which becomes the language.

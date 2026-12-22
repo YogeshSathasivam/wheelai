@@ -304,10 +304,13 @@ A saved action can have one of fourteen Phosphor icons (`wheelai_core::ICONS`, d
 `Saved::icon` is optional and left out of the file when empty, so preferences written before
 icons existed load unchanged; an icon outside the list fails validation.
 
-**Rewritten prompts.** The twelve built-in actions in `wheelai_core::EDITABLE` (all but Custom)
-can have their prompt rewritten in Actions ▸ Library (`prompts.rs`). `ACTIONS` keeps each default;
-Translate's is the template `Translate into {language}`, and a rewritten one must keep
-`{language}` exactly once. `Preferences::prompts` holds only prompts that differ from the default
+**Rewritten prompts.** The twelve built-in actions in `wheelai_core::DEFAULTS` (all but Custom)
+can have their prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each
+action's shipped prompt, which says only what to do with the text: `RULES` already says how to
+answer. Rephrase's is a list of editing rules, kept from a text-improver prompt a WheelAI user
+shared. Translate's is a template with `{language}`, and a rewritten one must keep `{language}`
+exactly once. The ignored `live_probe` test in `wheelai-ai` runs every default on a few samples
+with a signed-in AI (`WHEELAI_PROBE=codex`). `Preferences::prompts` holds only prompts that differ from the default
 (`set_prompt` forgets one set back to it), so a person who never edits gets improved defaults
 with each release, and the field stays out of the file while empty. `Preferences::instruction`
 reads `prompt(id)`, so a rewritten prompt is the action's instruction everywhere it runs. Only
