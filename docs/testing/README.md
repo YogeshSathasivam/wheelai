@@ -129,6 +129,12 @@ which wrap onto a second line).
   `preferences.json` has no `prompts`. Type a prompt with a Japanese or Chinese IME: Return
   confirms the word without saving. Reset all settings forgets every rewritten prompt.
 
+- **The menu bar icon.** A click and a right-click both open the menu. Turn off **Settings ▸
+  General ▸ Show in menu bar**: the icon goes, shortcuts still work, and opening WheelAI again shows
+  the window, whether it was running or not. With **Open at login** on, log out and in: WheelAI
+  runs and no window opens. Development builds answer **Check for Updates…** by saying they don't
+  update themselves.
+
 ### On Windows
 
 - **No permission, but no administrator apps.** Windows keeps an app running as administrator

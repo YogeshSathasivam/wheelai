@@ -114,6 +114,10 @@ Security**. Either way you do it once; updates install without it.
 WheelAI lives in the menu bar. While its window is open it also shows in the Dock; close it
 with ⌘W whenever you like and the shortcuts keep working. ⌘Q quits WheelAI.
 
+Click the icon to open the window, pause, check for updates, restart or quit. To hide the icon,
+turn off **Settings ▸ General ▸ Show in menu bar** (**Show in system tray** on Windows). WheelAI
+and its shortcuts keep running; open WheelAI again to bring the window back.
+
 ### Windows
 
 Paste this into PowerShell:
@@ -174,7 +178,8 @@ WheelAI can read your selection; WheelAI tells you when it's off.
 
 Release builds check GitHub every few hours, download a new version, verify it and install it
 over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu (the taskbar
-corner on Windows) and on the Home page. Turn this off, or check by hand, in **Settings ▸ Updates**.
+corner on Windows) and on the Home page. Turn this off in **Settings ▸ Updates**. Check by hand
+there, or with **Check for Updates…** in the menu.
 
 Updates replace only the app: your preferences, edited prompts and usage stats are kept.
 

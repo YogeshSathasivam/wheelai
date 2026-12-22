@@ -1,6 +1,7 @@
 # Logos and menu bar plan
 
-Status: waiting for review. Nothing in the app has changed yet.
+Status: built, with every logo as listed. Still to check by hand: a real log out and in with the
+icon hidden, and Windows 11.
 
 Goal: act on three pieces of user feedback without changing anything else.
 
@@ -46,7 +47,7 @@ is listed: **Your AIs**, **Add an AI**, and **Usage ▸ AIs**.
   OpenRouter's, which come from [its brand page](https://openrouter.ai/brand). They're copied into
   the source as the Phosphor icons are: no new dependency and nothing downloaded at run time.
 - **Tried already:** a throwaway copy of the app drew all of them correctly, in light and dark.
-- **To confirm while building:** Groq's exact colour. Its brand page returned "not found".
+- **Groq's colour** is `#F55036`, the one its own console uses. Its brand page returned "not found".
 
 ### What stays as it is
 
@@ -145,8 +146,8 @@ With no icon, opening WheelAI again is the only way back, so it has to work ever
 Telling a login start from a normal one:
 
 - **macOS** marks the launch event of a login item (`keyAELaunchedAsLogInItem`). `wheelai-platform`
-  reads it once at launch. I found this in a developer answer, not in Apple's current pages, so it
-  must be checked with a real log out and in.
+  reads it once at launch. Apple's SDK documents it (`AERegistry.h`), and a launch imitating
+  a login start kept the window closed; a real log out and in is still to be checked.
 - **Windows** gets a `--login` argument in its startup entry, written when the switch is turned off.
 
 The preference is left out of the file while it's on, like the other recent ones. If you turn it
@@ -178,8 +179,7 @@ for you to try. Nothing is pushed.
 Two things need you: one log out and in with the icon hidden, and a try on a Windows 11 PC. A real
 update check needs a release build, since development builds don't update themselves.
 
-## Decision for you
+## Decision
 
-Use every logo as listed, given what the companies' pages say? I recommend yes, with the ownership
-line. The other choice is to keep plain icons for the ones that ask for permission first (Codex,
-OpenAI, Google, Anthropic, Cloudflare and Azure), which leaves most of the list without real logos.
+Every logo is used as listed, with the ownership line (approved 22 December 2026). If a company
+objects, its AI goes back to a plain icon with one line in `logos.rs`.

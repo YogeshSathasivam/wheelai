@@ -155,7 +155,7 @@ for the reason given:
 
 | File | Role |
 | --- | --- |
-| `main.rs` | App state, the menu-bar menu, startup and timers |
+| `main.rs` | App state, startup and timers |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
 | `usage_page.rs` | The Usage page: time saved, actions, words, the streak and its calendar (as many weeks as the window fits), each action and AI, how actions start, the old-way stepper, the switch and Clear |
 | `usage_apps.rs` | The Usage page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
@@ -173,7 +173,9 @@ for the reason given:
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
 | `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
 | `glyph.rs` | The menu-bar and tray glyph and its states: ready, working, done and paused |
-| `icons.rs` | Every icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
+| `tray.rs` | The menu-bar or tray icon's menu, what its items do, the switch that hides it, and whether the window opens at launch |
+| `logos.rs` | Each AI's own logo in its own colours, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and OpenRouter's brand page, with how to add one |
+| `icons.rs` | Every other icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
 | `ui.rs` | Orbit's palette, type scale, icons and shared controls; on Windows, the contrast-theme and Transparency-off palette (`for_system`) |
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
 | `beat.rs` | When Orbit blinks and its marks stir, so the window rests in between |
@@ -326,6 +328,26 @@ calls `set_dock_icon(true)` before opening the window, which also brings in the 
 adds Window ▸ Close ⌘W and the Edit keys, which Rune hands to text fields first. Every quit, from
 ⌘Q, the Dock, the tray, Settings or a restart, runs `State::wind_down` (cancel the action, stop
 the AI) through `on_quit`.
+
+Either click on the icon opens its menu (`tray.rs`), which `State::update_menu` rebuilds when
+pausing or updates change: Pause or Resume, and Check for Updates and Restart, or Restart to
+Update in their place once one is ready. A check asked for there (`update::Ask::Menu`) answers in
+Orbit's message, so the window stays closed; it stays silent rather than cover the wheel, an
+action or its result. Restart uses Rune's `relaunch` unless an update is waiting on Windows or
+WheelAI runs from an app bundle on macOS, which `State::restart` reopens itself.
+
+Settings ▸ General can hide the icon (`Preferences::menu_icon`, left out of the file while on).
+`State::commit` drops or remakes the `Tray`, and refuses the change if it can't be made. Opening
+WheelAI again (`on_reopen`) is then the way back, so:
+
+- it always shows the window. Rune's own reopening skips accessory apps on macOS;
+- a start without the icon opens the window, unless the system started WheelAI at login
+  (`tray::opens_window`). macOS says so in the launch event (`keyAELaunchedAsLogInItem`), which
+  can be read only while the app finishes launching, when Rune calls `init`. Windows passes
+  `--login`, which `login.rs` writes in the Run entry.
+
+An older WheelAI can't read a preferences file with the icon hidden: it leaves the file alone and
+says settings are unavailable.
 
 `glyph.rs` draws the menu-bar glyph as a template, from alpha alone, in four states: ready (eyes
 open), working (the ring dimmed and one wedge lit, hopping clockwise once a second), done (a

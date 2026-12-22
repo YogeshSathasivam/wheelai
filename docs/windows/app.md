@@ -563,6 +563,9 @@ macOS.
 | L18 | Window snapped, maximized or on a monitor that was unplugged | Reopens on a visible monitor at its last size |
 | L19 | Quit from the tray or Settings, or sign out of Windows, while an action is running | The action is cancelled and no Codex, Copilot or Antigravity process is left in Task Manager |
 | L20 | Launch after an update, with setup done | Starts in the tray; no Accessibility card or step (macOS only) |
+| L21 | Left-click, then right-click the tray icon | Both open the menu; Check for Updates… answers in Orbit's message |
+| L22 | Turn off Show in system tray, then open WheelAI from the Start menu, running and not | The icon goes; the window opens both times |
+| L23 | Icon hidden and Open at login on, then sign out and in | WheelAI runs with no window; its shortcuts work |
 
 ### 15.5 Providers
 

@@ -341,8 +341,10 @@ and nothing needs doing.
   - Draw each of the 11 states at 16, 20, 24 and 32 px (100–200 % scale) and add them with
     `TrayIcon::with_representation`. The wedge hop stays legible at 16 px: make the lit wedge a
     full-opacity block, with the others at 40 %.
-- **Clicks:** a left click (or Enter on the focused icon) opens the window; a right click opens
-  the menu. That's the Windows convention, and Rune already does it.
+- **Clicks:** either button (or Enter on the focused icon) opens the menu, as on macOS. Users
+  expected the options there, not the window; **Open WheelAI** is the first of them.
+- **Hiding it:** Settings ▸ General ▸ Show in system tray. The Start menu then opens the window,
+  and the Run entry's `--login` keeps it closed at sign-in (`tray.rs`, `login.rs`).
 - **Menu:** the same items. Windows menus follow dark mode (Rune, 1903+).
 - **Overflow:** new tray icons go to the overflow (^) by default. The first run tells people how to
   keep it in view (§11.1).
@@ -391,6 +393,8 @@ macOS keeps a single copy through LaunchServices; Windows does not.
   - `RequiresApproval` (turned off in Task Manager or Settings): "Turn WheelAI on in Settings ▸
     Apps ▸ Startup", with an **Open Settings** button that opens `ms-settings:startupapps`.
     `login_item::open_settings` isn't supported on Windows, so use `open_url`.
+  - The entry passes `--login`, so WheelAI knows the system started it. With the tray icon hidden,
+    an entry from before that is rewritten at the next check.
   - Never overwrite `StartupApproved`: the person's choice wins.
   - The error text: "macOS didn't change Open at login" → "Windows didn't change Open at login".
 
