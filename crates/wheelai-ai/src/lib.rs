@@ -606,13 +606,7 @@ mod tests {
                 let instruction = prefs.instruction(id, "French").unwrap();
                 let condense = !matches!(
                     id,
-                    "rephrase"
-                        | "grammar"
-                        | "professional"
-                        | "friendly"
-                        | "translate"
-                        | "assertive"
-                        | "simple"
+                    "rephrase" | "grammar" | "professional" | "friendly" | "translate"
                 );
                 for text in samples {
                     let start = Instant::now();

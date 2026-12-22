@@ -41,7 +41,7 @@ pub enum Stage {
 fn condense(id: &str) -> bool {
     !matches!(
         id,
-        "rephrase" | "grammar" | "professional" | "friendly" | "translate" | "assertive" | "simple"
+        "rephrase" | "grammar" | "professional" | "friendly" | "translate"
     )
 }
 impl State {

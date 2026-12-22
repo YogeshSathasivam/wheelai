@@ -17,7 +17,7 @@ pub use usage::*;
 
 /// Every action: its id and name. The first two aren't rewrites: they open the wheel and pause
 /// WheelAI. The built-in rewrites' prompts are in [`DEFAULTS`].
-pub const ACTIONS: [(&str, &str); 14] = [
+pub const ACTIONS: [(&str, &str); 9] = [
     ("wheel", "Open action wheel"),
     ("pause", "Pause or resume"),
     ("rephrase", "Rephrase"),
@@ -27,11 +27,6 @@ pub const ACTIONS: [(&str, &str); 14] = [
     ("friendly", "Friendly"),
     ("expand", "Expand"),
     ("translate", "Translate"),
-    ("summary", "Summarize"),
-    ("bullets", "Bullet points"),
-    ("simple", "Simplify"),
-    ("prompt", "Improve prompt"),
-    ("assertive", "Assertive"),
 ];
 
 pub fn validate_text(text: &str) -> Result<(), &'static str> {

@@ -178,11 +178,11 @@ mod tests {
     #[test]
     fn names_that_start_with_it_come_first() {
         let library = [
-            entry("simple", "Simplify", "Plain, easy words"),
-            entry("prompt", "Improve prompt", "Sharpen a prompt for AI"),
+            entry("friendly", "Friendly", "Warm and conversational"),
+            entry("professional", "Professional", "Polished for work"),
             entry("grammar", "Fix grammar", "Fix spelling and grammar"),
-            entry("summary", "Summarize", "Just the main points"),
-            entry("user-1", "Reply simply", "Answer in a line"),
+            entry("expand", "Expand", "Add clarity and detail"),
+            entry("user-1", "Be friendly", "Answer in a line"),
         ];
         let wheel = [("grammar".to_string(), "Fix grammar".to_string())];
         let ids = |q: &str| {
@@ -192,14 +192,14 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         // Start of the name, then start of a word, then anywhere, then the short line.
-        assert_eq!(ids("simp"), ["simple", "user-1"]);
-        assert_eq!(ids("pro"), ["prompt"]);
-        assert_eq!(ids("PROMPT"), ["prompt"]);
+        assert_eq!(ids("fri"), ["friendly", "user-1"]);
+        assert_eq!(ids("pro"), ["professional"]);
+        assert_eq!(ids("PROFESSIONAL"), ["professional"]);
         assert_eq!(ids("ammar"), ["grammar"]);
-        assert_eq!(ids("main"), ["summary"]);
+        assert_eq!(ids("detail"), ["expand"]);
         // Typed searches find actions on the wheel too; nothing typed lists only the others.
         assert_eq!(ids("fix"), ["grammar"]);
-        assert_eq!(ids("  "), ["simple", "prompt", "summary", "user-1"]);
+        assert_eq!(ids("  "), ["friendly", "professional", "expand", "user-1"]);
         assert!(ids("zebra").is_empty());
     }
 }

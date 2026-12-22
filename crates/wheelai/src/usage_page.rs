@@ -640,7 +640,7 @@ pub fn preview(s: &mut State) {
                         ""
                     },
                     app: Some(&apps[(i * 5 + back as usize) % apps.len()]),
-                    kind: Some(kind_of(id, &apps[(i * 5 + back as usize) % apps.len()].id)),
+                    kind: Some(kind_of(&apps[(i * 5 + back as usize) % apps.len()].id)),
                 },
             );
             let by = if i % 9 == 8 { "openrouter" } else { "codex" };

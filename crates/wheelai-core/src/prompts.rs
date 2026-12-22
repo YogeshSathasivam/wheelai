@@ -9,7 +9,7 @@ pub const PROMPT_MAX: usize = 4000;
 /// The built-in actions whose prompt can be rewritten, with the prompt each ships with. The AI
 /// gets WheelAI's fixed rules around it, which say how to answer, so a prompt says only what to
 /// do with the text.
-pub const DEFAULTS: [(&str, &str); 12] = [
+pub const DEFAULTS: [(&str, &str); 7] = [
     (
         "rephrase",
         "Act as a spelling corrector, content writer and text editor. Improve the text:\n\
@@ -60,37 +60,6 @@ pub const DEFAULTS: [(&str, &str); 12] = [
         "Translate the text into {language}. Keep the meaning, tone and level of formality, and \
          write it as a native speaker would rather than word for word. Leave names, brands, \
          code and links as written.",
-    ),
-    (
-        "summary",
-        "Summarize the text in a few sentences. Keep only the main points, decisions, requests \
-         and deadlines, in the order they appear, using the text's own terms. Don't add \
-         opinions or anything the text doesn't say.",
-    ),
-    (
-        "bullets",
-        "Turn the text into a short list with one idea per bullet. Start each bullet with \"- \". \
-         Keep bullets brief and parallel in form, and keep every name, number and date. Don't \
-         add a heading or a closing line.",
-    ),
-    (
-        "simple",
-        "Rewrite the text in plain language anyone can follow. Use short sentences and everyday \
-         words, and replace jargon with simpler terms. Keep every fact and the original meaning, \
-         without talking down to the reader.",
-    ),
-    (
-        "prompt",
-        "The text is a prompt someone will send to an AI. Improve it as a prompt: don't answer \
-         it or carry it out. Make the goal clear and specific, and add structure where it helps: \
-         context, the task, constraints and the expected output. Keep every requirement, detail \
-         and example given, and don't invent new ones.",
-    ),
-    (
-        "assertive",
-        "Rewrite the text to be direct and confident while staying respectful. State requests \
-         and positions plainly, and remove hedges such as \"just\", \"I think\" and \"maybe\", \
-         along with needless apologies. Keep every fact and request.",
     ),
 ];
 

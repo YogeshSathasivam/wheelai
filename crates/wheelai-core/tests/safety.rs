@@ -357,20 +357,20 @@ fn the_wheel_holds_one_to_seven_distinct_actions() {
     );
     p.validate().unwrap();
     // Full: nothing more goes on, and an action can't be there twice.
-    assert!(p.add_to_wheel("summary").is_err());
+    assert!(p.add_to_wheel("expand").is_err());
     assert!(p.add_to_wheel("custom").is_err());
     p.remove_from_wheel("expand").unwrap();
     assert!(p.add_to_wheel("shorten").is_err());
     for id in ["wheel", "pause", "custom", "user-9"] {
         assert!(p.add_to_wheel(id).is_err(), "{id}");
     }
-    p.add_to_wheel("summary").unwrap();
-    assert_eq!(p.wheel.last().map(String::as_str), Some("summary"));
+    p.add_to_wheel("expand").unwrap();
+    assert_eq!(p.wheel.last().map(String::as_str), Some("expand"));
     // Moving keeps the others in order and clamps the place.
-    p.move_on_wheel("summary", 0);
-    assert_eq!(p.wheel[..2], ["summary", "rephrase"]);
-    p.move_on_wheel("summary", 99);
-    assert_eq!(p.wheel.last().map(String::as_str), Some("summary"));
+    p.move_on_wheel("expand", 0);
+    assert_eq!(p.wheel[..2], ["expand", "rephrase"]);
+    p.move_on_wheel("expand", 99);
+    assert_eq!(p.wheel.last().map(String::as_str), Some("expand"));
     // Down to one, which stays.
     while p.wheel.len() > 1 {
         let id = p.wheel[0].clone();
@@ -385,12 +385,25 @@ fn the_wheel_holds_one_to_seven_distinct_actions() {
         vec!["rephrase"; 2],
         vec!["custom"],
         vec!["wheel"],
-        ACTIONS[2..10].iter().map(|a| a.0).collect(),
+        vec!["summary"],
     ] {
         let mut q = p.clone();
         q.wheel = wheel.iter().map(|s| s.to_string()).collect();
         assert!(q.validate().is_err(), "{wheel:?}");
     }
+    // Eight distinct actions: every built-in and one of your own.
+    let mut q = p.clone();
+    q.saved.push(Saved {
+        id: "user-1".into(),
+        name: "Mine".into(),
+        instruction: "Do it.".into(),
+        enabled: true,
+        icon: String::new(),
+    });
+    q.wheel = ACTIONS[2..].iter().map(|a| a.0.to_string()).collect();
+    q.validate().unwrap();
+    q.wheel.push("user-1".into());
+    assert!(q.validate().is_err());
 }
 #[test]
 fn a_saved_action_leaves_the_wheel_and_the_rest_close_up() {
@@ -442,31 +455,32 @@ fn an_eight_action_wheel_and_custom_are_upgraded_on_load() {
     assert_eq!(p.wheel, Preferences::default().wheel);
     assert!(p.bindings.iter().all(|b| b.action != "custom"));
     assert_eq!(p.bindings.len(), 2);
-    // Custom elsewhere on the wheel: the others keep their order.
+    // Actions WheelAI no longer has come off wherever they are; the others keep their order.
     let mid = [
         "summary", "custom", "rephrase", "shorten", "grammar", "bullets", "simple", "prompt",
     ];
     assert_eq!(
         load(&mid, None).unwrap().wheel,
-        [
-            "summary", "rephrase", "shorten", "grammar", "bullets", "simple", "prompt"
-        ]
+        ["rephrase", "shorten", "grammar"]
     );
-    // Eight without Custom: the eighth comes off and stays in the library.
-    let eight = [
-        "summary",
-        "rephrase",
-        "shorten",
-        "grammar",
-        "bullets",
-        "simple",
-        "prompt",
-        "assertive",
-    ];
+    let p = load(&["translate", "assertive"], Some(("summary", "ctrl+alt+s"))).unwrap();
+    assert_eq!(p.wheel, ["translate"]);
+    assert!(p.bindings.iter().all(|b| b.action != "summary"));
+    assert!(!p.actions().iter().any(|a| a.0 == "summary"));
+    // A wheel of nothing but removed actions gets the default.
+    assert_eq!(
+        load(&["custom", "prompt"], None).unwrap().wheel,
+        Preferences::default().wheel
+    );
+    // Eight that all remain: the eighth comes off.
+    let default = Preferences::default().wheel;
+    let mut eight: Vec<&str> = default.iter().map(String::as_str).collect();
+    eight.insert(0, "translate");
+    eight.pop();
+    eight.push("translate");
     let p = load(&eight, None).unwrap();
     assert_eq!(p.wheel, eight[..7]);
-    assert!(p.actions().iter().any(|a| a.0 == "assertive"));
-    // Only an old file's eight are upgraded; anything else is judged as it is.
-    assert!(load(&["custom"], None).is_err());
-    assert!(load(&[eight.as_slice(), &["expand"]].concat(), None).is_err());
+    // Only an old file's eight are cut short; anything else is judged as it is.
+    let nine = [&eight[..], &["rephrase"]].concat();
+    assert!(load(&nine, None).is_err());
 }

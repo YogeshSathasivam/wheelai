@@ -18,11 +18,6 @@ pub fn blurb(id: &str, language: &str, instruction: Option<&str>) -> String {
         "expand" => "Add clarity and detail",
         "translate" if !language.is_empty() => return format!("Into {language}"),
         "translate" => "Into another language",
-        "summary" => "Just the main points",
-        "bullets" => "Turn it into a list",
-        "simple" => "Plain, easy words",
-        "prompt" => "Sharpen a prompt for AI",
-        "assertive" => "Direct and confident",
         _ => "",
     };
     words.into()
@@ -41,14 +36,12 @@ pub fn busy_words(id: &str, name: &str, phase: usize) -> String {
     match phase {
         0 => format!("{name}…"),
         1 => match id {
-            "shorten" | "summary" => "Trimming it down…",
+            "shorten" => "Trimming it down…",
             "grammar" => "Checking every word…",
             "translate" => "Finding the right words…",
             "friendly" => "Warming it up…",
             "professional" => "Tidying the tone…",
             "expand" => "Filling in the detail…",
-            "bullets" => "Sorting the points…",
-            "simple" => "Making it plain…",
             _ => "Thinking it over…",
         }
         .into(),
@@ -74,18 +67,12 @@ pub fn summary(id: &str, language: &str, before: &str, after: &str) -> String {
             1 => "1 fix".into(),
             n => format!("{n} fixes"),
         },
-        "bullets" => match after.lines().filter(|l| !l.trim().is_empty()).count() {
-            1 => "1 point".into(),
-            n => format!("{n} points"),
-        },
         _ if shorter >= 2 => format!("{} shorter", words(shorter)),
-        _ if longer >= 2 && matches!(id, "expand" | "simple" | "prompt") => {
+        _ if longer >= 2 && id == "expand" => {
             format!("{} longer", words(longer))
         }
         "professional" => "More professional".into(),
         "friendly" => "Friendlier".into(),
-        "assertive" => "More confident".into(),
-        "simple" => "Simpler".into(),
         "rephrase" => "Reworded".into(),
         _ => "Replaced".into(),
     }
@@ -124,11 +111,11 @@ fn changed(before: &str, after: &str) -> usize {
 /// at random for the rest, so it never feels canned.
 pub fn cheer(id: &str, seed: u32) -> Cheer {
     match id {
-        "shorten" | "summary" | "bullets" => Cheer::Squish,
+        "shorten" => Cheer::Squish,
         "expand" => Cheer::Puff,
         "grammar" => Cheer::Nod,
         "friendly" => Cheer::Hearts,
-        "professional" | "assertive" => Cheer::Straighten,
+        "professional" => Cheer::Straighten,
         "translate" => Cheer::Globe,
         _ => [Cheer::Spin, Cheer::Wink, Cheer::Hop][seed as usize % 3],
     }
@@ -182,7 +169,6 @@ mod tests {
             "2 fixes"
         );
         assert_eq!(summary("grammar", "", "its fine", "it's fine"), "1 fix");
-        assert_eq!(summary("bullets", "", "a, b", "- a\n- b\n"), "2 points");
         assert_eq!(
             summary("friendly", "", "Send it.", "Could you send it?"),
             "Friendlier"

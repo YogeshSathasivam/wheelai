@@ -1,6 +1,6 @@
-//! Kinds of text, for the Usage page: decided from the action and the app the text was in, never
-//! from the text. Improve prompt always counts as an AI prompt; otherwise a fixed table of app
-//! ids says which kind an app is, and an app it doesn't name is Other. Browsers count as one
+//! Kinds of text, for the Usage page: decided from the app the text was in, never from the
+//! text. A fixed table of app ids says which kind an app is, and an app it doesn't name is
+//! Other. Browsers count as one
 //! kind: WheelAI doesn't look at which site is open.
 //!
 //! Ids are matched without regard to case, and whole: a macOS bundle ID, a Windows Store package
@@ -163,14 +163,8 @@ const WEB_APPS: &[&str] = &[
     "com.google.Chrome.app.",
     "com.microsoft.edgemac.app.",
 ];
-/// Improve prompt's action id.
-const IMPROVE_PROMPT: &str = "prompt";
-
-/// The kind of text a result was, from its action and the app it went to.
-pub fn kind_of(action: &str, app: &str) -> Kind {
-    if action == IMPROVE_PROMPT {
-        return Prompts;
-    }
+/// The kind of text a result was, from the app it went to.
+pub fn kind_of(app: &str) -> Kind {
     let lower = app.to_ascii_lowercase();
     if let Some((_, k)) = APPS.iter().find(|(id, _)| id.eq_ignore_ascii_case(app)) {
         return *k;
@@ -189,28 +183,25 @@ mod tests {
     use super::*;
     #[test]
     fn apps_are_matched_whole_and_without_regard_to_case() {
-        assert_eq!(kind_of("rephrase", "com.tinyspeck.slackmacgap"), Messages);
-        assert_eq!(kind_of("rephrase", "COM.APPLE.MAIL"), Emails);
-        assert_eq!(kind_of("shorten", "Slack.exe"), Messages);
-        assert_eq!(kind_of("shorten", "com.apple.mail.helper"), Other);
-        assert_eq!(kind_of("shorten", "microsoft.windowsnotepad"), Other);
-        assert_eq!(
-            kind_of("fix", "microsoft.windowsnotepad_8wekyb3d8bbwe"),
-            Documents
-        );
-        assert_eq!(kind_of("fix", ""), Other);
-        assert_eq!(kind_of("fix", "com.example.unknown"), Other);
+        assert_eq!(kind_of("com.tinyspeck.slackmacgap"), Messages);
+        assert_eq!(kind_of("COM.APPLE.MAIL"), Emails);
+        assert_eq!(kind_of("Slack.exe"), Messages);
+        assert_eq!(kind_of("com.apple.mail.helper"), Other);
+        assert_eq!(kind_of("microsoft.windowsnotepad"), Other);
+        assert_eq!(kind_of("microsoft.windowsnotepad_8wekyb3d8bbwe"), Documents);
+        assert_eq!(kind_of(""), Other);
+        assert_eq!(kind_of("com.example.unknown"), Other);
     }
     #[test]
-    fn improve_prompt_is_always_a_prompt_and_web_apps_are_browsers() {
-        assert_eq!(kind_of("prompt", "com.apple.mail"), Prompts);
-        assert_eq!(kind_of("prompt", ""), Prompts);
+    fn ai_apps_are_prompts_and_web_apps_are_browsers() {
+        assert_eq!(kind_of("com.openai.chat"), Prompts);
+        assert_eq!(kind_of("com.anthropic.claudefordesktop"), Prompts);
         assert_eq!(
-            kind_of("fix", "com.apple.Safari.WebApp.EC662CFC-DD12-4B11"),
+            kind_of("com.apple.Safari.WebApp.EC662CFC-DD12-4B11"),
             Browser
         );
-        assert_eq!(kind_of("fix", "com.apple.Safari.WebApp."), Other);
-        assert_eq!(kind_of("fix", "com.google.Chrome.app.abcdef"), Browser);
+        assert_eq!(kind_of("com.apple.Safari.WebApp."), Other);
+        assert_eq!(kind_of("com.google.Chrome.app.abcdef"), Browser);
     }
     #[test]
     fn the_table_is_well_formed() {

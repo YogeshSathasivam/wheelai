@@ -134,7 +134,7 @@ impl State {
         if !self.counting() {
             return;
         }
-        let kind = g.app.as_ref().map(|a| kind_of(&g.action, &a.id));
+        let kind = g.app.as_ref().map(|a| kind_of(&a.id));
         let app = g.app.as_ref().filter(|_| self.settings.count_apps);
         let run = Run {
             action: &g.action,

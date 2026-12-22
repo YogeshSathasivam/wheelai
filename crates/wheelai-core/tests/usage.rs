@@ -304,7 +304,7 @@ fn apps_and_kinds_count_kept_results_and_undo_takes_them_back() {
     let slack = Source::new("com.tinyspeck.slackmacgap", "Slack");
     let mut r = run("rephrase", Outcome::Replaced, Start::Wheel, 0);
     r.app = Some(&slack);
-    r.kind = Some(kind_of(r.action, &slack.id));
+    r.kind = Some(kind_of(&slack.id));
     let kept = s.record(DAY, &r);
     s.record(DAY, &r);
     // A failed run and Try it count for neither.
@@ -333,14 +333,14 @@ fn apps_and_kinds_count_kept_results_and_undo_takes_them_back() {
 #[test]
 fn apps_can_be_left_out_or_forgotten_and_kinds_stay() {
     let mut s = Stats::new(DAY);
-    let mail = Source::new("com.apple.mail", "Mail");
+    let chat = Source::new("com.openai.chat", "ChatGPT");
     // Count which apps off: the kind is still counted, the app isn't.
-    let mut r = run("prompt", Outcome::Copied, Start::Shortcut, 0);
-    r.kind = Some(kind_of(r.action, &mail.id));
+    let mut r = run("rephrase", Outcome::Copied, Start::Shortcut, 0);
+    r.kind = Some(kind_of(&chat.id));
     s.record(DAY, &r);
     assert_eq!(s.total.kinds["prompts"], 1);
     assert!(!s.has_apps());
-    r.app = Some(&mail);
+    r.app = Some(&chat);
     s.record(DAY, &r);
     assert!(s.has_apps());
     s.forget_apps();
@@ -367,14 +367,14 @@ fn counts_with_apps_save_and_load_back() {
         (
             "com.apple.Safari.WebApp.EC662CFC-DD12-4B11-AFC9-85C7BDEAC488",
             "ChatGPT - Personal",
-            "prompt",
+            "rephrase",
         ),
         ("com.example.unknown", "Some App", "shorten"),
     ] {
         let app = Source::new(id, name);
         let mut r = run(action, Outcome::Replaced, Start::Shortcut, 500);
         r.app = Some(&app);
-        r.kind = Some(kind_of(action, &app.id));
+        r.kind = Some(kind_of(&app.id));
         s.record(DAY, &r);
     }
     s.save(&path).unwrap();

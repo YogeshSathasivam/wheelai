@@ -9,6 +9,15 @@ type Check<T> = Result<T, &'static str>;
 /// The most actions the wheel holds. Add and Search always follow them, so it shows at most
 /// nine places.
 pub const WHEEL_MAX: usize = 7;
+/// Built-in actions WheelAI used to have. Settings that name one are read without it.
+const REMOVED: [&str; 6] = [
+    "custom",
+    "summary",
+    "bullets",
+    "simple",
+    "prompt",
+    "assertive",
+];
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
@@ -471,16 +480,23 @@ impl Preferences {
         }
         Ok(())
     }
-    /// Reads a wheel from before it held one to seven actions. Those files have exactly eight,
-    /// and Custom, which is gone, may be among them or have a shortcut: it's taken off, and if
-    /// eight remain the last one is too, staying in the library. Anything else is left for
-    /// `validate` to judge.
+    /// Reads a wheel from before it held one to seven actions, and settings that name an action
+    /// WheelAI no longer has (`REMOVED`). Removed actions come off the wheel, their shortcuts go
+    /// and their rewritten prompts are forgotten. Older files have exactly eight on the wheel: if
+    /// eight remain, the last one comes off too, staying in the library. A wheel left empty gets
+    /// the default. Anything else is left for `validate` to judge.
     fn upgrade_wheel(&mut self) {
-        if self.wheel.len() == 8 {
-            self.wheel.retain(|id| id != "custom");
-            self.wheel.truncate(WHEEL_MAX);
+        let gone = |id: &str| REMOVED.contains(&id);
+        let eight = self.wheel.len() == 8;
+        self.wheel.retain(|id| !gone(id));
+        if eight {
+            self.wheel.truncate(WHEEL_MAX)
         }
-        self.bindings.retain(|b| b.action != "custom");
+        if self.wheel.is_empty() {
+            self.wheel = Self::default().wheel
+        }
+        self.bindings.retain(|b| !gone(&b.action));
+        self.prompts.retain(|id, _| !gone(id));
     }
     /// The model chosen for an AI; empty means the cheapest available.
     pub fn model(&self, id: &str) -> &str {

@@ -102,10 +102,18 @@ impl Panel {
             })
             .collect();
         self.list = mode == "list";
-        // The smallest wheel: one action, then Add and Search.
-        if mode == "wheel-few" {
-            self.actions.truncate(1);
-            self.blurbs.truncate(1);
+        // The smallest wheel: one action, then Add and Search. Search before typing lists the
+        // actions off the wheel, so its wheel leaves some off.
+        match mode.as_str() {
+            "wheel-few" => {
+                self.actions.truncate(1);
+                self.blurbs.truncate(1)
+            }
+            "search-empty" => {
+                self.actions.truncate(4);
+                self.blurbs.truncate(4)
+            }
+            _ => {}
         }
         self.recent = vec!["Tamil".into(), "Spanish".into()];
         self.select(1);

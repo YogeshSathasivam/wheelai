@@ -181,8 +181,7 @@ wedge for each place (`Orbit::wedges`), spaced evenly from the top.
 The overlay's wheel is Orbit itself, on its ink plate in both appearances. It has one place for
 each action on the wheel (one to seven, `WHEEL_MAX`), then two that are always there: **Add**,
 which opens the window's Create action dialog, and **Search**, which turns the overlay into a
-search of every action. Add and Search sit in a thin ring, so they read as tools rather than
-rewrites. The coral wedge springs the short way round to the place picked, and Orbit's eyes
+search of every action. The coral wedge springs the short way round to the place picked, and Orbit's eyes
 follow it. The wedges bloom open one after another, and the picked place's name shows on a tag
 under the wheel, so the pointer stays at the wheel's centre. → ↓ and Tab step clockwise, ← ↑ and
 Shift-Tab back, and every one keeps going round past the last place to the first, so one key
@@ -207,9 +206,9 @@ own, at any size. Its moods:
 | Puzzled | Eyes up to one side, crooked mouth | Tilts its head; a question mark bobs | Nothing to work on yet: no selection, the text moved, a read-only field |
 | Sleepy | Closed eyes, "z z" | The z's fade in and out | Paused |
 
-Happy acts out the action that finished (`Cheer`): Shorten, Summarize and Bullet points squish
-down and spring back, Expand puffs up, Fix grammar nods twice, Friendly bounces with hearts,
-Professional and Assertive tip over and snap upright, Translate turns twice. Other actions spin,
+Happy acts out the action that finished (`Cheer`): Shorten squishes down and springs back,
+Expand puffs up, Fix grammar nods twice, Friendly bounces with hearts, Professional tips over
+and snaps upright, Translate turns twice. Other actions spin,
 wink or hop, picked at random. In a capsule's close-up the sparkles and hearts sit on the wedges
 with a cream outline, clear of the coral one.
 
@@ -315,16 +314,18 @@ Your own actions are made and changed in the Create action dialog: a name of up 
 characters, a multi-line instruction (4,096 bytes at most, tidied as an edited prompt is), an icon
 and whether it goes on the wheel. Problems show in the dialog, not the status line. Switching an
 action off or deleting it takes it off the wheel and the rest close up; Rephrase comes back only
-if the wheel would be empty. Preferences from before the flexible wheel load with Custom gone:
-an eight-action wheel drops Custom (or its eighth action) and any shortcut bound to Custom is
-removed (`Preferences::upgrade_wheel`).
+if the wheel would be empty. WheelAI ships seven built-in actions, all on the wheel at first;
+anything else is one of your own. Preferences that name an action WheelAI no longer has
+(Custom, Summarize, Bullet points, Simplify, Improve prompt and Assertive) load without it: it
+comes off the wheel, its shortcut and rewritten prompt go, an old eight-action wheel loses its
+eighth if eight remain, and a wheel left empty gets the default (`Preferences::upgrade_wheel`).
 
 A saved action can have one of fourteen Phosphor icons (`wheelai_core::ICONS`, drawn by
 `ui::OWN_ICONS`), shown on the wheel, in the list, on the busy badge and on the Actions page.
 `Saved::icon` is optional and left out of the file when empty, so preferences written before
 icons existed load unchanged; an icon outside the list fails validation.
 
-**Rewritten prompts.** The twelve built-in actions in `wheelai_core::DEFAULTS` can have their prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each
+**Rewritten prompts.** The seven built-in actions in `wheelai_core::DEFAULTS` can have their prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each
 action's shipped prompt, which says only what to do with the text: `RULES` already says how to
 answer. Rephrase's is a list of editing rules, kept from a text-improver prompt a WheelAI user
 shared. Translate's is a template with `{language}`, and a rewritten one must keep `{language}`
@@ -378,8 +379,8 @@ can't reach the file; the app counts words where the text already is and passes 
 excluded apps; `Selection::source` now keeps it with the selection as a `Source` (id and name,
 `transaction.rs`): the bundle ID on macOS (the executable without one), the Store package family
 or lower-case executable on Windows, the ids Never use in keeps. Nothing about the field or its
-window is kept. `kinds.rs` sorts each kept result into a kind: Improve prompt is always AI
-prompts; otherwise a fixed table of app ids, matched whole and without regard to case (web apps
+window is kept. `kinds.rs` sorts each kept result into a kind by
+a fixed table of app ids, matched whole and without regard to case (web apps
 a browser installs match by prefix, as browser use), and anything else is Other. Browsers count
 as one kind, since WheelAI never reads the site's address. The kind is stored with the result, so
 a later table change never rewrites history. `Preferences::count_apps` off keeps the kinds and

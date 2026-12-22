@@ -61,7 +61,7 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
 ```
 
 Other `WHEELAI_PREVIEW` overlay modes include `wheel`, `list`, `wheel-few` (one action, then Add
-and Search), `search` (Search with "pro" typed), `search-empty` (Search before typing, listing the
+and Search), `search` (Search with "pro" typed), `search-empty` (Search before typing, with three of the seven
 actions off the wheel), `busy`, `done`, `failed`, `message`, `hint` and `access` (long messages,
 which wrap onto a second line).
 
@@ -97,7 +97,7 @@ which wrap onto a second line).
   `usage.json` for a word of the text you rewrote: it isn't there.
 - **Apps and kinds.** Rewrite once in Slack or Teams, Mail or Outlook, Notes or Word, VS Code, a
   browser and ChatGPT or Claude: each shows under Where you use it with its icon and under the
-  right kind, the browser as In a browser; Improve prompt counts as AI prompts in any app. Undo
+  right kind, the browser as In a browser. Undo
   one: its app and kind drop by one. Press Try › on a kind with nothing yet: the tip shows the
   wheel's shortcut, and follows a change to it. Switch Count which apps off and rewrite again:
   the kind counts and no app is added; Forget apps empties Where you use it and `usage.json` holds
