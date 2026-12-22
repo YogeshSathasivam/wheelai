@@ -11,6 +11,8 @@ mod native_tests;
 mod os;
 mod pages;
 mod panel;
+mod panel_search;
+mod panel_wheel;
 mod prompts;
 mod providers;
 mod reaction;
@@ -243,6 +245,11 @@ impl State {
     /// Shows the Shortcuts page in the main window.
     fn open_keys(&mut self) {
         self.open_tab(Tab::Shortcuts)
+    }
+    /// Add on the wheel: closes it, leaving the selection as it was, and opens the window to
+    /// create an action.
+    pub(crate) fn create_from_wheel(&mut self) {
+        self.open_tab(Tab::Actions)
     }
     /// Shows a page of the main window, bringing the window forward.
     fn open_tab(&mut self, tab: Tab) {

@@ -74,6 +74,17 @@ impl State {
             .iter()
             .map(|id| self.blurb(id))
             .collect();
+        // Everything Search can find: every rewrite this build offers and the saved actions.
+        let library: Vec<_> = self
+            .settings
+            .actions()
+            .into_iter()
+            .filter(|(id, _)| self.settings.wheelable(id))
+            .map(|(id, name)| {
+                let blurb = self.blurb(&id);
+                (id, name, blurb)
+            })
+            .collect();
         let own = crate::ui::own_icons(&self.settings);
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
@@ -96,6 +107,7 @@ impl State {
             }
             panel.actions = actions;
             panel.blurbs = blurbs;
+            panel.library = library;
             panel.own = own;
             panel.phase = 0;
             panel.mode = mode;

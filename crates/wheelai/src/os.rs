@@ -10,6 +10,10 @@ pub const WHEEL_HINT: &str = pick(
     "Choose an action · esc to close",
     "Choose an action · Esc to close",
 );
+pub const SEARCH_HINT: &str = pick(
+    "↑↓ choose · return run · esc cancel",
+    "↑↓ choose · Enter run · Esc cancel",
+);
 pub const LIST_HINT: &str = pick(
     "↑↓ choose · return translate · esc cancel",
     "↑↓ choose · Enter translate · Esc cancel",

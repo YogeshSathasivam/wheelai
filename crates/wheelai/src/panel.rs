@@ -1,18 +1,20 @@
-//! The floating overlay: the action wheel, its list form, the instruction prompt and status.
+//! The floating overlay: its state and keys, the language picker and status. The wheel and its
+//! list form are drawn in `panel_wheel.rs`, Search in `panel_search.rs`.
 use super::*;
-use crate::mascot::{Cheer, Mood, angle, orbit, turn_to};
+use crate::mascot::{Cheer, Mood, orbit, turn_to};
 use crate::status::{self, Fix, undo_track};
 use crate::ui::{self, *};
 use rune::{
-    Color, Cx, El, Haptic, ImpactStrength, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code,
-    Spring, SpringPair, SystemMaterial, Transition, Tween, Tx, TxHandler, col, el, icon, oklch,
-    oklcha, row, text, text_input,
+    Cx, El, Haptic, ImpactStrength, Key, KeyEvent, PhysicalInput, PhysicalKeyCode as Code,
+    SystemMaterial, Tween, Tx, TxHandler, col, el, icon, row, text, text_input,
 };
 
 pub enum Mode {
     Floating,
     Wheel,
     Input(String),
+    /// Search on the wheel: what's typed is in `input`.
+    Search,
     /// An action running: its id and name.
     Busy(String, String),
     /// What changed, and how Orbit celebrates it.
@@ -29,9 +31,12 @@ pub struct Panel {
     pub app: AppHandle<State>,
     pub mode: Mode,
     pub input: TextEdit,
+    /// The actions on the wheel. Add and Search follow them, so the wheel has two more places.
     pub actions: Vec<(String, String)>,
     /// A line on what each action does, shown under its name on the wheel.
     pub blurbs: Vec<String>,
+    /// Every action Search can find, on the wheel or not.
+    pub library: Vec<crate::panel_search::Entry>,
     /// Which waiting words show while an action runs.
     pub phase: usize,
     /// Saved actions' icons.
@@ -58,6 +63,7 @@ impl Panel {
             input: TextEdit::new(""),
             actions: vec![],
             blurbs: vec![],
+            library: vec![],
             phase: 0,
             own: vec![],
             at: 0,
@@ -86,11 +92,30 @@ impl Panel {
             .iter()
             .map(|id| crate::reaction::blurb(id, "", None))
             .collect();
+        self.library = p
+            .actions()
+            .into_iter()
+            .filter(|(id, _)| p.wheelable(id))
+            .map(|(id, name)| {
+                let blurb = crate::reaction::blurb(&id, "", None);
+                (id, name, blurb)
+            })
+            .collect();
         self.list = mode == "list";
+        // The smallest wheel: one action, then Add and Search.
+        if mode == "wheel-few" {
+            self.actions.truncate(1);
+            self.blurbs.truncate(1);
+        }
         self.recent = vec!["Tamil".into(), "Spanish".into()];
         self.select(1);
         self.mode = match mode.as_str() {
-            "wheel" | "list" => Mode::Wheel,
+            "wheel" | "list" | "wheel-few" => Mode::Wheel,
+            "search" => {
+                self.input = TextEdit::new("pro");
+                Mode::Search
+            }
+            "search-empty" => Mode::Search,
             "input" => Mode::Input("translate".into()),
             "busy" | "busy-long" => {
                 self.phase = if mode == "busy" { 0 } else { 3 };
@@ -124,12 +149,28 @@ impl Panel {
         };
         self
     }
+    /// The wheel's places: its actions, then Add, then Search.
+    pub fn places(&self) -> usize {
+        self.actions.len() + 2
+    }
+    /// The name and short line of place `i`.
+    pub(crate) fn place(&self, i: usize) -> (String, String) {
+        let n = self.actions.len();
+        match i {
+            _ if i < n => (
+                self.actions[i].1.clone(),
+                self.blurbs.get(i).cloned().unwrap_or_default(),
+            ),
+            _ if i == n => (ADD.into(), "Create your own action".into()),
+            _ => (SEARCH_NAME.into(), "Find any action, or just type".into()),
+        }
+    }
     fn select(&mut self, i: usize) {
-        self.turn = turn_to(self.turn, i, self.actions.len());
+        self.turn = turn_to(self.turn, i, self.places());
         self.at = i
     }
     /// Picks `i` under the pointer, with a trackpad tick when the pick moves.
-    fn hover(i: usize) -> TxHandler {
+    pub(crate) fn hover(i: usize) -> TxHandler {
         TxHandler::new(move |p: &mut Panel, tx: &mut Tx| {
             if p.at != i {
                 p.select(i);
@@ -138,25 +179,47 @@ impl Panel {
         })
     }
     /// Runs `i` from a click, with a firmer tick as it's chosen.
-    fn press(i: usize) -> impl Fn(&mut Panel, &mut Tx) {
+    pub(crate) fn press(i: usize) -> impl Fn(&mut Panel, &mut Tx) {
         move |p: &mut Panel, tx: &mut Tx| {
             tx.haptic(Haptic::Impact(ImpactStrength::Light));
-            p.choose(i)
+            p.choose(i, tx)
         }
     }
-    fn choose(&self, i: usize) {
+    /// Runs place `i`: its action, or Add or Search.
+    fn choose(&mut self, i: usize, tx: &mut Tx) {
+        let n = self.actions.len();
         if let Some((id, _)) = self.actions.get(i) {
             let id = id.clone();
             self.app.update(move |s, _| s.run(&id, ""))
+        } else if i == n {
+            self.add()
+        } else if i == n + 1 {
+            self.open_search("", tx)
         }
     }
-    /// Translates into the highlighted language.
-    fn submit(&self) {
-        if let (Mode::Input(id), Some(lang)) = (&self.mode, self.choices().get(self.picked())) {
-            self.run(id.clone(), lang.clone())
+    /// Closes the wheel, leaving the selection as it was, and opens the window to create an
+    /// action.
+    pub(crate) fn add(&self) {
+        self.app.update(|s, _| s.create_from_wheel())
+    }
+    /// Translates into the highlighted language, or runs the highlighted action Search found.
+    pub(crate) fn submit(&self) {
+        let at = self.picked();
+        match &self.mode {
+            Mode::Input(id) => {
+                if let Some(lang) = self.choices().get(at) {
+                    self.run(id.clone(), lang.clone())
+                }
+            }
+            Mode::Search => {
+                if let Some(&i) = self.results().get(at) {
+                    self.run(self.library[i].0.clone(), String::new())
+                }
+            }
+            _ => {}
         }
     }
-    fn run(&self, action: String, input: String) {
+    pub(crate) fn run(&self, action: String, input: String) {
         self.app.update(move |s, _| s.run(&action, &input))
     }
     /// Languages matching the search, plus the typed name itself when it is not listed.
@@ -172,7 +235,7 @@ impl Panel {
         out
     }
     /// The highlight resets to the best match whenever the search changes.
-    fn picked(&self) -> usize {
+    pub(crate) fn picked(&self) -> usize {
         if self.pick.1 == self.input.text {
             self.pick.0
         } else {
@@ -180,7 +243,10 @@ impl Panel {
         }
     }
     fn step(&mut self, down: bool) {
-        let n = self.choices().len();
+        let n = match self.mode {
+            Mode::Search => self.results().len(),
+            _ => self.choices().len(),
+        };
         if n == 0 {
             return;
         }
@@ -215,7 +281,18 @@ fn closes_note(e: &KeyEvent) -> bool {
         _ => !held,
     }
 }
-pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
+/// The text a key types into Search from the wheel: a plain letter, digit or sign, with no
+/// command key held. Digits that name a place run it instead.
+fn typed(e: &KeyEvent) -> Option<&str> {
+    let held = e.mods.cmd || e.mods.ctrl || e.mods.alt || e.mods.logo;
+    match &e.key {
+        Key::Text(t) if !held && !t.trim().is_empty() && !t.chars().any(char::is_control) => {
+            Some(t)
+        }
+        _ => None,
+    }
+}
+pub fn key(p: &mut Panel, e: &KeyEvent, tx: &mut Tx) -> bool {
     if matches!(p.mode, Mode::Message(..)) {
         if e.key == Key::Tab {
             return false;
@@ -226,31 +303,40 @@ pub fn key(p: &mut Panel, e: &KeyEvent, _: &mut Tx) -> bool {
         return true;
     }
     let wheel = matches!(p.mode, Mode::Wheel);
-    let picking = matches!(&p.mode, Mode::Input(id) if id == "translate");
-    let n = p.actions.len().max(1);
+    let picking = matches!(p.mode, Mode::Input(_) | Mode::Search);
+    let n = p.places();
     match &e.key {
         Key::Escape => p.cancel(),
-        Key::Enter if matches!(p.mode, Mode::Input(_)) => p.submit(),
+        Key::Enter if picking => p.submit(),
         Key::Down if picking => p.step(true),
         Key::Up if picking => p.step(false),
-        Key::Enter if wheel => p.choose(p.at),
+        Key::Enter if wheel => p.choose(p.at, tx),
         Key::Right | Key::Down | Key::Left | Key::Up | Key::Tab if wheel => {
             p.select(around(e, p.at, n))
         }
         Key::Text(t) if wheel => match t.parse::<usize>() {
             Ok(k @ 1..=9) if k <= n => {
                 p.select(k - 1);
-                p.choose(k - 1)
+                p.choose(k - 1, tx)
             }
-            _ => return false,
+            Ok(_) => {}
+            // Typing on the wheel searches, starting with that key.
+            Err(_) => match typed(e) {
+                Some(t) => {
+                    let t = t.to_string();
+                    p.open_search(&t, tx)
+                }
+                None => return false,
+            },
         },
         _ => return false,
     }
     true
 }
 
-/// Return, the arrows and Esc in the language search, taken before the field edits with them.
-fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
+/// Return, the arrows and Esc in the language search and Search, taken before the field edits
+/// with them.
+pub(crate) fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
     let PhysicalInput::Key { key, pressed, .. } = e else {
         return false;
     };
@@ -270,13 +356,6 @@ fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
     true
 }
 
-const DISC: f32 = 300.;
-/// Orbit is drawn a little larger than the plate, so its wedges reach near the rim.
-const ART: f32 = 330.;
-/// The wedges' centres: 65 units of Orbit's 200, at this size.
-const RADIUS: f32 = 107.;
-const SLOT: f32 = 52.;
-
 /// The frosted surface every overlay shape sits on. `.hit()` makes it take clicks: the overlay
 /// uses `OverlayInput::Regions`, so anything not marked lets clicks through to the app beneath.
 pub fn glass(p: Paint, e: El) -> El {
@@ -293,218 +372,18 @@ pub fn glass(p: Paint, e: El) -> El {
         .border(1., p.t.card_border)
         .shadow(16., 40., p.t.shadow)
 }
-/// Where place `i` of `n` sits, as a direction from the wheel's centre.
-fn slot(i: usize, n: usize) -> (f32, f32) {
-    let a = angle(i, n);
-    (a.sin(), -a.cos())
-}
-/// The wheel is Orbit itself, on its ink plate: each wedge holds an action, the coral wedge is
-/// the one picked, and Orbit's eyes follow it round.
-fn radial(panel: &Panel, p: Paint) -> El {
-    let c = DISC / 2.;
-    let n = panel.actions.len();
-    let mut disc = el()
-        .key("disc")
-        .role("menu")
-        .label("WheelAI actions")
-        .size(DISC, DISC)
-        .radius(c)
-        .hit()
-        .system_material(SystemMaterial::Popover)
-        .fill(oklch(0.29, 0.042, 224.).alpha(if p.solid { 1. } else { 0.97 }))
-        .border(
-            1.,
-            if p.solid {
-                p.t.card_border
-            } else {
-                oklcha(1., 0., 0., 0.1)
-            },
-        )
-        .shadow(16., 40., p.t.shadow)
-        .transition(
-            Transition::scale(0.86)
-                .combined(Transition::opacity())
-                .springs(SpringPair::new(ARRIVE, LEAVE)),
-        )
-        .child(
-            orbit(ART, Mood::Idle)
-                .bare()
-                .bloom()
-                .turn(panel.turn)
-                .wedges(n)
-                .gaze(angle(panel.at, n))
-                .nudge(panel.at)
-                .el()
-                .key("orbit")
-                .absolute(c - ART / 2., c - ART / 2.)
-                .a11y_hidden(),
-        );
-    let ink = oklch(0.29, 0.042, 224.);
-    for (i, (id, name)) in panel.actions.iter().enumerate() {
-        let (x, y) = slot(i, n);
-        let on = panel.at == i;
-        disc = disc.child(
-            el().key(format!("slot-{i}"))
-                .role("menuitem")
-                .label(name.clone())
-                .focusable(true)
-                .absolute(c + x * RADIUS - SLOT / 2., c + y * RADIUS - SLOT / 2.)
-                .size(SLOT, SLOT)
-                .radius(SLOT / 2.)
-                .center()
-                .press_scale(0.88)
-                .on_hover_handler(Panel::hover(i))
-                .on_press(Panel::press(i))
-                .transition(
-                    Transition::offset(-x * 30., -y * 30.)
-                        .combined(Transition::opacity())
-                        .combined(Transition::scale(0.4))
-                        .springs(SpringPair::new(ARRIVE, LEAVE)),
-                )
-                .enter_delay(0.06 + 0.022 * i as f32)
-                .child(
-                    // Flies into the busy capsule's badge once chosen.
-                    icon(action_icon(id, &panel.own), 21.)
-                        .key("icon")
-                        .matched(format!("act-{id}"))
-                        .color(ink)
-                        .scale(if on { 1.16 } else { 1. })
-                        .scale_motion(Spring::new(0.3, 0.3)),
-                )
-                .child(
-                    // Its number, beside the icon, so a pick by key needs no pointer.
-                    text((i + 1).to_string())
-                        .key("num")
-                        .font(KEY)
-                        .color(ink.alpha(0.75))
-                        .absolute(SLOT / 2. + 13., SLOT / 2. - 7.)
-                        .a11y_hidden(),
-                ),
-        );
-    }
-    let name = panel
-        .actions
-        .get(panel.at)
-        .map(|a| a.1.clone())
-        .unwrap_or_default();
-    let blurb = panel.blurbs.get(panel.at).cloned().unwrap_or_default();
-    // The picked action's name and what it does, on a tag under the wheel, so the pointer stays
-    // at its centre.
-    let tag = glass(p, col())
-        .key("tag")
-        .px(16.)
-        .py(6.)
-        .gap(1.)
-        .radius(14.)
-        .items_center()
-        .transition(
-            Transition::offset(0., -10.)
-                .combined(Transition::opacity())
-                .springs(SpringPair::new(ARRIVE, LEAVE)),
-        )
-        .enter_delay(0.12)
-        .child(
-            text(name.clone())
-                .key(format!("name-{name}"))
-                .font(MEDIUM)
-                .color(p.t.text)
-                .max_w(220.)
-                .truncate()
-                .transition(
-                    Transition::offset(0., 5.)
-                        .combined(Transition::opacity())
-                        .springs(SpringPair::new(ARRIVE, LEAVE)),
-                ),
-        );
-    let tag = if blurb.is_empty() {
-        tag
-    } else {
-        tag.child(
-            text(blurb.clone())
-                .key(format!("blurb-{name}"))
-                .font(SMALL)
-                .color(p.t.text_secondary)
-                .max_w(240.)
-                .truncate()
-                .transition(
-                    Transition::offset(0., 4.)
-                        .combined(Transition::opacity())
-                        .springs(SpringPair::new(ARRIVE, LEAVE)),
-                )
-                .enter_delay(0.03),
-        )
-    };
-    el().size(DISC, DISC).child(disc).child(
-        row()
-            .absolute(0., DISC + 12.)
-            .w(DISC)
-            .justify_center()
-            .child(tag),
-    )
-}
-fn list(panel: &Panel, p: Paint) -> El {
-    let mut menu = glass(p, col())
-        .key("list")
-        .role("menu")
-        .label("WheelAI actions")
-        .w(232.)
-        .padding(5.)
-        .gap(1.)
-        .radius(12.)
-        .transition(pop())
-        .child(
-            row()
-                .h(34.)
-                .px(5.)
-                .gap(9.)
-                .center_y()
-                .child(guide(26., std::f32::consts::PI))
-                .child(hint(p, crate::os::WHEEL_HINT)),
-        );
-    for (i, (id, name)) in panel.actions.iter().enumerate() {
-        let on = panel.at == i;
-        menu = menu.child(
-            row()
-                .key(format!("slot-{i}"))
-                .role("menuitem")
-                .label(name.clone())
-                .focusable(true)
-                .h(32.)
-                .px(10.)
-                .gap(10.)
-                .radius(7.)
-                .center_y()
-                .fill(if on {
-                    p.t.text.alpha(if p.dark { 0.12 } else { 0.07 })
-                } else {
-                    Color::TRANSPARENT
-                })
-                .on_hover_handler(Panel::hover(i))
-                .on_press(Panel::press(i))
-                .child(
-                    icon(action_icon(id, &panel.own), 15.)
-                        .matched(format!("act-{id}"))
-                        .color(if on { p.t.text } else { p.t.text_secondary }),
-                )
-                .child(label(p, name.clone()).grow(1.).truncate())
-                .child(
-                    text((i + 1).to_string())
-                        .font(KEY)
-                        .color(p.t.text_secondary),
-                ),
-        )
-    }
-    menu
-}
+/// Add's and Search's names, as the wheel and the list say them.
+const ADD: &str = "Add an action";
+const SEARCH_NAME: &str = "Search actions";
 /// A small Orbit beside a list or a field, looking towards it.
-fn guide(size: f32, look: f32) -> El {
+pub(crate) fn guide(size: f32, look: f32) -> El {
     orbit(size, Mood::Idle).gaze(look).el().a11y_hidden()
 }
-fn hint(p: Paint, words: &str) -> El {
+pub(crate) fn hint(p: Paint, words: &str) -> El {
     text(words).font(KEY).color(p.t.text_secondary)
 }
 /// How many languages show at once; the list scrolls with the highlight.
-const SHOWN: usize = 6;
+pub(crate) const SHOWN: usize = 6;
 /// Translate: search a language, or take the last one with Return.
 fn languages(panel: &Panel, p: Paint) -> El {
     let search = row()
@@ -605,9 +484,10 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
     crate::mascot::settle(cx);
     let p = ui::for_system(ui::paint(&panel.appearance, cx.system_dark()), cx);
     let content = match &panel.mode {
-        Mode::Wheel if panel.list => list(panel, p),
-        Mode::Wheel => radial(panel, p),
+        Mode::Wheel if panel.list => crate::panel_wheel::list(panel, p),
+        Mode::Wheel => crate::panel_wheel::radial(panel, p),
         Mode::Input(_) => languages(panel, p),
+        Mode::Search => crate::panel_search::view(panel, p),
         Mode::Floating => glass(p, row())
             .key("floating")
             .gap(2.)
@@ -669,6 +549,34 @@ mod tests {
                 assert_eq!(seen, (0..n).collect::<Vec<_>>(), "{key:?} {n}");
             }
         }
+    }
+    #[test]
+    fn typing_on_the_wheel_searches_but_shortcuts_dont() {
+        let with = |t: &str, mods| KeyEvent {
+            key: Key::Text(t.into()),
+            mods,
+        };
+        assert_eq!(typed(&with("r", rune::Mods::NONE)), Some("r"));
+        assert_eq!(typed(&with("É", rune::Mods::NONE)), Some("É"));
+        let cmd = rune::Mods {
+            cmd: true,
+            ..rune::Mods::NONE
+        };
+        let ctrl = rune::Mods {
+            ctrl: true,
+            ..rune::Mods::NONE
+        };
+        // ⌘C, the wheel shortcut's Space, a bare Space and arrows type nothing.
+        assert_eq!(typed(&with("c", cmd)), None);
+        assert_eq!(typed(&with(" ", ctrl)), None);
+        assert_eq!(typed(&with(" ", rune::Mods::NONE)), None);
+        assert_eq!(
+            typed(&KeyEvent {
+                key: Key::Left,
+                mods: rune::Mods::NONE
+            }),
+            None
+        );
     }
     #[test]
     fn any_deliberate_key_closes_a_wheel_message() {
