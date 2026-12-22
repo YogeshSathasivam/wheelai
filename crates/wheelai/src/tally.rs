@@ -1,4 +1,4 @@
-//! Counting usage as actions run, for the Usage page, and keeping `usage.json` beside the
+//! Counting usage as actions run, for the Insights page, and keeping `usage.json` beside the
 //! preferences: read at launch, saved at most every 15 seconds and when WheelAI quits.
 //!
 //! Only ids and numbers are recorded. Words are counted where the text already is and only the
@@ -222,7 +222,7 @@ impl State {
         self.tally.dirty = true;
         self.tally.save(true);
         if self.tally.dirty {
-            self.status = "Couldn't clear usage. Try again.".into()
+            self.status = "Couldn't clear insights. Try again.".into()
         }
     }
     /// Sets the damaged file aside as `usage.json.bad`, replacing an older one, and starts again.
@@ -235,7 +235,7 @@ impl State {
             // Windows won't rename over a file, so the older copy goes first.
             let _ = std::fs::remove_file(&bad);
             if std::fs::rename(p, &bad).is_err() {
-                self.status = "Couldn't set the old usage aside.".into();
+                self.status = "Couldn't set the old insights aside.".into();
                 return;
             }
         }

@@ -1,4 +1,4 @@
-//! Kinds of text, for the Usage page: decided from the app the text was in, never from the
+//! Kinds of text, for the Insights page: decided from the app the text was in, never from the
 //! text. A fixed table of app ids says which kind an app is, and an app it doesn't name is
 //! Other. Browsers count as one
 //! kind: WheelAI doesn't look at which site is open.
@@ -20,7 +20,7 @@ pub enum Kind {
     Other,
 }
 impl Kind {
-    /// Every kind, in the order the Usage page lists them.
+    /// Every kind, in the order the Insights page lists them.
     pub const ALL: [Kind; 7] = [
         Kind::Prompts,
         Kind::Messages,
@@ -45,7 +45,7 @@ impl Kind {
     pub fn from_id(id: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.id() == id)
     }
-    /// The name the Usage page shows.
+    /// The name the Insights page shows.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Prompts => "AI prompts",

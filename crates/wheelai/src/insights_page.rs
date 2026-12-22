@@ -1,4 +1,4 @@
-//! The Usage page: what WheelAI did, counted on this computer. Time saved, actions, words, the
+//! The Insights page: what WheelAI did, counted on this computer. Time saved, actions, words, the
 //! streak, each action and AI, and how actions start, over 7 days, 30 days or all time.
 use super::*;
 use crate::mascot::{Mood, orbit};
@@ -41,19 +41,19 @@ const DAYS: [&str; 7] = [
 pub fn page(s: &State, p: Paint, width: f32) -> Page {
     let today = tally::today();
     let t = &s.tally;
-    let span = t.stats.span(&today, SPANS[s.usage_span].1);
+    let span = t.stats.span(&today, SPANS[s.insights_span].1);
     let mut page = Page::new().child(period(s, p));
     match t.unread {
         Some(Unread::Damaged) => page = page.child(group(p, "unread", "", [item(
             p,
-            "Usage couldn't be read",
+            "Insights couldn't be read",
             "The file is damaged, so nothing is counted. Start over keeps it aside as usage.json.bad.",
             button(p, "Start over", |s: &mut State| s.start_usage_over()),
         )])),
         Some(Unread::Newer) => page = page.child(group(p, "unread", "", [item(
             p,
-            "Usage was saved by a newer WheelAI",
-            "It's left as it is, so nothing is counted here. Update WheelAI to see it.",
+            "Insights were saved by a newer WheelAI",
+            "They're left as they are, so nothing is counted here. Update WheelAI to see them.",
             el(),
         )])),
         None => {}
@@ -74,15 +74,15 @@ pub fn page(s: &State, p: Paint, width: f32) -> Page {
             "",
             [item(
                 p,
-                format!("Nothing in the last {}", SPANS[s.usage_span].0),
+                format!("Nothing in the last {}", SPANS[s.insights_span].0),
                 "Pick All time to see everything counted.",
                 el(),
             )],
         ))
     } else {
         page = page
-            .child(usage_apps::kinds(s, p, &span))
-            .child(usage_apps::apps(s, p, &span))
+            .child(insights_apps::kinds(s, p, &span))
+            .child(insights_apps::apps(s, p, &span))
             .child(actions(s, p, &span))
             .child(ais(s, p, &span))
             .child(starts(p, &span))
@@ -99,8 +99,8 @@ fn period(s: &State, p: Paint) -> El {
         p,
         "period",
         &SPANS.map(|s| s.0),
-        s.usage_span,
-        |s: &mut State, v| s.usage_span = SPANS.iter().position(|x| x.0 == v).unwrap_or(1),
+        s.insights_span,
+        |s: &mut State, v| s.insights_span = SPANS.iter().position(|x| x.0 == v).unwrap_or(1),
     ))
 }
 /// The day and month of a day number.
@@ -476,25 +476,25 @@ fn keep(s: &State, p: Paint) -> El {
     let on = s.settings.keep_usage;
     let mut rows = vec![item(
         p,
-        "Keep usage stats on this computer",
+        "Keep insights on this computer",
         if on {
             "Counts only. Your text, the AI's answers and what you type are never kept."
         } else {
             "Off: nothing new is counted. What's here stays until you clear it."
         },
-        switch(p, "Keep usage stats", on, move |s: &mut State| {
+        switch(p, "Keep insights", on, move |s: &mut State| {
             s.change(|p| p.keep_usage = !on)
         }),
     )];
-    rows.extend(usage_apps::count_apps(s, p));
+    rows.extend(insights_apps::count_apps(s, p));
     rows.push(item(
         p,
-        "Clear usage",
+        "Clear insights",
         "Starts counting again from today.",
         danger(p, "Clear…", |s: &mut State, _: &mut Tx| {
             if s.status == CONFIRM {
                 s.clear_usage();
-                s.status = "Usage cleared".into()
+                s.status = "Insights cleared".into()
             } else {
                 s.status = CONFIRM.into()
             }
@@ -587,7 +587,7 @@ pub fn comparison(words: u64) -> Option<String> {
     })
 }
 
-/// A month of sample use, so the page can be previewed: `wheelai --snap … --scene usage`.
+/// A month of sample use, so the page can be previewed: `wheelai --snap … --scene insights`.
 #[cfg(debug_assertions)]
 pub fn preview(s: &mut State) {
     use wheelai_core::{Attempt, Outcome, Run, Source, Start, Stats, kind_of};

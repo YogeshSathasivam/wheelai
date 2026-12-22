@@ -324,7 +324,7 @@ impl State {
         std::thread::spawn(move || {
             let mut answer = None;
             let mut errors = vec![];
-            // Each AI tried, how it went and how long it took: numbers for the Usage page.
+            // Each AI tried, how it went and how long it took: numbers for the Insights page.
             let mut tries = vec![];
             for (kind, model) in &route {
                 let asked = Instant::now();

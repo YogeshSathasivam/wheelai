@@ -170,7 +170,7 @@ pub struct Focus {
     pid: i32,
     field: CFType,
     writable: bool,
-    /// The app, by bundle ID (its executable when it has none), for the Usage page.
+    /// The app, by bundle ID (its executable when it has none), for the Insights page.
     app: Source,
 }
 fn settable(field: &CFType, name: &str) -> bool {

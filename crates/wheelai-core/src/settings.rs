@@ -105,7 +105,7 @@ pub struct Preferences {
     /// Install new releases from GitHub automatically.
     #[serde(default = "yes")]
     pub auto_update: bool,
-    /// Count actions and AIs on this computer for the Usage page. Left out of the file while
+    /// Count actions and AIs on this computer for the Insights page. Left out of the file while
     /// on, so files from before it load, and are written, unchanged.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub keep_usage: bool,

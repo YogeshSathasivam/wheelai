@@ -1,9 +1,9 @@
-//! The Usage page's apps and kinds of text: What you rewrite, one bar split by kind with a row
+//! The Insights page's apps and kinds of text: What you rewrite, one bar split by kind with a row
 //! for each, and Where you use it, the apps results went to with their own icons. The kind comes
 //! from the app (`wheelai_core::kind_of`), never from the text.
 use super::*;
+use crate::insights_page::{action_name, commas, tally_bar};
 use crate::ui::*;
-use crate::usage_page::{action_name, commas, tally_bar};
 use rune::{Color, El, col, el, icon, oklch, row, text};
 use wheelai_core::{AppTally, Day, Kind};
 
@@ -129,16 +129,16 @@ pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
             .flex_wrap()
             .child(note(p, "Not tried yet:"));
         for k in &untried {
-            let (k, open) = (*k, s.usage_tip == Some(*k));
+            let (k, open) = (*k, s.insights_tip == Some(*k));
             tries = tries.child(
                 button(p, format!("{} ›", k.name()), move |s: &mut State| {
-                    s.usage_tip = if open { None } else { Some(k) }
+                    s.insights_tip = if open { None } else { Some(k) }
                 })
                 .key(k.id()),
             )
         }
         let mut tip = col().child(tries);
-        if let Some(k) = s.usage_tip.filter(|k| untried.contains(k)) {
+        if let Some(k) = s.insights_tip.filter(|k| untried.contains(k)) {
             tip = tip.child(
                 row()
                     .px(14.)
@@ -189,7 +189,7 @@ pub fn apps(s: &State, p: Paint, d: &Day) -> El {
     list.sort_by(|a, b| b.1.results.cmp(&a.1.results).then(a.1.name.cmp(&b.1.name)));
     let most = list[0].1.results;
     let more = list.len().saturating_sub(FIRST_APPS);
-    let shown = if s.usage_all_apps {
+    let shown = if s.insights_all_apps {
         list.len()
     } else {
         FIRST_APPS
@@ -220,7 +220,7 @@ pub fn apps(s: &State, p: Paint, d: &Day) -> El {
         })
         .collect();
     if more > 0 {
-        let all = s.usage_all_apps;
+        let all = s.insights_all_apps;
         rows.push(item(
             p,
             if all {
@@ -232,7 +232,7 @@ pub fn apps(s: &State, p: Paint, d: &Day) -> El {
             button(
                 p,
                 if all { "Show fewer" } else { "Show all" },
-                move |s: &mut State| s.usage_all_apps = !all,
+                move |s: &mut State| s.insights_all_apps = !all,
             ),
         ))
     }

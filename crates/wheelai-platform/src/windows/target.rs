@@ -33,7 +33,7 @@ pub(super) struct Names {
     pub exe: String,
 }
 impl Names {
-    /// The app as the Usage page keeps it: by package family for a Store app, else by its
+    /// The app as the Insights page keeps it: by package family for a Store app, else by its
     /// executable in lower case, the ids exclusions keep; named as Task Manager names it.
     pub fn source(&self) -> wheelai_core::Source {
         let id = if self.family.is_empty() {

@@ -329,7 +329,7 @@ fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
 }
 #[test]
 fn usage_figures_read_plainly() {
-    use usage_page::{commas, comparison, saved_words};
+    use insights_page::{commas, comparison, saved_words};
     assert_eq!(saved_words(59_999), "Less than a minute");
     assert_eq!(saved_words(165_000), "About 2 min");
     assert_eq!(saved_words(38 * 60_000 + 59_000), "About 38 min");
@@ -424,7 +424,7 @@ fn every_page_comes_to_rest() {
         Tab::Home,
         Tab::Actions,
         Tab::Ai,
-        Tab::Usage,
+        Tab::Insights,
         Tab::Shortcuts,
         Tab::Settings,
         Tab::About,

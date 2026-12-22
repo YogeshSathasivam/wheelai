@@ -5,6 +5,8 @@ mod apps;
 mod beat;
 mod glyph;
 mod icons;
+mod insights_apps;
+mod insights_page;
 mod install;
 mod login;
 mod logos;
@@ -29,8 +31,6 @@ mod tips;
 mod tray;
 mod ui;
 mod update;
-mod usage_apps;
-mod usage_page;
 mod views;
 mod welcome;
 mod wheel_editor;
@@ -55,7 +55,7 @@ enum Tab {
     Home,
     Actions,
     Ai,
-    Usage,
+    Insights,
     Shortcuts,
     Settings,
     About,
@@ -150,14 +150,14 @@ struct State {
     asked_access: bool,
     /// Whether one of WheelAI's shortcuts has fired since launch: the first step on Windows.
     heard_shortcut: bool,
-    /// Usage counted on this computer, for the Usage page.
+    /// Usage counted on this computer, for the Insights page.
     tally: tally::Tally,
-    /// Which period the Usage page shows: an index into `usage_page::SPANS`.
-    usage_span: usize,
-    /// The kind of text whose Try › tip is open on the Usage page.
-    usage_tip: Option<wheelai_core::Kind>,
-    /// Whether the Usage page lists every app.
-    usage_all_apps: bool,
+    /// Which period the Insights page shows: an index into `insights_page::SPANS`.
+    insights_span: usize,
+    /// The kind of text whose Try › tip is open on the Insights page.
+    insights_tip: Option<wheelai_core::Kind>,
+    /// Whether the Insights page lists every app.
+    insights_all_apps: bool,
 }
 impl State {
     fn new() -> Self {
@@ -242,9 +242,9 @@ impl State {
             cheered: mascot::Cheer::Spin,
             glyph: glyph::Glyph::Idle,
             tally: tally::Tally::load(folder),
-            usage_span: 1,
-            usage_tip: None,
-            usage_all_apps: false,
+            insights_span: 1,
+            insights_tip: None,
+            insights_all_apps: false,
             settings,
         }
     }
@@ -311,8 +311,8 @@ impl State {
         if tab == Tab::Settings && self.apps.list.is_empty() && !self.settings.excluded.is_empty() {
             self.load_apps()
         }
-        // The Usage page shows each app with its icon.
-        if tab == Tab::Usage && self.apps.list.is_empty() && self.tally.stats.has_apps() {
+        // The Insights page shows each app with its icon.
+        if tab == Tab::Insights && self.apps.list.is_empty() && self.tally.stats.has_apps() {
             self.load_apps()
         }
         self.status.clear()
@@ -371,7 +371,7 @@ impl State {
 fn snapshot() -> bool {
     std::env::args().any(|a| a == "--snap")
 }
-/// The window's first size, with room for the Usage page's figures and calendar.
+/// The window's first size, with room for the Insights page's figures and calendar.
 const WINDOW: (f32, f32) = (1200., 860.);
 /// The smallest the window can be, so a page never squeezes below its design.
 const SMALLEST: (f32, f32) = (1080., 780.);
@@ -526,37 +526,37 @@ const SCENES: &[Scene] = &[
         s.tab = Tab::Actions;
         s.open_prompt("translate")
     }),
-    // The Usage page with a month of sample use, with nothing counted, and switched off.
-    ("usage", |s| {
-        s.tab = Tab::Usage;
+    // The Insights page with a month of sample use, with nothing counted, and switched off.
+    ("insights", |s| {
+        s.tab = Tab::Insights;
         #[cfg(debug_assertions)]
-        usage_page::preview(s)
+        insights_page::preview(s)
     }),
-    ("usage-empty", |s| s.tab = Tab::Usage),
-    ("usage-off", |s| {
-        s.tab = Tab::Usage;
+    ("insights-empty", |s| s.tab = Tab::Insights),
+    ("insights-off", |s| {
+        s.tab = Tab::Insights;
         s.settings.keep_usage = false;
         #[cfg(debug_assertions)]
-        usage_page::preview(s)
+        insights_page::preview(s)
     }),
     // Its apps and kinds of text: a Try › tip open and every app listed, then apps not counted.
-    ("usage-apps", |s| {
-        s.tab = Tab::Usage;
-        s.usage_tip = Some(wheelai_core::Kind::Code);
-        s.usage_all_apps = true;
+    ("insights-apps", |s| {
+        s.tab = Tab::Insights;
+        s.insights_tip = Some(wheelai_core::Kind::Code);
+        s.insights_all_apps = true;
         #[cfg(debug_assertions)]
-        usage_page::preview(s);
+        insights_page::preview(s);
         // No code yet, so Code offers its tip.
         let st = &mut s.tally.stats;
         for d in st.days.values_mut().chain([&mut st.total]) {
             d.kinds.remove("code");
         }
     }),
-    ("usage-no-apps", |s| {
-        s.tab = Tab::Usage;
+    ("insights-no-apps", |s| {
+        s.tab = Tab::Insights;
         s.settings.count_apps = false;
         #[cfg(debug_assertions)]
-        usage_page::preview(s)
+        insights_page::preview(s)
     }),
     ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),
