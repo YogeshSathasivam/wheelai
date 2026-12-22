@@ -394,9 +394,9 @@ fn snapshot() -> bool {
     std::env::args().any(|a| a == "--snap")
 }
 /// The window's first size, with room for the Usage page's figures and calendar.
-const WINDOW: (f32, f32) = (1040., 780.);
+const WINDOW: (f32, f32) = (1200., 860.);
 /// The smallest the window can be, so a page never squeezes below its design.
-const SMALLEST: (f32, f32) = (960., 720.);
+const SMALLEST: (f32, f32) = (1080., 780.);
 /// The title bar and borders around the window's content, with a little to spare.
 const FRAME: (f32, f32) = (16., 48.);
 /// `size`, unless the screen has less room for windows (a small laptop at a large scale): then

@@ -82,12 +82,17 @@ fn window_opens_larger_than_its_floor_and_both_fit_the_screen() {
     assert!(WINDOW.0 > SMALLEST.0 && WINDOW.1 > SMALLEST.1);
     assert_eq!(first_window(Some((2560., 1400.))), WINDOW);
     assert_eq!(min_window(Some((2560., 1400.))), SMALLEST);
-    // A 13-inch laptop with the Dock shown: the first size gives way, the floor still fits.
-    assert_eq!(first_window(Some((1440., 780.))), (1040., 732.));
-    assert_eq!(min_window(Some((1440., 780.))), (960., 720.));
+    // A 13-inch laptop with the Dock shown: both give way in height to fit.
+    assert_eq!(first_window(Some((1440., 780.))), (1200., 732.));
+    assert_eq!(min_window(Some((1440., 780.))), (1080., 732.));
     // 1080p at 150 %, taskbar left out: the height gives way so the window still fits.
-    assert_eq!(min_window(Some((1280., 672.))), (960., 624.));
-    assert_eq!(first_window(Some((1280., 672.))), (1040., 624.));
+    assert_eq!(min_window(Some((1280., 672.))), (1080., 624.));
+    assert_eq!(first_window(Some((1280., 672.))), (1200., 624.));
+    // 1366 × 768 at 100 %: both narrow to the screen as well.
+    assert_eq!(first_window(Some((1366., 728.))), (1200., 680.));
+    assert_eq!(min_window(Some((1366., 728.))), (1080., 680.));
+    // A screen narrower than the floor: the width gives way too.
+    assert_eq!(min_window(Some((1000., 728.))), (984., 680.));
     assert_eq!(min_window(Some((300., 200.))), (420., 400.));
 }
 

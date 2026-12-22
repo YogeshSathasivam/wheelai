@@ -395,8 +395,8 @@ shown as "Removed action" or "Removed AI".
 
 ## Window motion
 
-The window opens at 1040 × 780 points (`first_window` in `main.rs`) and can grow, but never
-shrink below 960 × 720 (`min_window`). On a screen with less room for windows
+The window opens at 1200 × 860 points (`first_window` in `main.rs`) and can grow, but never
+shrink below 1080 × 780 (`min_window`). On a screen with less room for windows
 (`wheelai_platform::work_area`: the visible frame on macOS, the primary monitor's work area on
 Windows), both drop to what fits.
 

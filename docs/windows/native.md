@@ -356,7 +356,7 @@ and nothing needs doing.
 - **Backdrop (D12):** the same solid palette as macOS, so the window looks the same on both
   systems and the contrast test holds. No Mica; revisit only if macOS gets a translucent window
   too.
-- **Size:** the same 1040×780 logical px to start (Rune is DPI-aware), and the same 960×720
+- **Size:** the same 1200×860 logical px to start (Rune is DPI-aware), and the same 1080×780
   floor as macOS: it can grow but not shrink below that, unless the work area is smaller
   (`first_window`, `min_window`).
 - **Taskbar:** `.accessory()`, `set_dock_icon` and `.standard_menus()` are macOS only and do
