@@ -8,8 +8,12 @@ use crate::workflow::Stage;
 use std::sync::atomic::Ordering;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 mod progress;
+#[cfg(any(target_os = "macos", windows))]
+mod release;
 #[cfg(windows)]
 mod win;
+#[cfg(target_os = "macos")]
+use release::{DAMAGED, DOWNLOAD, FOLDER, FOREIGN, Release, Source, UNSIGNED, intact};
 #[cfg(target_os = "macos")]
 use std::{path::Path, process::Command};
 
@@ -330,20 +334,6 @@ pub fn tidy() {
     }
 }
 
-/// `1.2.3` from `v1.2.3` or `1.2.3-beta`, for comparing versions.
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-pub fn parse(v: &str) -> Option<(u64, u64, u64)> {
-    let v = v.trim().trim_start_matches('v');
-    let v = v.split(['-', '+']).next()?;
-    let mut parts = v.split('.').map(|p| p.parse::<u64>().ok());
-    let version = (parts.next()??, parts.next()??, parts.next()??);
-    parts.next().is_none().then_some(version)
-}
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-pub fn newer(latest: &str, current: &str) -> bool {
-    matches!((parse(latest), parse(current)), (Some(l), Some(c)) if l > c)
-}
-
 #[cfg(windows)]
 fn run(tell: &dyn Fn(Update)) -> Result<Option<String>, &'static str> {
     win::run(tell)
@@ -364,47 +354,23 @@ fn bundle() -> Option<PathBuf> {
 #[cfg(target_os = "macos")]
 fn run(tell: &dyn Fn(Update)) -> Result<Option<String>, &'static str> {
     let app = bundle().ok_or("WheelAI isn't running from an installed app")?;
-    let feed = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let prefix = format!("https://github.com/{REPO}/releases/download/");
-    install(&feed, &prefix, &app, VERSION, tell)
+    install(&Source::github(), &app, VERSION, tell)
 }
 
-/// Fetches `feed` (a GitHub release as JSON) and, when it is newer than `current`, installs its
-/// macOS zip over `app`, telling `tell` as it downloads and installs. Downloads must start with
-/// `prefix`. Returns the installed version.
+/// Installs the macOS zip of the latest release `from` there over `app` when it is newer than
+/// `current`, telling `tell` as it downloads and installs. Returns the installed version.
 #[cfg(target_os = "macos")]
 fn install(
-    feed: &str,
-    prefix: &str,
+    from: &Source,
     app: &Path,
     current: &str,
     tell: &dyn Fn(Update),
 ) -> Result<Option<String>, &'static str> {
-    const OFFLINE: &str = "Couldn't reach GitHub to check for updates.";
-    let release: serde_json::Value = serde_json::from_slice(&fetch(feed).map_err(|_| OFFLINE)?)
-        .map_err(|_| "GitHub sent an unexpected reply.")?;
-    let tag = release["tag_name"].as_str().unwrap_or_default();
-    let version = tag.trim_start_matches('v').to_string();
-    if parse(&version).is_none() {
-        return Err("GitHub sent an unexpected reply.");
-    }
-    if !newer(&version, current) {
+    let Some(release) = Release::newer_than(current, from, "macos")? else {
         return Ok(None);
-    }
-    let zip_name = format!("WheelAI-{version}-macos.zip");
-    let asset = |name: &str| {
-        let assets = release["assets"].as_array()?;
-        let asset = assets.iter().find(|a| a["name"] == name)?;
-        let url = asset["browser_download_url"].as_str()?;
-        url.starts_with(prefix)
-            .then(|| (url.to_string(), asset["size"].as_u64()))
     };
-    const MISSING: &str = "The latest release has no macOS download yet.";
-    let (zip_url, size) = asset(&zip_name).ok_or(MISSING)?;
-    let (sum_url, _) = asset(&format!("{zip_name}.sha256")).ok_or(MISSING)?;
     let signer = signer(app)?;
-    const DOWNLOAD: &str = "The update didn't download. WheelAI will try again later.";
-    let sums = fetch(&sum_url).map_err(|_| DOWNLOAD)?;
+    let sum = release.sum()?;
 
     // Declared before the folder, so it's let go of only once the folder is gone.
     let _staged = STAGE.lock().map_err(|_| DOWNLOAD)?;
@@ -413,26 +379,11 @@ fn install(
     let stage = tempfile::Builder::new()
         .prefix(STAGED)
         .tempdir_in(parent)
-        .map_err(|_| "Can't write to the folder WheelAI is installed in.")?;
-    let zip = stage.path().join(&zip_name);
-    progress::watch(
-        curl(&zip_url, progress::PATIENT).arg("-o").arg(&zip),
-        &zip,
-        size,
-        &|percent| tell(Update::Downloading(version.clone(), percent)),
-        &quitting,
-    )
-    .map_err(|_| DOWNLOAD)?;
+        .map_err(|_| FOLDER)?;
+    let zip = release.download(stage.path(), tell)?;
+    let version = release.version;
     tell(Update::Installing(version.clone()));
-    let want = String::from_utf8_lossy(&sums)
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    const DAMAGED: &str = "The update was damaged in transit, so it wasn't installed.";
-    if want.len() != 64 || sha256(&zip).ok_or(DAMAGED)? != want {
-        return Err(DAMAGED);
-    }
+    intact(&zip, &sum)?;
 
     let unpacked = stage.path().join("unpacked");
     tool(
@@ -443,7 +394,6 @@ fn install(
     )
     .ok_or(DAMAGED)?;
     let new = unpacked.join(app.file_name().ok_or(DAMAGED)?);
-    const FOREIGN: &str = "The update isn't a WheelAI build, so it wasn't installed.";
     if new.is_symlink() || !new.join("Contents/MacOS").is_dir() {
         return Err(FOREIGN);
     }
@@ -496,7 +446,6 @@ fn signer(app: &Path) -> Result<Option<String>, &'static str> {
 /// meet its rule (`signer`), so only builds signed with the same certificate replace it.
 #[cfg(target_os = "macos")]
 fn verify(new: &Path, signer: Option<&str>) -> Result<(), &'static str> {
-    const UNSIGNED: &str = "The update isn't signed by WheelAI, so it wasn't installed.";
     let check =
         |args: &[&str]| tool(Command::new("/usr/bin/codesign").args(args).arg(new)).ok_or(UNSIGNED);
     check(&["--verify", "--deep", "--strict"])?;
@@ -506,38 +455,6 @@ fn verify(new: &Path, signer: Option<&str>) -> Result<(), &'static str> {
     }
 }
 
-/// `curl` for `url`, over HTTPS (or a local file in tests), within `limits`.
-#[cfg(target_os = "macos")]
-fn curl(url: &str, limits: &[&str]) -> Command {
-    let mut c = Command::new("/usr/bin/curl");
-    c.args(["-fsSL", "--retry", "2"])
-        .args(limits)
-        .args(["-H", "Accept: application/vnd.github+json"])
-        .args(["-A", concat!("WheelAI/", env!("CARGO_PKG_VERSION"))]);
-    if !cfg!(test) {
-        c.args(["--proto", "=https", "--proto-redir", "=https"]);
-    }
-    c.arg(url);
-    c
-}
-/// The body of a small reply.
-#[cfg(target_os = "macos")]
-fn fetch(url: &str) -> Result<Vec<u8>, ()> {
-    let out = curl(url, progress::BRIEF).output().map_err(|_| ())?;
-    out.status.success().then_some(out.stdout).ok_or(())
-}
-#[cfg(target_os = "macos")]
-fn sha256(file: &Path) -> Option<String> {
-    let out = Command::new("/usr/bin/shasum")
-        .args(["-a", "256"])
-        .arg(file)
-        .output()
-        .ok()?;
-    let text = String::from_utf8(out.stdout).ok()?;
-    out.status
-        .success()
-        .then(|| text.split_whitespace().next().map(str::to_ascii_lowercase))?
-}
 #[cfg(target_os = "macos")]
 fn plist(app: &Path, key: &str) -> Option<String> {
     let out = Command::new("/usr/bin/plutil")
@@ -558,25 +475,12 @@ fn tool(command: &mut Command) -> Option<()> {
     status.success().then_some(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 
-    #[test]
-    fn versions() {
-        assert_eq!(parse("v1.2.3"), Some((1, 2, 3)));
-        assert_eq!(parse("0.10.0-dev"), Some((0, 10, 0)));
-        assert_eq!(parse("1.2"), None);
-        assert_eq!(parse("1.2.3.4"), None);
-        assert!(newer("0.10.0", "0.9.9"));
-        assert!(newer("v1.0.0", "0.99.0"));
-        assert!(!newer("0.1.0", "0.1.0"));
-        assert!(!newer("garbage", "0.1.0"));
-    }
-
     /// Builds a fake signed bundle, publishes it as a local "release" and installs it over an
     /// older one, then checks that a tampered download is refused and the app left alone.
-    #[cfg(target_os = "macos")]
     #[test]
     fn installs_and_refuses_tampering() {
         let dir = tempfile::tempdir().unwrap();
@@ -636,7 +540,11 @@ mod tests {
         let said = std::cell::RefCell::new(vec![]);
         let install = |feed: &str, prefix: &str, app: &Path, current: &str| {
             said.borrow_mut().clear();
-            install(feed, prefix, app, current, &|step| {
+            let from = Source {
+                feed: feed.into(),
+                prefix: prefix.into(),
+            };
+            install(&from, app, current, &|step| {
                 let step = match step {
                     Update::Downloading(v, _) => format!("download {v}"),
                     Update::Installing(v) => format!("install {v}"),
@@ -654,7 +562,7 @@ mod tests {
             Err("The update was damaged in transit, so it wasn't installed.")
         );
         assert_eq!(read(), "0.1.0");
-        let feed = publish(&sha256(&zip).unwrap());
+        let feed = publish(&release::sha256(&zip).unwrap());
         assert_eq!(
             install(&feed, "https://github.com/", &installed, "0.1.0"),
             Err("The latest release has no macOS download yet.")
@@ -688,7 +596,6 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(root.join("Apps")).unwrap().collect();
         assert_eq!(left.len(), 1);
     }
-    #[cfg(target_os = "macos")]
     #[test]
     fn folders_left_by_an_update_are_cleared_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
@@ -712,7 +619,6 @@ mod tests {
 
     /// Downloads the latest release for real and installs it over a stand-in in a temporary
     /// folder, printing its progress.
-    #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "Downloads the latest release from GitHub"]
     fn installs_the_latest_release() {
@@ -730,10 +636,8 @@ mod tests {
         std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/wheelai")).unwrap();
         let mut sign = Command::new("/usr/bin/codesign");
         tool(sign.args(["--force", "-s", "-"]).arg(&app)).unwrap();
-        let feed = format!("https://api.github.com/repos/{REPO}/releases/latest");
-        let prefix = format!("https://github.com/{REPO}/releases/download/");
         let start = std::time::Instant::now();
-        let version = install(&feed, &prefix, &app, "0.0.1", &|step| {
+        let version = install(&Source::github(), &app, "0.0.1", &|step| {
             eprintln!("{:?} {step:?}", start.elapsed())
         })
         .unwrap()

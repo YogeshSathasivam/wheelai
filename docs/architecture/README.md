@@ -230,7 +230,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
 | `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed. Turned on at the end of the first run (`State::start_at_login`), unless it was switched off by then |
 | `setup.rs` | Installing and uninstalling on Windows, through Rune's per-user installer |
-| `update.rs`, `update/win.rs`, `update/progress.rs` | Automatic updates from GitHub Releases, the Windows half of them, and how far a download has got |
+| `update.rs`, `update/win.rs`, `update/release.rs`, `update/progress.rs` | Automatic updates from GitHub Releases, the Windows half of them, what both share (reading the release, the download and its SHA-256), and how far a download has got |
 
 ## Orbit
 
