@@ -1,45 +1,25 @@
-//! The AI page: the user's AIs in the order they run, and the ones they can add.
+//! The AI page: the user's AIs in the order they run, with the ones to add (`add_ai`) below.
 use super::*;
 use crate::install::{instructions, setup, version_note};
 use crate::logos::logo;
-use crate::providers::{Link, ROW, cost_word};
+use crate::providers::{Link, cost_word};
 use crate::reorder::{List, Reorder};
 use crate::ui::*;
-use ai::{Account, Door, Kind};
+use ai::{Account, Kind, Why};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
 
 /// A link that opens a web page.
-fn web_link(p: Paint, words: &'static str, name: String, url: &'static str) -> El {
-    text(words)
-        .font(LABEL)
-        .color(p.accent_text)
-        .role("link")
-        .label(name)
-        .focusable(true)
-        .press_scale(0.97)
-        .on_press(move |_: &mut State, tx: &mut Tx| {
-            let _ = tx.open_url(url);
-        })
-}
 /// Under an AI that takes a key: a masked field to paste it into, and where to get one.
 fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
     let save = |s: &mut State| s.save_ai_key();
-    let secret = secret_input(&s.key.input, BODY)
+    let secret = one_line(p, secret_input(&s.key.input, BODY))
         .key("key-input")
         .label(format!("{} key", kind.name()))
         .placeholder("Paste your key", p.t.text_secondary)
-        .color(p.t.text)
-        .h(30.)
-        .px(10.)
-        .py(6.)
-        .radius(7.)
         .grow(1.)
-        .fill(p.t.control_track)
-        .border(1., rune::Color::TRANSPARENT)
-        .focus_border(p.accent)
         .on_secret_edit(|s: &mut State| &mut s.key.input)
         .on_submit(move |s: &mut State, _: &mut Tx| save(s));
-    let act = if s.key.busy {
+    let act = if s.key.check.is_some() {
         spinner(p, 14.)
     } else {
         button(p, "Save", save)
@@ -150,9 +130,9 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     let under = if s.key.kind == Some(kind) {
         key_entry(s, p, kind)
     } else if let Link::Failed(e) = s.link(kind) {
-        if let Some(setup) = setup(kind, e) {
+        if let Some(setup) = setup(kind, e.why) {
             instructions(p, kind, setup)
-        } else if let Some(n) = version_note(kind, e).or_else(|| shared_note(kind, e)) {
+        } else if let Some(n) = version_note(kind, e.why).or_else(|| shared_note(kind, e.why)) {
             note(p, n).pl(44.).pr(14.).pb(14.)
         } else {
             return row;
@@ -166,8 +146,8 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .child(under.ml(if of > 1 { GRIP_W } else { 0. }))
 }
 /// What signing in to Anthropic through `ant` also does, said before the person signs in.
-fn shared_note(kind: Kind, e: &str) -> Option<String> {
-    (kind == Kind::AnthropicSignIn && e.starts_with("Sign in")).then(|| {
+fn shared_note(kind: Kind, why: Why) -> Option<String> {
+    (kind == Kind::AnthropicSignIn && why == Why::SignedOut).then(|| {
         "Signing in here signs in the ant app itself, which Anthropic's other tools on this Mac share. Use is billed to your Claude Console organization.".to_string()
     })
 }
@@ -191,11 +171,11 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
             "Finish signing in in your browser…".to_string(),
             spinner(p, 14.),
         ),
-        Link::Failed(e) if e.starts_with("Sign in") => (
+        Link::Failed(e) if e.why == Why::SignedOut => (
             "Not signed in".to_string(),
             button(p, "Sign in…", move |s: &mut State| s.sign_in(kind)),
         ),
-        Link::Failed(e) if e.starts_with("Add your") || e.ends_with("key was refused") => (
+        Link::Failed(e) if matches!(e.why, Why::NoKey | Why::KeyRefused) => (
             e.to_string(),
             if s.key.kind == Some(kind) {
                 el()
@@ -231,11 +211,7 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         (false, 0) => "First choice".to_string(),
         (false, _) => format!("Backup {at}"),
     };
-    let remove = if of > 1 {
-        quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| s.remove_ai(kind))
-    } else {
-        el()
-    };
+    let remove = quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| s.remove_ai(kind));
     row()
         .key(kind.id())
         .min_h(56.)
@@ -257,37 +233,6 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .child(trailing)
         .child(remove)
 }
-/// An AI not on the list yet: what it costs, who sees the text, and how it's added.
-fn addable(p: Paint, kind: Kind) -> El {
-    let add = match kind.door() {
-        Door::App => "Add",
-        Door::Account => "Sign in…",
-        Door::Key => "Add key…",
-    };
-    let title = if kind == Kind::OpenRouter {
-        format!("{} · Free to start", kind.name())
-    } else {
-        kind.name().to_string()
-    };
-    row()
-        .key(format!("add-{}", kind.id()))
-        .min_h(48.)
-        .px(14.)
-        .py(8.)
-        .gap(12.)
-        .center_y()
-        .child(logo(p, kind, 20.))
-        .child(
-            col()
-                .gap(2.)
-                .grow(1.)
-                .shrink()
-                .child(label(p, title))
-                .child(note(p, kind.note()))
-                .help(format!("Your text goes to {}.", kind.company())),
-        )
-        .child(button(p, add, move |s: &mut State| s.add_ai(kind)))
-}
 pub fn page(s: &State, p: Paint) -> Page {
     let listed = s.listed();
     let mut shown = listed.clone();
@@ -299,16 +244,54 @@ pub fn page(s: &State, p: Paint) -> Page {
         .iter()
         .enumerate()
         .map(|(at, k)| {
-            let row = provider(s, p, *k, at, of);
+            let kind = *k;
+            // Measured for dragging past it; nothing drawn depends on it, so no view reruns.
+            let row = provider(s, p, kind, at, of).on_layout_tx(
+                move |s: &mut State, [_, _, _, h], tx: &mut Tx| {
+                    s.row_heights[kind.index()] = h;
+                    tx.live_only()
+                },
+            );
             match s.reorder {
                 Some(r) if Reorder::shown_at(s.reorder, List::Ais) == Some(at) => {
-                    crate::reorder::lifted(p, row, r, ROW)
+                    crate::reorder::lifted(p, row, r)
                 }
                 _ => row,
             }
         })
         .collect();
-    let mut page = Page::new()
+    let (check, rows) = if rows.is_empty() {
+        let empty = if s.finding.is_empty() {
+            "No AI yet. Add one below."
+        } else {
+            "Checking this computer for your AIs…"
+        };
+        (el(), vec![note(p, empty).key("none").px(14.).py(14.)])
+    } else {
+        (button(p, "Check again", State::refresh_all).h(24.), rows)
+    };
+    let mut order = vec![item(
+        p,
+        "Use free options first",
+        "Try AIs covered by your plan or free before ones charged per use.",
+        switch(
+            p,
+            "Use free options first",
+            s.settings.free_first,
+            |s: &mut State| s.change(|p| p.free_first = !p.free_first),
+        ),
+    )];
+    if s.can_hurry() {
+        order.push(item(
+            p,
+            "Faster Codex",
+            "Codex answers sooner, but each action uses more of your ChatGPT plan.",
+            switch(p, "Faster Codex", s.settings.fast_codex, |s: &mut State| {
+                s.change(|p| p.fast_codex = !p.fast_codex)
+            }),
+        ))
+    }
+    Page::new()
         .child(note(
             p,
             "WheelAI runs each action with the first AI on your list that can. Your text goes only to the one running the action.",
@@ -322,33 +305,10 @@ pub fn page(s: &State, p: Paint) -> Page {
                         .justify_between()
                         .center_y()
                         .child(heading(p, "Your AIs"))
-                        .child(button(p, "Check again", State::refresh_all).h(24.)),
+                        .child(check),
                 )
                 .child(group(p, "list", "", rows)),
         )
-        .child(group(
-            p,
-            "order",
-            "",
-            [item(
-                p,
-                "Use free options first",
-                "Try AIs covered by your plan or free before ones charged per use.",
-                switch(
-                    p,
-                    "Use free options first",
-                    s.settings.free_first,
-                    |s: &mut State| s.change(|p| p.free_first = !p.free_first),
-                ),
-            )],
-        ));
-    let more: Vec<El> = Kind::ALL
-        .into_iter()
-        .filter(|k| k.offered() && !listed.contains(k))
-        .map(|k| addable(p, k))
-        .collect();
-    if !more.is_empty() {
-        page = page.child(group(p, "add", "Add an AI", more))
-    }
-    page
+        .child(group(p, "order", "", order))
+        .children(crate::add_ai::section(s, p))
 }

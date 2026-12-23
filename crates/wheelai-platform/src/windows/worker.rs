@@ -41,6 +41,8 @@ pub(super) struct Held {
     pub rung: Rung,
     pub before: String,
     pub after: String,
+    /// The app's own copy of the original, once an edit needed its formatting: Undo pastes it.
+    pub copied: Option<Arc<super::clipboard::Saved>>,
 }
 pub(super) struct Worker {
     pub uia: IUIAutomation,
@@ -84,6 +86,12 @@ impl Worker {
     }
     pub fn get(&self, id: u64) -> Option<&Held> {
         self.held.get(&id)
+    }
+    /// Keeps the app's own copy of a selection's original.
+    pub fn note_copy(&mut self, id: u64, copied: Arc<super::clipboard::Saved>) {
+        if let Some(h) = self.held.get_mut(&id) {
+            h.copied = Some(copied)
+        }
     }
     fn forget(&mut self, id: u64) {
         self.held.remove(&id);

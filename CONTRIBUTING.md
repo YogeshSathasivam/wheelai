@@ -42,8 +42,9 @@ cargo test --workspace --locked
 cargo build --workspace --locked
 ```
 
-CI runs them on macOS and Windows, and on Windows also lints the Arm build
-(`--target aarch64-pc-windows-msvc`) and renders every page once. On Windows, the macOS code can
+CI runs them on macOS and Windows for every pull request, and on Windows also lints the Arm build
+(`--target aarch64-pc-windows-msvc`) and renders every page once. Pushing a branch alone doesn't
+start it: open a draft pull request to check your work early. On Windows, the macOS code can
 be linted too: `rustup target add aarch64-apple-darwin`, then clippy with
 `--target aarch64-apple-darwin`. If you can, check the change in a real app as well: select
 some text, run an action and undo it.
@@ -56,11 +57,14 @@ some text, run an action and undo it.
 - **Small files.** Aim for 750 lines and never pass 1,000. Keep view nesting to three levels.
 - **Privacy first.** Never log drafts, AI output, credentials or window titles. Don't collect
   general keystrokes, clipboard history or the screen. The counts behind Insights hold ids and
-  numbers only: recording never takes text, and nothing in `usage.json` leaves the computer. The kind of text
+  numbers only: recording never takes text, and nothing in `usage.json` leaves the computer.
+  History's file is the only place a result may be saved, never while it's off, and never the text
+  someone selected. The kind of text
   comes from the app: add an app to `wheelai-core/src/kinds.rs` with one line, by the id a real
   install reports, and note it in `docs/windows/compatibility.md`.
-- **Saved files only grow.** In `preferences.json` and `usage.json`, add fields with defaults and
-  never rename or remove one. A change to `usage.json` raises `STATS_VERSION`, and a file from
+- **Saved files only grow.** In `preferences.json`, `usage.json` and `history.json`, add
+  fields with defaults and never rename or remove one. A change to `usage.json` raises `STATS_VERSION`, one to
+  `history.json` raises `HISTORY_VERSION`, and a file from
   every released version stays in `crates/wheelai-core/tests/fixtures/`, never edited, so each
   build is tested against it.
 - **Fail closed.** On an unknown control, untrusted input or an ambiguous edit, change nothing and
@@ -69,19 +73,22 @@ some text, run an action and undo it.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
   Codex, Copilot, Antigravity or `ant` is started, or how an API is called. WheelAI runs whatever Codex
   is installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
-  wheelai-ai live_probe -- --ignored --nocapture` against it.
+  wheelai-ai live_probe -- --ignored --nocapture` against it, and after changing a built-in
+  prompt, to read what it gives.
 
 ## Adding an AI
 
 1. Add it to `Kind` in `crates/wheelai-ai/src/kind.rs`: its id, name, how it's reached
    (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a one-line note.
+   `offer` groups it under Add an AI, and its place in `Kind::ALL` follows: free limits, a plan, pay per use.
    The settings file stores only the id, so ids never change.
 2. An AI with an OpenAI-style chat API needs only its address, headers and messages in `api.rs`
    and its model filter in `api/catalog.rs`; it should support JSON answers. One whose address
    differs per user returns the fields to ask for from `Kind::ask`, and `place.rs` checks what
    the user types: `https://` only, and the provider's own host names where it has them. An app
    that speaks the Agent Client Protocol is a `Recipe` for `acp.rs`, like `copilot.rs` or `antigravity.rs`: find the maker's signed
-   executable, start it with every tool off or denied in a throwaway folder, word its failures,
+   executable, start it with every tool off or denied in a throwaway folder, give each failure its reason and
+   words (`Why::Limit.say("…")`, in `fault.rs`: what happens next goes by the reason),
    and give it a warm slot (raise `SLOTS`). Anything else gets its own module, like `codex.rs`.
    An app that only hands over a sign-in for a provider's API, like `ant.rs`, reuses that API's
    request in `api.rs` (`wire`) with its token in place of a key. Add the app's install commands

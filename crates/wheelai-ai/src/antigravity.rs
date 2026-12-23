@@ -10,19 +10,14 @@
 //! a process runs one action and is then replaced, its folder deleted.
 use super::*;
 use serde_json::json;
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::{path::PathBuf, sync::Arc};
 
-/// The release line this build was tested against.
-const TESTED: &str = "1.";
 /// Antigravity on the shared engine.
 pub(crate) static RECIPE: acp::Recipe = acp::Recipe {
     slot: 1,
     launch,
     failure,
-    unfinished: "Antigravity could not finish. Try again.",
+    unfinished: Why::Unfinished.say("Antigravity could not finish. Try again."),
     // Rewriting needs little thought, and less is faster.
     effort: |_| Some(("thought_level", "low")),
     // The whole folder goes when the process does, after its one action.
@@ -48,7 +43,7 @@ fn settings() -> Value {
 }
 fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     let path = executable(cancel)?;
-    let home = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let home = scratch()?;
     let data = home.path().join("antigravity");
     std::fs::create_dir_all(data.join("antigravity-cli"))
         .and_then(|_| {
@@ -75,60 +70,36 @@ fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     })
 }
 
-fn binary() -> Check<PathBuf> {
-    #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var_os("HOME").ok_or("Home unavailable")?;
-        let path = PathBuf::from(home)
-            .join(".local/bin/agy")
-            .canonicalize()
-            .map_err(|_| "Install the Antigravity CLI")?;
-        if signed(&path, TEAM, IDENTIFIER) {
-            return Ok(path);
-        }
-        Err("Antigravity signature verification failed")
-    }
-    #[cfg(windows)]
-    {
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
-        let path = local
-            .join(r"agy\bin\agy.exe")
-            .canonicalize()
-            .map_err(|_| "Install the Antigravity CLI")?;
-        if crate::win::signed(&path, "Google LLC")? {
-            return Ok(path);
-        }
-        Err("Antigravity signature verification failed")
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    Err("Provider blocked pending native signature verification")
-}
-/// Google's Apple Developer ID and the CLI's code-signing identifier, read from Google's own
-/// builds for Apple silicon and Intel Macs.
-#[cfg(target_os = "macos")]
-const TEAM: &str = "EQHXZ8M8AV";
-#[cfg(target_os = "macos")]
-const IDENTIFIER: &str = "cli";
-/// Verified once per launch; a failure is retried on the next request.
-static EXECUTABLE: Mutex<Option<Arc<PathBuf>>> = Mutex::new(None);
+/// Antigravity's app. The Developer ID team and identifier were read from Google's builds for
+/// Apple silicon and Intel Macs.
+const APP: app::App = app::App {
+    places: if cfg!(windows) {
+        &[r"%LOCALAPPDATA%\agy\bin\agy.exe"]
+    } else {
+        &["~/.local/bin/agy"]
+    },
+    maker: app::Maker {
+        team: "EQHXZ8M8AV",
+        identifier: Some("cli"),
+        publisher: "Google LLC",
+    },
+    missing: Why::Missing.say("Install the Antigravity CLI"),
+    unsigned: Why::Unsigned.say("Antigravity signature verification failed"),
+};
+/// The release line this build was tested against.
+const TESTED: (&str, Fault) = (
+    "1.",
+    Why::Untested.say("Antigravity version outside the tested range"),
+);
+static EXECUTABLE: app::Checked<PathBuf> = app::Checked::new();
 
+/// The Antigravity on this computer, checked.
 fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
-    if let Some(p) = EXECUTABLE
-        .lock()
-        .map_err(|_| "Provider unavailable")?
-        .clone()
-    {
-        return Ok(p);
-    }
-    let path = binary()?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (_, version) = Session::new(&path, 15, cancel)?.invoke(dir.path(), &["--version"], "")?;
-    if !version.starts_with(TESTED.as_bytes()) {
-        return Err("Antigravity version outside the tested range");
-    }
-    let p = Arc::new(path);
-    *EXECUTABLE.lock().map_err(|_| "Provider unavailable")? = Some(p.clone());
-    Ok(p)
+    EXECUTABLE.get(APP.find()?, |path| {
+        APP.tested(path, TESTED, |dir| {
+            Session::new(path, 15, cancel)?.invoke(dir, &["--version"], "")
+        })
+    })
 }
 
 pub fn account(cancel: &AtomicBool) -> Check<Account> {
@@ -143,7 +114,7 @@ fn catalog(reply: &Value) -> Check<Account> {
         .into_iter()
         .flatten()
         .find(|o| o["id"] == "model")
-        .ok_or("Sign in to Antigravity")?;
+        .ok_or(Why::SignedOut.say("Sign in to Antigravity"))?;
     let current = options["currentValue"].as_str().unwrap_or_default();
     let mut models: Vec<Model> = vec![];
     for o in options["options"].as_array().into_iter().flatten() {
@@ -159,10 +130,11 @@ fn catalog(reply: &Value) -> Check<Account> {
             detail: String::new(),
             cost: u8::from(id != current),
             efforts: vec![],
+            fast: false,
         })
     }
     if models.is_empty() {
-        return Err("No Antigravity models available");
+        return Err(Why::Broken.say("No Antigravity models available"));
     }
     models.sort_by_key(|m| m.cost);
     let plan = reply["result"]["_meta"]["antigravity"]["tier"]["name"]
@@ -182,22 +154,22 @@ fn catalog(reply: &Value) -> Check<Account> {
 }
 
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
-    let path = binary()?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (ok, _) =
-        Session::new(&path, 300, cancel)?
-            .signing_in()
-            .invoke(dir.path(), &["login"], "")?;
-    ok.then_some(()).ok_or("Antigravity sign-in did not finish")
+    let path = APP.find()?.path;
+    APP.genuine(&path)?;
+    app::sign_in(
+        Session::new(&path, 300, cancel)?,
+        &["login"],
+        Why::Broken.say("Antigravity sign-in did not finish"),
+    )
 }
 
 /// Antigravity's own failure, from its lowercased message, in words for the user.
-fn failure(message: &str) -> &'static str {
+fn failure(message: &str) -> Fault {
     if ["quota", "exhausted", "rate limit", "limit reached", "429"]
         .iter()
         .any(|w| message.contains(w))
     {
-        "Antigravity limit reached. Try again later."
+        Why::Limit.say("Antigravity limit reached. Try again later.")
     } else if [
         "auth",
         "sign in",
@@ -210,11 +182,11 @@ fn failure(message: &str) -> &'static str {
     .iter()
     .any(|w| message.contains(w))
     {
-        "Sign in to Antigravity to continue"
+        Why::SignedOut.say("Sign in to Antigravity to continue")
     } else if message.contains("network") || message.contains("connect") {
-        "Antigravity is unreachable. Check your connection."
+        Why::Unreachable.say("Antigravity is unreachable. Check your connection.")
     } else {
-        "Antigravity could not finish. Try again."
+        Why::Unfinished.say("Antigravity could not finish. Try again.")
     }
 }
 pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
@@ -265,13 +237,16 @@ mod tests {
         assert_eq!(a.models.len(), 2);
         assert_eq!(cheapest(&a.models).unwrap().id, "gemini-helium");
         let signed_out = json!({"result": {"configOptions": []}});
-        assert_eq!(catalog(&signed_out), Err("Sign in to Antigravity"));
+        assert_eq!(
+            catalog(&signed_out),
+            Err(Why::SignedOut.say("Sign in to Antigravity"))
+        );
     }
     #[test]
     fn failures_hand_over_when_unanswered() {
-        assert!(handover(failure("resource exhausted: quota")));
-        assert!(handover(failure("authentication required")));
-        assert!(handover(failure("network error")));
-        assert!(!handover(failure("something odd")));
+        assert!(failure("resource exhausted: quota").why.handover());
+        assert!(failure("authentication required").why.handover());
+        assert!(failure("network error").why.handover());
+        assert!(!failure("something odd").why.handover());
     }
 }

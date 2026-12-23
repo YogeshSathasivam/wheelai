@@ -1,6 +1,6 @@
 //! Selections through the macOS Accessibility API. AX objects stay on their owning thread.
 //! Password fields, WheelAI itself and excluded apps are refused, and every edit is read back.
-use crate::plain;
+use crate::{IGNORED, UNSURE, patience, plain};
 use accessibility_sys::*;
 use core_foundation::{
     base::{CFRange, CFType, CFTypeRef, TCFType},
@@ -8,13 +8,22 @@ use core_foundation::{
     string::CFString,
     url::CFURL,
 };
-use std::ptr;
-use wheelai_core::{Check, Selection, Source, validate_text};
+use std::{ptr, sync::Mutex, time::Instant};
+use wheelai_core::{Check, Source, validate_text};
+mod answer;
+mod apps;
 #[path = "chromium.rs"]
 mod chromium;
 #[path = "paste.rs"]
 mod paste;
+#[path = "place.rs"]
+mod place;
+mod screen;
+use answer::BUSY;
+pub use apps::{app_icon, installed_apps};
 use chromium::{unfocused, wake};
+pub use place::Snapshot;
+pub use screen::mouse_screen;
 
 unsafe extern "C" {
     fn proc_pidpath(pid: i32, buffer: *mut std::ffi::c_void, size: u32) -> i32;
@@ -100,14 +109,21 @@ fn element(v: &CFType) -> Check<AXUIElementRef> {
 }
 fn attr(obj: &CFType, key: &str) -> Check<CFType> {
     let mut value = ptr::null();
-    let name = CFString::new(key);
-    if unsafe {
+    let (name, asked) = (CFString::new(key), Instant::now());
+    match unsafe {
         AXUIElementCopyAttributeValue(element(obj)?, name.as_concrete_TypeRef(), &mut value)
-    } != 0
-    {
-        return Err("Control unavailable");
+    } {
+        0 => owned(value),
+        e if answer::timed_out(e, asked) => Err(BUSY),
+        _ => Err("Control unavailable"),
     }
-    owned(value)
+}
+/// The words under `key`, empty when the control has none. An app that doesn't answer is an error.
+fn words(obj: &CFType, key: &str) -> Check<String> {
+    match attr(obj, key) {
+        Err(BUSY) => Err(BUSY),
+        v => Ok(v.and_then(string).unwrap_or_default()),
+    }
 }
 fn string(value: CFType) -> Check<String> {
     value
@@ -191,12 +207,31 @@ fn exe_path(pid: i32) -> Check<String> {
         .map(String::from)
         .map_err(|_| "Unknown source")
 }
-/// The app bundle that owns `pid`: its folder name and bundle identifier.
+/// The app that owns `pid`: its bundle's folder name and identifier, and its executable's name.
+/// Remembered while the same app is in front, as the floating button asks several times a second.
 fn app(pid: i32) -> Check<(String, String, String)> {
-    let path = &exe_path(pid)?;
+    type Names = (String, String, String);
+    static LAST: Mutex<Option<(String, Names)>> = Mutex::new(None);
+    let path = exe_path(pid)?;
+    if let Ok(last) = LAST.lock()
+        && let Some((known, names)) = last.as_ref()
+        && *known == path
+    {
+        return Ok(names.clone());
+    }
+    let names = names(&path);
+    // One without an identifier may have been read halfway through an update.
+    if !names.1.is_empty()
+        && let Ok(mut last) = LAST.lock()
+    {
+        *last = Some((path, names.clone()))
+    }
+    Ok(names)
+}
+fn names(path: &str) -> (String, String, String) {
     let exe = path.rsplit('/').next().unwrap_or_default().to_string();
     let Some(end) = path.find(".app/") else {
-        return Ok((exe.clone(), String::new(), exe));
+        return (exe.clone(), String::new(), exe);
     };
     let dir = &path[..end + 4];
     let name = dir
@@ -204,7 +239,7 @@ fn app(pid: i32) -> Check<(String, String, String)> {
         .next()
         .unwrap_or_default()
         .trim_end_matches(".app");
-    Ok((name.to_string(), bundle_id(dir), exe))
+    (name.to_string(), bundle_id(dir), exe)
 }
 /// The `CFBundleIdentifier` of the app bundle at `dir`, or empty when it has none.
 fn bundle_id(dir: &str) -> String {
@@ -225,14 +260,15 @@ fn bundle_id(dir: &str) -> String {
 /// only for `AXEnhancedUserInterface`, the switch VoiceOver sets (Chromium, "How Chrome
 /// Accessibility Works"); it goes only to apps that embed Chromium, as it can slow other apps'
 /// window animations. Either may report an error while taking effect, so each is read back.
-/// A shortcut (`patient`) checks the switch every time, as an app may turn its tree off again,
+/// A shortcut checks the switch every time, as an app may turn its tree off again,
 /// and waits for the tree: up to 1.5 s when it was just switched on, else briefly, as these apps
 /// report no focus for a moment while the keyboard comes back from WheelAI's overlay. The
 /// background check for the floating button runs on the main thread every few frames, so it
 /// asks once per app and never waits: waiting there froze WheelAI whenever such an app with no
 /// focused field was in front.
-fn reveal(root: &CFType, pid: i32, patient: bool) -> Check<CFType> {
-    let mut tries = 0;
+fn reveal(root: &CFType, pid: i32, ask: Ask) -> Check<CFType> {
+    let (mut tries, since) = (0, Instant::now());
+    let patient = ask == Ask::Shortcut;
     if patient || !listed(&REVEALED, pid) {
         let Some(was_on) = wake(root, pid) else {
             return Err("Click into some text first");
@@ -246,37 +282,53 @@ fn reveal(root: &CFType, pid: i32, patient: bool) -> Check<CFType> {
         if i > 0 {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        if let Ok(f) = attr(root, "AXFocusedUIElement") {
-            return Ok(f);
+        match attr(root, "AXFocusedUIElement") {
+            Ok(f) => return Ok(f),
+            // Building the tree can keep it busy.
+            Err(BUSY) if since.elapsed().as_secs() >= 5 => return Err(BUSY),
+            Err(_) => {}
         }
     }
     Err("Click into some text first")
 }
-/// A web field's DOM classes, space-separated; empty outside web content.
 /// The field's accessible label, its ARIA label on the web.
-fn label(field: &CFType) -> String {
-    attr(field, "AXDescription")
-        .and_then(string)
-        .unwrap_or_default()
+fn label(field: &CFType) -> Check<String> {
+    words(field, "AXDescription")
 }
-fn classes(field: &CFType) -> String {
-    let Some(list) = attr(field, "AXDOMClassList")
-        .ok()
-        .and_then(|v| v.downcast::<core_foundation::array::CFArray>())
-    else {
-        return String::new();
+/// A web field's DOM classes, space-separated; empty outside web content.
+fn classes(field: &CFType) -> Check<String> {
+    let list = match attr(field, "AXDOMClassList") {
+        Err(BUSY) => return Err(BUSY),
+        list => list
+            .ok()
+            .and_then(|v| v.downcast::<core_foundation::array::CFArray>()),
     };
-    list.iter()
+    let Some(list) = list else {
+        return Ok(String::new());
+    };
+    let names = list
+        .iter()
         .filter(|v| !v.is_null())
         .filter_map(|v| unsafe { CFType::wrap_under_get_rule(*v) }.downcast::<CFString>())
         .map(|s| s.to_string())
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect::<Vec<_>>();
+    Ok(names.join(" "))
 }
-fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
+/// Who wants to know what's focused, and so how long it may take.
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    /// The floating button: a short look, and none at an app that isn't answering.
+    Glance,
+    /// Whether a selection is still there.
+    Check,
+    /// Someone pressed a shortcut: worth waiting for an app to be ready.
+    Shortcut,
+}
+fn focus(excluded: &[String], ask: Ask) -> Check<Focus> {
     if !trusted() {
         return Err("Allow Accessibility for WheelAI in System Settings");
     }
+    answer::limit_all();
     let front = objc2_app_kit::NSWorkspace::sharedWorkspace()
         .frontmostApplication()
         .ok_or("No active app")?;
@@ -284,17 +336,44 @@ fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
     if pid as u32 == std::process::id() {
         return Err("Select text in another app");
     }
+    if ask != Ask::Glance {
+        return focus_in(pid, excluded, ask);
+    }
+    if answer::resting(pid) {
+        return Err(BUSY);
+    }
+    let asked = Instant::now();
+    let found = focus_in(pid, excluded, ask);
+    if found.is_err() && asked.elapsed().as_millis() >= 400 {
+        answer::rest(pid)
+    }
+    found
+}
+fn focus_in(pid: i32, excluded: &[String], ask: Ask) -> Check<Focus> {
     let root = owned(unsafe { AXUIElementCreateApplication(pid).cast() })?;
-    let field = match attr(&root, "AXFocusedUIElement") {
-        Ok(f) => f,
-        Err(_) => reveal(&root, pid, patient)?,
+    if ask == Ask::Glance {
+        answer::glance(&root)
+    }
+    let focused = || attr(&root, "AXFocusedUIElement");
+    let field = match focused() {
+        // It may only be busy for a moment, which is worth waiting for after a shortcut.
+        Err(BUSY) if ask == Ask::Shortcut => focused(),
+        answer => answer,
     };
+    let field = match field {
+        Ok(f) => f,
+        Err(BUSY) => return Err(BUSY),
+        Err(_) => reveal(&root, pid, ask)?,
+    };
+    if ask == Ask::Glance {
+        answer::glance(&field)
+    }
     let mut owner = 0;
     if unsafe { AXUIElementGetPid(element(&field)?, &mut owner) } != 0 || owner != pid {
         return Err("Cannot verify source");
     }
     let (name, id, exe) = app(pid)?;
-    if crate::terminals::is_terminal(&[&id]) || crate::terminals::is_web_terminal(&classes(&field))
+    if crate::terminals::is_terminal(&[&id]) || crate::terminals::is_web_terminal(&classes(&field)?)
     {
         return Err(crate::terminals::REFUSED);
     }
@@ -306,9 +385,7 @@ fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
         return Err("WheelAI is off in this app");
     }
     let role = string(attr(&field, "AXRole")?)?;
-    let subrole = attr(&field, "AXSubrole")
-        .and_then(string)
-        .unwrap_or_default();
+    let subrole = words(&field, "AXSubrole")?;
     if role == "AXSecureTextField" || subrole == "AXSecureTextField" {
         return Err("Password fields are never read");
     }
@@ -341,18 +418,25 @@ pub struct Marker {
 }
 /// The selection in the front app, checked without waiting: for the floating button.
 pub fn marker(excluded: &[String]) -> Check<Marker> {
-    find(excluded, false)
+    find(excluded, Ask::Glance)
 }
-fn find(excluded: &[String], patient: bool) -> Check<Marker> {
-    let focus = focus(excluded, patient)?;
-    let r = range(&focus.field).map_err(|_| "Select some text first")?;
+fn find(excluded: &[String], ask: Ask) -> Check<Marker> {
+    let focus = focus(excluded, ask)?;
+    let r = range(&focus.field).map_err(|e| match e {
+        BUSY => e,
+        _ => "Select some text first",
+    })?;
     if r.length == 0 {
-        // VS Code's editor shows none of its text while its accessibility support is off.
-        let shown = attr(&focus.field, "AXValue").and_then(string);
-        if shown
-            .is_ok_and(|v| crate::monaco::hidden(&classes(&focus.field), &label(&focus.field), &v))
-        {
-            return Err(crate::monaco::HIDDEN);
+        // VS Code's editor shows none of its text while its accessibility support is off. Only
+        // there, and only to say so after a shortcut, is the field read with nothing selected.
+        if ask == Ask::Shortcut {
+            let classes = classes(&focus.field)?;
+            if crate::monaco::editor(&classes)
+                && let Ok(shown) = attr(&focus.field, "AXValue").and_then(string)
+                && crate::monaco::hidden(&classes, &label(&focus.field)?, &shown)
+            {
+                return Err(crate::monaco::HIDDEN);
+            }
         }
         return Err("Select some text first");
     }
@@ -362,18 +446,6 @@ fn find(excluded: &[String], patient: bool) -> Check<Marker> {
     Ok(Marker { focus, range: r })
 }
 
-pub struct Snapshot {
-    source: Focus,
-    span: CFRange,
-    content: String,
-    around: Around,
-}
-/// What surrounds a selection, to prove an edit changed it and nothing else.
-struct Around {
-    before: String,
-    after: String,
-    total: Option<isize>,
-}
 fn units(s: &str) -> isize {
     s.encode_utf16().count() as isize
 }
@@ -391,40 +463,18 @@ fn total(field: &CFType) -> Option<isize> {
                 .map(|v| units(&v))
         })
 }
-fn around(field: &CFType, span: CFRange) -> Around {
-    const NEAR: isize = 32;
-    let total = total(field);
-    let pre = span.location.min(NEAR);
-    let before = read_at(field, CFRange::init(span.location - pre, pre)).unwrap_or_default();
-    let end = span.location + span.length;
-    let after = total
-        .map(|t| (t - end).clamp(0, NEAR))
-        .and_then(|n| read_at(field, CFRange::init(end, n)).ok())
-        .unwrap_or_default();
-    Around {
-        before,
-        after,
-        total,
-    }
-}
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
-    let Marker { focus, range: r } = find(excluded, true)?;
+    let Marker { focus, range: r } = find(excluded, Ask::Shortcut)?;
     let content = read(&focus.field, r)?;
-    let classes = classes(&focus.field);
-    if crate::monaco::hidden(&classes, &label(&focus.field), &content) {
+    let classes = classes(&focus.field)?;
+    if crate::monaco::hidden(&classes, &label(&focus.field)?, &content) {
         return Err(crate::monaco::HIDDEN);
     }
     if crate::monaco::partial(&classes, &content) {
         return Err(crate::monaco::REFUSED);
     }
     validate_text(&content)?;
-    let around = around(&focus.field, r);
-    Ok(Snapshot {
-        source: focus,
-        span: r,
-        content,
-        around,
-    })
+    Ok(Snapshot::new(focus, r, content))
 }
 /// Apps, by process, that ignored a direct edit and took a paste: later edits paste at once
 /// instead of waiting to see the direct edit fail. Every paste is still verified.
@@ -446,284 +496,30 @@ fn note(list: &Pids, pid: i32) {
         p.push(pid)
     }
 }
-impl Snapshot {
-    /// Whether the field now holds `value` in place of this selection, with the same text on
-    /// either side and the length that implies.
-    fn shows(&self, value: &str) -> bool {
-        let field = &self.source.field;
-        let a = &self.around;
-        if let Some(t) = a.total
-            && total(field) != Some(t - self.span.length + units(value))
-        {
-            return false;
-        }
-        let whole = format!("{}{value}{}", a.before, a.after);
-        let start = self.span.location - units(&a.before);
-        match read_at(field, CFRange::init(start, units(&whole))) {
-            Ok(v) => plain(&v) == plain(&whole),
-            Err(_) => attr(field, "AXValue")
-                .and_then(string)
-                .is_ok_and(|v| plain(&v).contains(&plain(&whole))),
-        }
+/// How long since the keyboard, mouse or trackpad was last used. It needs no permission.
+pub fn idle() -> std::time::Duration {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
     }
-    /// Checks until the field shows `value`; some apps apply edits a moment later.
-    fn settled(&self, value: &str, tries: u32) -> bool {
-        for _ in 0..tries {
-            if self.shows(value) {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25))
-        }
-        false
-    }
+    // From CGEventTypes.h.
+    const COMBINED_SESSION: i32 = 0;
+    const ANY_INPUT: u32 = !0;
+    let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION, ANY_INPUT) };
+    std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default()
 }
-impl Selection for Snapshot {
-    fn text(&self) -> &str {
-        &self.content
-    }
-    fn writable(&self) -> bool {
-        self.source.writable
-    }
-    fn source(&self) -> Option<&Source> {
-        Some(&self.source.app)
-    }
-    /// The field is still focused, or its app is still in front and reports no focus at all,
-    /// as Chromium-based apps do while WheelAI's overlay has the keyboard (Windows checks the
-    /// same way while the overlay is in front). Clicking another field, switching apps or
-    /// editing the text still counts as changed, and `replace` waits for the field itself.
-    fn current(&self) -> bool {
-        let placed = match focus(&[], false) {
-            Ok(f) => f == self.source,
-            Err(_) => unfocused(self.source.pid),
-        };
-        placed
-            && read(&self.source.field, self.span).is_ok_and(|v| plain(&v) == plain(&self.content))
-    }
-    fn replace(&self, value: &str) -> Check<Self> {
-        validate_text(value)?;
-        if !self.source.writable {
-            return Err("This app doesn't allow edits");
-        }
-        // A click on the overlay, as on Undo, gives it the keyboard, and Chromium-based apps hide
-        // their focus until it's back: hand it back first, as Windows does. The keyboard comes
-        // back to the app a moment after the overlay lets it go.
-        return_keys();
-        let back = (0..20).any(|i| {
-            if i > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(25))
-            }
-            focus(&[], false).is_ok_and(|f| f == self.source)
-        });
-        if !back || !self.current() {
-            return Err("Text changed. Original kept.");
-        }
-        let field = &self.source.field;
-        if range(field) != Ok(self.span) {
-            set(field, "AXSelectedTextRange", &range_value(self.span)?)?;
-            // Browsers move the selection a moment after accepting the request.
-            for _ in 0..20 {
-                if range(field) == Ok(self.span) {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25))
-            }
-            if range(field) != Ok(self.span) || !self.current() {
-                return Err("Text changed. Original kept.");
-            }
-        }
-        let span = CFRange::init(self.span.location, value.encode_utf16().count() as isize);
-        let pid = self.source.pid;
-        let direct = !listed(&PASTING, pid)
-            && settable(field, "AXSelectedText")
-            && set(field, "AXSelectedText", &CFString::new(value).as_CFType()).is_ok();
-        if !(direct && self.settled(value, 24)) {
-            // Many web and Electron editors accept the write and ignore it, leaving the
-            // original selected. Only then is it safe to paste over the same selection.
-            if !self.current() || range(field) != Ok(self.span) {
-                return Err("Edit uncertain. Check your text.");
-            }
-            paste::paste(pid, value, || self.settled(value, 60))?;
-            note(&PASTING, pid);
-        }
-        Ok(Self {
-            around: Around {
-                before: self.around.before.clone(),
-                after: self.around.after.clone(),
-                total: self
-                    .around
-                    .total
-                    .map(|t| t - self.span.length + units(value)),
-            },
-            source: Focus {
-                pid: self.source.pid,
-                field: self.source.field.clone(),
-                writable: true,
-                app: self.source.app.clone(),
-            },
-            span,
-            content: value.into(),
-        })
-    }
-}
-
 pub fn dragging() -> bool {
     objc2_app_kit::NSEvent::pressedMouseButtons() != 0
-}
-/// Every app in the Applications folders, as (name, bundle ID), sorted by name, for picking apps
-/// to keep WheelAI out of: `/Applications`, `/System/Applications` and `~/Applications`, and one
-/// folder down in each (Utilities, or a maker's folder). Names are as Finder shows them, from the
-/// bundle's folder name. Only each bundle's Info.plist is read; apps without a bundle ID, and
-/// WheelAI itself, are left out.
-pub fn installed_apps() -> Vec<crate::App> {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    let roots = [
-        Some("/Applications".into()),
-        Some("/System/Applications".into()),
-        home.map(|h| h.join("Applications")),
-    ];
-    let mut apps = Vec::new();
-    for root in roots.into_iter().flatten() {
-        collect_apps(&root, 1, &mut apps)
-    }
-    apps.retain(|a| !a.id.is_empty() && !a.id.eq_ignore_ascii_case("app.WheelAI.WheelAI"));
-    apps.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then(a.id.cmp(&b.id))
-    });
-    apps.dedup_by(|a, b| a.id == b.id);
-    apps
-}
-/// The `.app` bundles in `dir`, looking `depth` more folders down but never inside a bundle.
-fn collect_apps(dir: &std::path::Path, depth: u8, out: &mut Vec<crate::App>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(file) = path.file_name().and_then(|f| f.to_str()) else {
-            continue;
-        };
-        if let Some(name) = file.strip_suffix(".app") {
-            if let Some(p) = path.to_str() {
-                out.push(crate::App {
-                    name: name.to_string(),
-                    id: bundle_id(p),
-                    path: p.to_string(),
-                })
-            }
-        } else if depth > 0 && !file.starts_with('.') && entry.file_type().is_ok_and(|t| t.is_dir())
-        {
-            collect_apps(&path, depth - 1, out)
-        }
-    }
-}
-
-/// The app's icon as Finder shows it (`NSWorkspace.iconForFile`), drawn `px` pixels square into
-/// a bitmap, as straight-alpha RGBA rows from the top. `None` when AppKit can't make the bitmap.
-pub fn app_icon(path: &str, px: u32) -> Option<Vec<u8>> {
-    // Called off the main thread, which has no autorelease pool of its own.
-    objc2::rc::autoreleasepool(|_| draw_icon(path, px))
-}
-fn draw_icon(path: &str, px: u32) -> Option<Vec<u8>> {
-    use objc2::AllocAnyThread;
-    use objc2_app_kit::{
-        NSBitmapImageRep, NSCompositingOperation, NSDeviceRGBColorSpace, NSGraphicsContext,
-        NSImageInterpolation, NSWorkspace,
-    };
-    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-    let image = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(path));
-    let n = px as isize;
-    // 8-bit RGBA, premultiplied, rows packed: the layout a bitmap graphics context draws into.
-    let bitmap = unsafe {
-        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
-            NSBitmapImageRep::alloc(),
-            ptr::null_mut(),
-            n,
-            n,
-            8,
-            4,
-            true,
-            false,
-            NSDeviceRGBColorSpace,
-            n * 4,
-            32,
-        )
-    }?;
-    let context = NSGraphicsContext::graphicsContextWithBitmapImageRep(&bitmap)?;
-    NSGraphicsContext::saveGraphicsState_class();
-    NSGraphicsContext::setCurrentContext(Some(&context));
-    context.setImageInterpolation(NSImageInterpolation::High);
-    let size = px as f64;
-    image.drawInRect_fromRect_operation_fraction(
-        NSRect::new(NSPoint::new(0., 0.), NSSize::new(size, size)),
-        NSRect::new(NSPoint::new(0., 0.), NSSize::new(0., 0.)),
-        NSCompositingOperation::SourceOver,
-        1.,
-    );
-    context.flushGraphics();
-    NSGraphicsContext::restoreGraphicsState_class();
-    let data = bitmap.bitmapData();
-    let row = bitmap.bytesPerRow() as usize;
-    if data.is_null() || row < px as usize * 4 {
-        return None;
-    }
-    let mut rgba = Vec::with_capacity(px as usize * px as usize * 4);
-    for y in 0..px as usize {
-        let line = unsafe { std::slice::from_raw_parts(data.add(y * row), px as usize * 4) };
-        for p in line.as_chunks::<4>().0 {
-            // Undo the premultiplied alpha the context draws with.
-            let a = p[3] as u32;
-            let straight = |c: u8| {
-                (c as u32 * 255 + a / 2)
-                    .checked_div(a)
-                    .map_or(0, |v| v.min(255) as u8)
-            };
-            rgba.extend([straight(p[0]), straight(p[1]), straight(p[2]), p[3]]);
-        }
-    }
-    Some(rgba)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn installed_apps_come_from_the_applications_folders() {
-        let started = std::time::Instant::now();
-        let apps = installed_apps();
-        println!("{} apps in {:?}", apps.len(), started.elapsed());
-        // Every Mac has Calculator, in /System/Applications.
-        let calculator = apps
-            .iter()
-            .find(|a| a.name == "Calculator")
-            .expect("Calculator");
-        assert_eq!(calculator.id, "com.apple.calculator");
-        // Its icon is drawn, mostly opaque in the middle.
-        let icon = app_icon(&calculator.path, 64).expect("icon");
-        assert_eq!(icon.len(), 64 * 64 * 4);
-        assert!(icon[(32 * 64 + 32) * 4 + 3] > 200);
-        let started = std::time::Instant::now();
-        let drawn = apps
-            .iter()
-            .filter(|a| app_icon(&a.path, 64).is_some())
-            .count();
-        println!("{drawn} icons in {:?}", started.elapsed());
-        // Sorted by name, one entry per bundle ID, and never WheelAI.
-        assert!(
-            apps.windows(2)
-                .all(|w| w[0].name.to_lowercase() <= w[1].name.to_lowercase())
-        );
-        let ids: std::collections::HashSet<_> = apps.iter().map(|a| &a.id).collect();
-        assert_eq!(ids.len(), apps.len());
-        assert!(!apps.iter().any(|a| a.id == "app.WheelAI.WheelAI"));
-    }
     /// Replaces the frontmost app's selection (or all of its focused field when nothing is
     /// selected), undoes, and checks the field is exactly as before. Use synthetic text only.
     #[test]
     #[ignore = "Edits the focused field of the frontmost app, then undoes it"]
     fn frontmost_field() {
-        let f = focus(&[], true).unwrap();
+        let f = focus(&[], Ask::Shortcut).unwrap();
         let original = string(attr(&f.field, "AXValue").unwrap()).unwrap();
         let all = CFRange::init(0, units(&original));
         if range(&f.field).is_ok_and(|r| r.length == 0) {
@@ -742,7 +538,7 @@ mod tests {
         );
         let start = std::time::Instant::now();
         let edited = format!("{} (edited)", t.text().trim());
-        let undo = t.apply(&edited, 8).unwrap();
+        let undo = t.apply(&edited.as_str().into(), 8).unwrap();
         eprintln!("Apply {:?}", start.elapsed());
         undo.restore().unwrap();
         // Browsers refresh the field's whole value a moment after the edit itself.

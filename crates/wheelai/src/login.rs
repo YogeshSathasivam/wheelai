@@ -32,16 +32,23 @@ fn from(status: Status) -> Login {
 fn installed() -> bool {
     std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
 }
+/// Where WheelAI's installer puts it.
+#[cfg(windows)]
+pub(crate) fn home() -> Option<std::path::PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(
+        std::path::Path::new(&local)
+            .join("Programs")
+            .join("WheelAI"),
+    )
+}
 /// Whether WheelAI runs from where its installer puts it, so a build in a project folder is
 /// never left registered to start with Windows.
 #[cfg(windows)]
 pub(crate) fn installed() -> bool {
-    let (Ok(exe), Some(local)) = (std::env::current_exe(), std::env::var_os("LOCALAPPDATA")) else {
+    let (Ok(exe), Some(home)) = (std::env::current_exe(), home()) else {
         return false;
     };
-    let home = std::path::Path::new(&local)
-        .join("Programs")
-        .join("WheelAI");
     let exe = exe.to_string_lossy().to_lowercase();
     let home = home.to_string_lossy().to_lowercase();
     exe.strip_prefix(&home)
@@ -87,6 +94,22 @@ impl State {
             }
             h.update(move |s, tx| {
                 tx.animated();
+                s.login_seen(now)
+            });
+        });
+    }
+    /// Opens WheelAI at login from now on, at the end of the first run. Someone who turned it off
+    /// in the system's own settings keeps it off.
+    pub fn start_at_login(&mut self) {
+        let h = self.handle();
+        std::thread::spawn(move || {
+            let mut now = checked(login_item::status());
+            if now == Login::Off {
+                let _ = login_item::enable_with(&options());
+                now = checked(login_item::status())
+            }
+            h.update(move |s, tx| {
+                tx.animated();
                 s.login_set(now)
             });
         });
@@ -112,8 +135,17 @@ impl State {
             });
         });
     }
+    /// Shows what a check found. Until the first run is over, the preference stays what to ask the
+    /// system for then.
+    pub(crate) fn login_seen(&mut self, now: Login) {
+        if self.settings.onboarding_done {
+            self.login_set(now)
+        } else {
+            self.login = now
+        }
+    }
     /// Shows what the system reports and keeps the saved preference in step with it.
-    fn login_set(&mut self, now: Login) {
+    pub(crate) fn login_set(&mut self, now: Login) {
         self.login = now;
         let on = matches!(now, Login::On | Login::Approve);
         // Mirrors what the system reports, so it saves quietly rather than announcing "Saved". A

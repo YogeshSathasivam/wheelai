@@ -96,9 +96,17 @@ impl State {
         }
         self.change(|p| {
             if !p.excluded.iter().any(|e| e.eq_ignore_ascii_case(&app)) {
-                p.excluded.push(app)
+                p.excluded.push(app.clone())
             }
-        })
+        });
+        if !self.settings.excluded.contains(&app) {
+            return;
+        }
+        match self.forget_app(&app) {
+            0 => {}
+            1 => self.status = "Saved. 1 result from it was deleted from History.".into(),
+            n => self.status = format!("Saved. {n} results from it were deleted from History."),
+        }
     }
     /// Ticks or unticks an app in the picker.
     fn toggle_app(&mut self, app: &App) {
@@ -130,7 +138,7 @@ fn tick(p: Paint, on: bool) -> El {
             .transition(pop())
             .child(icon(&CHECK, 12.).color(p.on_brand))
     } else {
-        b.border(1.5, p.t.control_off)
+        b.border(1.5, p.box_edge())
     }
 }
 
@@ -230,43 +238,7 @@ fn picker(s: &State, p: Paint) -> El {
         shown += 1;
     }
     if shown == 0 {
-        let words = if s.apps.loading {
-            "Finding your apps…".to_string()
-        } else if query.is_empty() {
-            "No apps found. Type an app's name to keep WheelAI out of it.".to_string()
-        } else {
-            format!(
-                "No app called “{query}” in your {}.",
-                crate::os::APP_FOLDERS
-            )
-        };
-        let mut empty = row()
-            .key("no-apps")
-            .px(14.)
-            .py(12.)
-            .gap(10.)
-            .center_y()
-            .child(
-                text(words)
-                    .font(SMALL)
-                    .color(p.t.text_secondary)
-                    .wrap()
-                    .grow(1.)
-                    .shrink(),
-            );
-        if s.apps.loading {
-            empty = empty.child(spinner(p, 14.))
-        } else if !query.is_empty() {
-            empty = empty.child(button(
-                p,
-                format!("Skip “{query}”"),
-                move |s: &mut State| {
-                    s.exclude(query.clone());
-                    s.apps.search = TextEdit::new("")
-                },
-            ))
-        }
-        list = list.child(empty)
+        list = list.child(no_apps(s, p, query))
     }
     col()
         .key("picker")
@@ -283,6 +255,46 @@ fn picker(s: &State, p: Paint) -> El {
         .child(list.max_h(330.).scroll(ScrollSpec::default()))
 }
 
+/// Why the list is empty, with a way to skip an app by the name typed.
+fn no_apps(s: &State, p: Paint, query: String) -> El {
+    let words = if s.apps.loading {
+        "Finding your apps…".to_string()
+    } else if query.is_empty() {
+        "No apps found. Type an app's name to keep WheelAI out of it.".to_string()
+    } else {
+        format!(
+            "No app called “{query}” in your {}.",
+            crate::os::APP_FOLDERS
+        )
+    };
+    let mut empty = row()
+        .key("no-apps")
+        .px(14.)
+        .py(12.)
+        .gap(10.)
+        .center_y()
+        .child(
+            text(words)
+                .font(SMALL)
+                .color(p.t.text_secondary)
+                .wrap()
+                .grow(1.)
+                .shrink(),
+        );
+    if s.apps.loading {
+        empty = empty.child(spinner(p, 14.))
+    } else if !query.is_empty() {
+        empty = empty.child(button(
+            p,
+            format!("Skip “{query}”"),
+            move |s: &mut State| {
+                s.exclude(query.clone());
+                s.apps.search = TextEdit::new("")
+            },
+        ))
+    }
+    empty
+}
 /// One app in the picker: its icon, name and bundle ID, and a checkbox; the whole row ticks.
 fn choice(s: &State, p: Paint, name: String, detail: &str, id: Option<&str>, on: bool) -> El {
     row()

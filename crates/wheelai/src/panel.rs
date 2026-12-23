@@ -10,6 +10,8 @@ use rune::{
 };
 
 pub enum Mode {
+    /// Nothing, while the window is hidden.
+    Gone,
     Floating,
     Wheel,
     Input(String),
@@ -26,6 +28,8 @@ pub enum Mode {
     Copied,
     /// A short message, and the step that solves it when there is one.
     Message(String, Option<Fix>),
+    /// An update on its way: how far it's got.
+    Updating(rune::LiveText),
 }
 pub struct Panel {
     pub app: AppHandle<State>,
@@ -50,16 +54,46 @@ pub struct Panel {
     pub recent: Vec<String>,
     /// The highlighted language, for the search text it was chosen under.
     pick: (usize, String),
+    /// The edge of the screen the bubble comes from and leaves to.
+    pub edge: crate::bubble::Side,
+    /// The bubble is sliding away, or gone.
+    pub away: bool,
     /// How much of the Undo time is left, drained by the renderer.
     pub undo: Option<Tween<[f32; 2]>>,
     /// The seconds of Undo left, on its button; `State::tick` counts them down.
     pub undo_left: Option<rune::LiveText>,
 }
+/// What the wheel and Search offer.
+pub(crate) struct Choices {
+    /// The wheel's actions, as id and name, and what each does.
+    actions: Vec<(String, String)>,
+    blurbs: Vec<String>,
+    /// Everything Search can find: every rewrite this build offers and the saved actions, as id,
+    /// name and what it does.
+    library: Vec<(String, String, String)>,
+}
+impl Choices {
+    pub(crate) fn of(p: &Preferences, blurb: impl Fn(&str) -> String) -> Self {
+        Self {
+            actions: p.wheel.iter().map(|id| (id.clone(), p.name(id))).collect(),
+            blurbs: p.wheel.iter().map(|id| blurb(id)).collect(),
+            library: p
+                .actions()
+                .into_iter()
+                .filter(|(id, _)| p.wheelable(id))
+                .map(|(id, name)| {
+                    let blurb = blurb(&id);
+                    (id, name, blurb)
+                })
+                .collect(),
+        }
+    }
+}
 impl Panel {
-    pub fn new(app: AppHandle<State>) -> Self {
+    pub fn new(app: AppHandle<State>, mode: Mode) -> Self {
         let panel = Self {
             app,
-            mode: Mode::Floating,
+            mode,
             input: TextEdit::new(""),
             actions: vec![],
             blurbs: vec![],
@@ -72,6 +106,8 @@ impl Panel {
             appearance: "System".into(),
             recent: vec![],
             pick: (0, String::new()),
+            edge: Default::default(),
+            away: false,
             undo: None,
             undo_left: None,
         };
@@ -86,24 +122,10 @@ impl Panel {
             return self;
         };
         let p = Preferences::default();
-        self.actions = p.wheel.iter().map(|id| (id.clone(), p.name(id))).collect();
-        self.blurbs = p
-            .wheel
-            .iter()
-            .map(|id| crate::reaction::blurb(id, "", None))
-            .collect();
-        self.library = p
-            .actions()
-            .into_iter()
-            .filter(|(id, _)| p.wheelable(id))
-            .map(|(id, name)| {
-                let blurb = crate::reaction::blurb(&id, "", None);
-                (id, name, blurb)
-            })
-            .collect();
+        self.offer(Choices::of(&p, |id| crate::reaction::blurb(id, "", None)));
         self.list = mode == "list";
         // The smallest wheel: one action, then Add and Search. Search before typing lists the
-        // actions off the wheel, so its wheel leaves some off.
+        // actions off the wheel first, so its wheel leaves some off.
         match mode.as_str() {
             "wheel-few" => {
                 self.actions.truncate(1);
@@ -113,6 +135,10 @@ impl Panel {
                 self.actions.truncate(4);
                 self.blurbs.truncate(4)
             }
+            "search-long" => self.library.extend((1..=5).map(|n| {
+                let words = format!("An action of your own, number {n}");
+                (format!("user-{n}"), format!("My action {n}"), words)
+            })),
             _ => {}
         }
         self.recent = vec!["Tamil".into(), "Spanish".into()];
@@ -120,10 +146,10 @@ impl Panel {
         self.mode = match mode.as_str() {
             "wheel" | "list" | "wheel-few" => Mode::Wheel,
             "search" => {
-                self.input = TextEdit::new("pro");
+                self.search_for("pro");
                 Mode::Search
             }
-            "search-empty" => Mode::Search,
+            "search-empty" | "search-long" => Mode::Search,
             "input" => Mode::Input("translate".into()),
             "busy" | "busy-long" => {
                 self.phase = if mode == "busy" { 0 } else { 3 };
@@ -152,10 +178,17 @@ impl Panel {
                 "Allow Accessibility for WheelAI in System Settings".into(),
                 Fix::of("Allow Accessibility"),
             ),
-            "fix" => Mode::Message("Install the Codex CLI".into(), Fix::of("Install the Codex")),
+            "update" => Mode::Updating(rune::LiveText::new("Downloading WheelAI 2.1.0… 45%")),
+            "fix" => Mode::Message("Install the Codex CLI".into(), Some(Fix::Ai)),
             _ => Mode::Floating,
         };
         self
+    }
+    /// Takes what the wheel and Search offer.
+    pub(crate) fn offer(&mut self, c: Choices) {
+        self.actions = c.actions;
+        self.blurbs = c.blurbs;
+        self.library = c.library
     }
     /// The wheel's places: its actions, then Add, then Search.
     pub fn places(&self) -> usize {
@@ -172,6 +205,12 @@ impl Panel {
             _ if i == n => (ADD.into(), "Create your own action".into()),
             _ => (SEARCH_NAME.into(), "Find any action, or just type".into()),
         }
+    }
+    /// Forgets what it showed, once its window is hidden. At once, as a hidden window plays no
+    /// motion: what was still leaving would come back fully open, instead of arriving.
+    pub(crate) fn clear(&mut self, tx: &mut Tx) {
+        tx.settle();
+        self.mode = Mode::Gone
     }
     fn select(&mut self, i: usize) {
         self.turn = turn_to(self.turn, i, self.places());
@@ -212,19 +251,20 @@ impl Panel {
     }
     /// Translates into the highlighted language, or runs the highlighted action Search found.
     pub(crate) fn submit(&self) {
+        if let Some((action, input)) = self.chosen() {
+            self.run(action, input)
+        }
+    }
+    /// The action the highlighted row runs, and what's typed for it.
+    fn chosen(&self) -> Option<(String, String)> {
         let at = self.picked();
         match &self.mode {
-            Mode::Input(id) => {
-                if let Some(lang) = self.choices().get(at) {
-                    self.run(id.clone(), lang.clone())
-                }
-            }
+            Mode::Input(id) => Some((id.clone(), self.choices().get(at)?.clone())),
             Mode::Search => {
-                if let Some(&i) = self.results().get(at) {
-                    self.run(self.library[i].0.clone(), String::new())
-                }
+                let i = *self.results().get(at)?;
+                Some((self.library[i].0.clone(), String::new()))
             }
-            _ => {}
+            _ => None,
         }
     }
     pub(crate) fn run(&self, action: String, input: String) {
@@ -241,6 +281,12 @@ impl Panel {
             out.push(typed.to_string())
         }
         out
+    }
+    /// Starts a search for `text`, with its best match highlighted: a highlight moved in an
+    /// earlier search, or in the other list, never carries over.
+    pub(crate) fn search_for(&mut self, text: &str) {
+        self.input = TextEdit::new(text);
+        self.pick = Default::default()
     }
     /// The highlight resets to the best match whenever the search changes.
     pub(crate) fn picked(&self) -> usize {
@@ -265,6 +311,13 @@ impl Panel {
             at.saturating_sub(1)
         };
         self.pick = (at, self.input.text.clone())
+    }
+    /// Moves the highlight and keeps it in view.
+    fn go(&mut self, down: bool, tx: &mut Tx) {
+        self.step(down);
+        if matches!(self.mode, Mode::Search) {
+            self.show_pick(tx)
+        }
     }
     pub fn cancel(&self) {
         self.app.update(|s, _| s.cancel())
@@ -316,8 +369,8 @@ pub fn key(p: &mut Panel, e: &KeyEvent, tx: &mut Tx) -> bool {
     match &e.key {
         Key::Escape => p.cancel(),
         Key::Enter if picking => p.submit(),
-        Key::Down if picking => p.step(true),
-        Key::Up if picking => p.step(false),
+        Key::Down if picking => p.go(true, tx),
+        Key::Up if picking => p.go(false, tx),
         Key::Enter if wheel => p.choose(p.at, tx),
         Key::Right | Key::Down | Key::Left | Key::Up | Key::Tab if wheel => {
             p.select(around(e, p.at, n))
@@ -344,7 +397,7 @@ pub fn key(p: &mut Panel, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Return, the arrows and Esc in the language search and Search, taken before the field edits
 /// with them.
-pub(crate) fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
+pub(crate) fn picker_key(p: &mut Panel, e: &PhysicalInput, tx: &mut Tx) -> bool {
     let PhysicalInput::Key { key, pressed, .. } = e else {
         return false;
     };
@@ -355,8 +408,8 @@ pub(crate) fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
                 Code::ArrowUp | Code::ArrowDown | Code::Enter | Code::NumpadEnter | Code::Escape
             );
         }
-        Code::ArrowDown => p.step(true),
-        Code::ArrowUp => p.step(false),
+        Code::ArrowDown => p.go(true, tx),
+        Code::ArrowUp => p.go(false, tx),
         Code::Enter | Code::NumpadEnter => p.submit(),
         Code::Escape => p.cancel(),
         _ => return false,
@@ -390,30 +443,34 @@ pub(crate) fn guide(size: f32, look: f32) -> El {
 pub(crate) fn hint(p: Paint, words: &str) -> El {
     text(words).font(KEY).color(p.t.text_secondary)
 }
-/// How many languages show at once; the list scrolls with the highlight.
-pub(crate) const SHOWN: usize = 6;
-/// Translate: search a language, or take the last one with Return.
-fn languages(panel: &Panel, p: Paint) -> El {
-    let search = row()
+/// The field above a list, with Orbit looking down at it: it narrows the list, and Return takes
+/// the highlighted row.
+pub(crate) fn picker(panel: &Panel, p: Paint, key: &'static str, name: &str) -> El {
+    let input = text_input(&panel.input, BODY)
+        .key(key)
+        .label(name.to_string())
+        .placeholder(format!("{name}…"), p.t.text_secondary)
+        .color(p.t.text)
+        .grow(1.)
+        .single_line()
+        .on_edit(|p: &mut Panel| &mut p.input)
+        // macOS gives Return and the arrows to a focused field as editing commands, so the
+        // picker takes them here, before the field does.
+        .on_physical_input(picker_key)
+        .on_submit(|p: &mut Panel, _: &mut Tx| p.submit());
+    row()
         .h(36.)
         .px(10.)
         .gap(8.)
         .center_y()
         .child(guide(26., std::f32::consts::PI))
-        .child(
-            text_input(&panel.input, BODY)
-                .key("instruction")
-                .label("Translate to")
-                .placeholder("Translate to…", p.t.text_secondary)
-                .color(p.t.text)
-                .grow(1.)
-                .single_line()
-                .on_edit(|p: &mut Panel| &mut p.input)
-                // macOS gives Return and the arrows to a focused field as editing commands, so
-                // the picker takes them here, before the field does.
-                .on_physical_input(picker_key)
-                .on_submit(|p: &mut Panel, _: &mut Tx| p.submit()),
-        );
+        .child(input)
+}
+/// How many languages show at once; the list scrolls with the highlight.
+const SHOWN: usize = 6;
+/// Translate: search a language, or take the last one with Return.
+fn languages(panel: &Panel, p: Paint) -> El {
+    let search = picker(panel, p, "instruction", "Translate to");
     let choices = panel.choices();
     let at = panel.picked().min(choices.len().saturating_sub(1));
     let first = at.saturating_sub(SHOWN - 1);
@@ -457,10 +514,7 @@ fn languages(panel: &Panel, p: Paint) -> El {
         if recent && panel.input.text.trim().is_empty() {
             r = r.child(icon(&CLOCK, 12.).color(p.t.text_secondary))
         }
-        if i == at {
-            r = r.fill(p.t.control_track)
-        }
-        rows = rows.child(r)
+        rows = rows.child(p.at_row(r, i == at))
     }
     if choices.is_empty() {
         rows = rows.child(
@@ -517,99 +571,13 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
             .child(tool(p, &CLOSE, "Hide", |p: &mut Panel| {
                 p.app.update(|s, _| s.dismiss_button())
             })),
-        _ => status::capsule(panel, p),
+        // Keyed, so what comes next grows in its own place, not out of this empty one.
+        Mode::Gone => el().key("gone"),
+        _ if panel.away => el().key("gone"),
+        _ => crate::bubble::slide(panel.edge, crate::bubble::hold(status::capsule(panel, p))),
     };
     col().w_full().h_full().center().child(content)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn every_step_key_goes_all_the_way_round() {
-        let press = |key, shift| KeyEvent {
-            key,
-            mods: rune::Mods {
-                shift,
-                ..rune::Mods::NONE
-            },
-        };
-        for n in [3, 7, 9] {
-            for (key, shift, on) in [
-                (Key::Right, false, true),
-                (Key::Down, false, true),
-                (Key::Tab, false, true),
-                (Key::Left, false, false),
-                (Key::Up, false, false),
-                (Key::Tab, true, false),
-            ] {
-                // Pressed n times from the top, a key visits every place once and comes back,
-                // never stopping at a side.
-                let (mut at, mut seen) = (0, vec![]);
-                for _ in 0..n {
-                    let next = around(&press(key.clone(), shift), at, n);
-                    assert_eq!(next, if on { (at + 1) % n } else { (at + n - 1) % n });
-                    at = next;
-                    seen.push(at);
-                }
-                assert_eq!(at, 0, "{key:?} {n}");
-                seen.sort();
-                assert_eq!(seen, (0..n).collect::<Vec<_>>(), "{key:?} {n}");
-            }
-        }
-    }
-    #[test]
-    fn typing_on_the_wheel_searches_but_shortcuts_dont() {
-        let with = |t: &str, mods| KeyEvent {
-            key: Key::Text(t.into()),
-            mods,
-        };
-        assert_eq!(typed(&with("r", rune::Mods::NONE)), Some("r"));
-        assert_eq!(typed(&with("É", rune::Mods::NONE)), Some("É"));
-        let cmd = rune::Mods {
-            cmd: true,
-            ..rune::Mods::NONE
-        };
-        let ctrl = rune::Mods {
-            ctrl: true,
-            ..rune::Mods::NONE
-        };
-        // ⌘C, the wheel shortcut's Space, a bare Space and arrows type nothing.
-        assert_eq!(typed(&with("c", cmd)), None);
-        assert_eq!(typed(&with(" ", ctrl)), None);
-        assert_eq!(typed(&with(" ", rune::Mods::NONE)), None);
-        assert_eq!(
-            typed(&KeyEvent {
-                key: Key::Left,
-                mods: rune::Mods::NONE
-            }),
-            None
-        );
-    }
-    #[test]
-    fn any_deliberate_key_closes_a_wheel_message() {
-        let plain = |key| KeyEvent {
-            key,
-            mods: rune::Mods::NONE,
-        };
-        let ctrl = rune::Mods {
-            ctrl: true,
-            cmd: true,
-            ..rune::Mods::NONE
-        };
-        assert!(closes_note(&plain(Key::Enter)));
-        assert!(closes_note(&plain(Key::Text("1".into()))));
-        assert!(closes_note(&plain(Key::Down)));
-        // The shortcut repeating while held, or its Space after the modifier is let go.
-        assert!(!closes_note(&KeyEvent {
-            key: Key::Text(" ".into()),
-            mods: ctrl
-        }));
-        assert!(!closes_note(&plain(Key::Text(" ".into()))));
-        assert!(!closes_note(&plain(Key::Command('r'))));
-        assert!(!closes_note(&KeyEvent {
-            key: Key::Enter,
-            mods: ctrl
-        }));
-    }
-}
+mod tests;

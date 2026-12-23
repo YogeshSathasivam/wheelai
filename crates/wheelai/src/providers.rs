@@ -2,7 +2,7 @@
 use super::*;
 use crate::reorder::{self, List};
 use crate::ui::*;
-use ai::{Account, Billing, Door, Kind, Model};
+use ai::{Account, Billing, Door, Fault, Kind, Model, Why};
 use rune::{El, PopupItem, PopupMenu, SecretInput, TextEdit, Tx};
 use wheelai_core::Ai;
 
@@ -11,7 +11,7 @@ pub enum Link {
     Checking,
     SigningIn,
     Ready(Account),
-    Failed(&'static str),
+    Failed(Fault),
 }
 /// A key being pasted on the AI page. The field is masked, never copied and wiped when dropped.
 /// An AI without a fixed address also takes its address and, for some, a model.
@@ -21,10 +21,11 @@ pub struct KeyEntry {
     pub input: SecretInput,
     pub address: TextEdit,
     pub model: TextEdit,
-    pub busy: bool,
+    /// The check under way, if any: a box opened since is told apart from the one it began in.
+    pub check: Option<Arc<()>>,
     pub error: Option<&'static str>,
 }
-/// About one AI row with its hairline, the distance a drag travels to pass one place.
+/// About one AI row with its hairline, for a row whose height hasn't been measured yet.
 pub const ROW: f32 = 57.;
 impl State {
     pub fn link(&self, kind: Kind) -> &Link {
@@ -44,7 +45,8 @@ impl State {
             self.refresh(kind)
         }
     }
-    /// Whether WheelAI looks at this AI. One reached through an app waits until it's on the list:
+    /// Whether WheelAI looks at this AI. One reached through an app waits until it's on the list,
+    /// apart from the search for someone new (`find_ais`):
     /// looking starts the app, which takes a hundred megabytes or more, and asking `ant` can renew
     /// a sign-in that other tools share.
     pub fn looked_at(&self, kind: Kind) -> bool {
@@ -63,7 +65,8 @@ impl State {
             };
             h.update(move |s, tx| {
                 tx.animated();
-                s.links[kind.index()] = link
+                s.links[kind.index()] = link;
+                s.looked(kind)
             });
         });
     }
@@ -81,7 +84,7 @@ impl State {
             h.update(move |s, tx| {
                 tx.animated();
                 if let Err(e) = result {
-                    s.status = e.into()
+                    s.status = e.words.into()
                 }
                 s.refresh(kind)
             });
@@ -112,6 +115,16 @@ impl State {
             .or_else(|| ai::cheapest(&a.models))
             .cloned()
     }
+    /// The model as an action asks for it: with faster answers only when they're switched on.
+    fn asked(&self, kind: Kind) -> Option<Model> {
+        let mut model = self.model(kind)?;
+        model.fast &= kind == Kind::Codex && self.settings.fast_codex;
+        Some(model)
+    }
+    /// Whether Codex is on the list with a model that offers faster answers.
+    pub fn can_hurry(&self) -> bool {
+        self.listed().contains(&Kind::Codex) && self.model(Kind::Codex).is_some_and(|m| m.fast)
+    }
     /// What an action costs with this AI's model.
     pub fn billing(&self, kind: Kind) -> Billing {
         kind.billing(&self.model(kind).map(|m| m.id).unwrap_or_default())
@@ -123,10 +136,10 @@ impl State {
     }
     /// Who runs an action, in order: the list's order, free ones first when asked. Tired AIs
     /// are skipped while another can run it, and tried last when none can.
-    pub fn route(&self) -> Result<Vec<(Kind, Model)>, &'static str> {
+    pub fn route(&self) -> ai::Check<Vec<(Kind, Model)>> {
         let mut kinds = self.listed();
         let Some(&first) = kinds.first() else {
-            return Err("Add an AI on the AI page");
+            return Err(Why::NoModel.say("Add an AI on the AI page"));
         };
         if self.settings.free_first {
             kinds.sort_by_key(|k| self.billing(*k).rank());
@@ -134,15 +147,15 @@ impl State {
         kinds.sort_by_key(|k| self.tired(*k));
         let mut route: Vec<_> = kinds
             .into_iter()
-            .filter_map(|k| self.model(k).map(|m| (k, m)))
+            .filter_map(|k| self.asked(k).map(|m| (k, m)))
             .collect();
         if route.iter().any(|(k, _)| !self.tired(*k)) {
             route.retain(|(k, _)| !self.tired(*k))
         }
         if route.is_empty() {
             return Err(match self.link(first) {
-                Link::Failed(e) => e,
-                _ => "Still connecting to the AI. Try again in a moment.",
+                Link::Failed(e) => *e,
+                _ => Why::Broken.say("Still connecting to the AI. Try again in a moment."),
             });
         }
         Ok(route)
@@ -159,19 +172,16 @@ impl State {
     /// After an AI didn't take an action: a limit or empty credit rests it ten minutes, and a
     /// busy or unreachable one a minute, so the others go first. Unless it was only busy, its
     /// row is read again quietly, to show its usage or what to fix.
-    pub fn rest(&mut self, kind: Kind, e: &str) {
-        let passing = e.contains("is busy") || e.contains("unreachable");
-        let rest = if e.contains("limit reached") || e.contains("out of credit") {
-            600
-        } else if passing {
-            60
-        } else {
-            0
+    pub fn rest(&mut self, kind: Kind, why: Why) {
+        let rest = match why {
+            Why::Limit | Why::NoCredit => 600,
+            _ if why.brief() => 60,
+            _ => 0,
         };
         if rest > 0 {
             self.resting[kind.index()] = Some(Instant::now() + Duration::from_secs(rest))
         }
-        if !passing {
+        if !why.brief() {
             self.refresh(kind)
         }
     }
@@ -211,6 +221,7 @@ impl State {
             return;
         }
         match kind.door() {
+            Door::App if self.signed_out(kind) => self.sign_in(kind),
             Door::App => self.refresh(kind),
             Door::Account => self.sign_in(kind),
             Door::Key => {
@@ -219,16 +230,19 @@ impl State {
             }
         }
     }
-    /// Takes an AI off the list, and deletes its key if WheelAI saved one. The last one stays,
-    /// so actions always have somewhere to go.
+    /// Takes an AI off the list, and deletes its key if WheelAI saved one.
     pub fn remove_ai(&mut self, kind: Kind) {
-        if self.settings.ais.len() <= 1 {
+        let mut p = self.settings.clone();
+        p.ais.retain(|a| a.id != kind.id());
+        // Still on the list, it keeps its key.
+        if let Err(e) = self.commit(p) {
+            self.status = e.into();
             return;
         }
-        self.change(|p| p.ais.retain(|a| a.id != kind.id()));
+        self.status = "Saved".into();
         if kind.door() != Door::App {
             if let Err(e) = ai::forget(kind) {
-                self.status = e.into()
+                self.status = e.words.into()
             }
             self.links[kind.index()] = Link::Checking;
             if self.key.kind == Some(kind) {
@@ -245,7 +259,7 @@ impl State {
     }
     /// Checks the pasted key with its provider and saves it when it works.
     pub fn save_ai_key(&mut self) {
-        let Some(kind) = self.key.kind.filter(|_| !self.key.busy) else {
+        let Some(kind) = self.key.kind.filter(|_| self.key.check.is_none()) else {
             return;
         };
         if self.key.input.is_empty() {
@@ -262,7 +276,8 @@ impl State {
         let key = self.key.input.take_secret();
         let address = self.key.address.text.clone();
         let model = self.key.model.text.clone();
-        self.key.busy = true;
+        let mine = Arc::new(());
+        self.key.check = Some(mine.clone());
         self.key.error = None;
         let h = self.handle();
         std::thread::spawn(move || {
@@ -271,16 +286,37 @@ impl State {
             drop(key);
             h.update(move |s, tx| {
                 tx.animated();
-                s.key.busy = false;
-                match result {
-                    Ok(a) => {
-                        s.key = KeyEntry::default();
-                        s.links[kind.index()] = Link::Ready(a)
-                    }
-                    Err(e) => s.key.error = Some(e),
-                }
+                s.key_checked(kind, &mine, result)
             });
         });
+    }
+    /// The provider has answered about `kind`'s key. The box is only touched if it's still the
+    /// one this check began in: another AI's may be open by now.
+    pub(crate) fn key_checked(&mut self, kind: Kind, mine: &Arc<()>, result: ai::Check<Account>) {
+        let open = self
+            .key
+            .check
+            .as_ref()
+            .is_some_and(|c| Arc::ptr_eq(c, mine));
+        match result {
+            // Taken off the list meanwhile, it keeps no key.
+            Ok(_) if !self.listed().contains(&kind) => {
+                if let Err(e) = ai::forget(kind) {
+                    self.status = e.words.into()
+                }
+            }
+            Ok(a) => {
+                self.links[kind.index()] = Link::Ready(a);
+                if open {
+                    self.key = KeyEntry::default()
+                }
+            }
+            Err(e) if open => {
+                self.key.check = None;
+                self.key.error = Some(e.words)
+            }
+            Err(_) => {}
+        }
     }
     /// Moves an AI one place up or down the list.
     pub fn move_ai(&mut self, kind: Kind, up: bool) {
@@ -314,11 +350,20 @@ impl State {
             p.ais.insert(j, a)
         })
     }
+    /// How tall this AI's row is with its hairline: more than the others when it shows how to
+    /// install the app or a key box.
+    fn row_height(&self, kind: Kind) -> f32 {
+        match self.row_heights[kind.index()] {
+            h if h > 0. => h + 1.,
+            _ => ROW,
+        }
+    }
     /// Follows a drag on the handle of the AI at place `at`: the list makes way as it passes,
     /// and it lands on release. Says whether the list changed shape, so the rows slide.
     pub fn drag_ai(&mut self, at: usize, d: &rune::Drag) -> bool {
         let listed = self.listed();
-        let step = reorder::follow(&mut self.reorder, List::Ais, at, listed.len(), ROW, d);
+        let rows: Vec<f32> = listed.iter().map(|k| self.row_height(*k)).collect();
+        let step = reorder::follow(&mut self.reorder, List::Ais, at, &rows, d);
         if let Some((from, to)) = step.landed {
             self.move_ai_to(listed[from], to)
         }
@@ -330,17 +375,17 @@ pub fn cost_word(cost: u8) -> &'static str {
 }
 /// What to say when no AI took the action. A refused answer is final; otherwise a passing
 /// problem, since trying again soon may work, or else the first AI's.
-pub fn last_word(errors: &[(Kind, &'static str)]) -> &'static str {
+pub fn last_word(errors: &[(Kind, Fault)]) -> Fault {
     let Some(&(_, last)) = errors.last() else {
-        return "Choose a model";
+        return Why::NoModel.say("Choose a model");
     };
-    if !ai::handover(last) {
+    if !last.why.handover() {
         return last;
     }
     errors
         .iter()
         .map(|(_, e)| *e)
-        .find(|e| e.contains("is busy") || e.contains("unreachable"))
+        .find(|e| e.why.brief())
         .unwrap_or(errors[0].1)
 }
 
@@ -356,6 +401,7 @@ pub fn preview(s: &mut State) {
         detail: String::new(),
         cost,
         efforts: vec![],
+        fast: false,
     };
     for kind in Kind::ALL {
         // A scene may have set an AI already; the startup refresh keeps it.
@@ -367,15 +413,18 @@ pub fn preview(s: &mut State) {
                 label: "ChatGPT Plus".into(),
                 models: vec![
                     model("gpt-6.3-astra", "GPT-6.3-Astra", 3),
-                    model("gpt-6-luna", "GPT-6-Luna", 0),
+                    Model {
+                        fast: true,
+                        ..model("gpt-6-luna", "GPT-6-Luna", 0)
+                    },
                 ],
                 usage: Some(ai::Usage {
                     used: 66,
                     resets_at: None,
                 }),
             }),
-            Kind::Copilot => Link::Failed("Sign in to Copilot"),
-            Kind::Antigravity => Link::Failed("Install the Antigravity CLI"),
+            Kind::Copilot => Link::Failed(Why::SignedOut.say("Sign in to Copilot")),
+            Kind::Antigravity => Link::Failed(Why::Missing.say("Install the Antigravity CLI")),
             Kind::OpenRouter => Link::Ready(Account {
                 label: "42 free uses left today".into(),
                 models: vec![model("openai/gpt-oss-120b:free", "gpt-oss-120b (free)", 0)],
@@ -384,7 +433,7 @@ pub fn preview(s: &mut State) {
                     resets_at: None,
                 }),
             }),
-            _ => Link::Failed("Add your key"),
+            _ => Link::Failed(Why::NoKey.say("Add your key")),
         }
     }
 }
@@ -401,7 +450,7 @@ pub fn summary(s: &State, p: Paint) -> El {
     let (words, c) = match s.link(kind) {
         Link::Ready(_) => (s.model(kind).map(|m| m.name).unwrap_or_default(), p.good),
         Link::Checking | Link::SigningIn => ("Connecting…".into(), p.t.text_secondary),
-        Link::Failed(e) => ((*e).into(), p.warn),
+        Link::Failed(e) => (e.words.into(), p.warn),
     };
     status(p, words, c)
 }

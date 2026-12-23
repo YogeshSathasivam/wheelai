@@ -6,15 +6,11 @@
 //! plugins and history stay out. Actions run through the shared Agent Client Protocol engine
 //! (`acp`), which keeps `copilot --acp` warm and also lists the models.
 use super::*;
+use crate::session::user_home;
 use serde_json::json;
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::{io::Read, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 
-/// The release line this build was tested against.
-const TESTED: &str = "GitHub Copilot CLI 1.0.";
 /// Flags every Copilot run takes.
 const ISOLATION: [&str; 5] = [
     "--no-auto-update",
@@ -28,7 +24,7 @@ pub(crate) static RECIPE: acp::Recipe = acp::Recipe {
     slot: 0,
     launch,
     failure,
-    unfinished: "Copilot could not finish. Try again.",
+    unfinished: Why::Unfinished.say("Copilot could not finish. Try again."),
     // GPT models take a low effort; other families keep their default.
     effort: |id| {
         id.starts_with("gpt-")
@@ -63,68 +59,44 @@ fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     })
 }
 
-fn binary() -> Check<PathBuf> {
-    #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var_os("HOME").ok_or("Home unavailable")?;
-        let path = [
-            PathBuf::from(home).join(".local/bin/copilot"),
-            "/opt/homebrew/bin/copilot".into(),
-            "/usr/local/bin/copilot".into(),
+/// Copilot's app. On Windows: WinGet's per-user and per-machine installs, then its link.
+const APP: app::App = app::App {
+    places: if cfg!(windows) {
+        &[
+            r"%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe",
+            r"%ProgramFiles%\GitHubCopilotCLI\copilot.exe",
+            r"%LOCALAPPDATA%\Microsoft\WinGet\Links\copilot.exe",
         ]
-        .into_iter()
-        .find_map(|p| p.canonicalize().ok())
-        .ok_or("Install the GitHub Copilot CLI")?;
-        if signed(&path, "VEKTX9H2N7", "copilot") {
-            return Ok(path);
-        }
-        Err("Copilot signature verification failed")
-    }
-    #[cfg(windows)]
-    {
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
-        // WinGet's per-user and per-machine installs, then its link.
-        let mut places = vec![local.join(r"GitHubCopilotCLI\copilot.exe")];
-        if let Some(programs) = std::env::var_os("ProgramFiles") {
-            places.push(PathBuf::from(programs).join(r"GitHubCopilotCLI\copilot.exe"))
-        }
-        places.push(local.join(r"Microsoft\WinGet\Links\copilot.exe"));
-        let path = places
-            .into_iter()
-            .find_map(|p| p.canonicalize().ok())
-            .ok_or("Install the GitHub Copilot CLI")?;
-        if crate::win::signed(&path, "GitHub, Inc.")? {
-            return Ok(path);
-        }
-        Err("Copilot signature verification failed")
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    Err("Provider blocked pending native signature verification")
-}
-/// Verified once per launch; a failure is retried on the next request.
-static EXECUTABLE: Mutex<Option<Arc<PathBuf>>> = Mutex::new(None);
+    } else {
+        &[
+            "~/.local/bin/copilot",
+            "/opt/homebrew/bin/copilot",
+            "/usr/local/bin/copilot",
+        ]
+    },
+    maker: app::Maker {
+        team: "VEKTX9H2N7",
+        identifier: Some("copilot"),
+        publisher: "GitHub, Inc.",
+    },
+    missing: Why::Missing.say("Install the GitHub Copilot CLI"),
+    unsigned: Why::Unsigned.say("Copilot signature verification failed"),
+};
+/// The release line this build was tested against.
+const TESTED: (&str, Fault) = (
+    "GitHub Copilot CLI 1.0.",
+    Why::Untested.say("Copilot version outside the tested range"),
+);
+static EXECUTABLE: app::Checked<PathBuf> = app::Checked::new();
 
-pub(crate) fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
-    if let Some(p) = EXECUTABLE
-        .lock()
-        .map_err(|_| "Provider unavailable")?
-        .clone()
-    {
-        return Ok(p);
-    }
-    let path = binary()?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (_, version) = session(&path, 15, cancel, dir.path())?.invoke(
-        dir.path(),
-        &["--version", "--no-auto-update"],
-        "",
-    )?;
-    if !version.starts_with(TESTED.as_bytes()) {
-        return Err("Copilot version outside the tested range");
-    }
-    let p = Arc::new(path);
-    *EXECUTABLE.lock().map_err(|_| "Provider unavailable")? = Some(p.clone());
-    Ok(p)
+/// The Copilot on this computer, checked.
+fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
+    EXECUTABLE.get(APP.find()?, |path| {
+        APP.tested(path, TESTED, |dir| {
+            let args = ["--version", "--no-auto-update"];
+            session(path, 15, cancel, dir)?.invoke(dir, &args, "")
+        })
+    })
 }
 fn session<'a>(
     path: &'a Path,
@@ -145,7 +117,8 @@ fn identity(raw: &str) -> Check<(String, String)> {
         .filter(|l| !l.trim_start().starts_with("//"))
         .collect::<Vec<_>>()
         .join("\n");
-    let config: Value = serde_json::from_str(&text).map_err(|_| "Sign in to Copilot")?;
+    let config: Value =
+        serde_json::from_str(&text).map_err(|_| Why::SignedOut.say("Sign in to Copilot"))?;
     let user = |u: &Value, kind: bool| -> Option<Value> {
         let safe = |s: &str| {
             !s.is_empty()
@@ -161,7 +134,8 @@ fn identity(raw: &str) -> Check<(String, String)> {
         }
         Some(v)
     };
-    let last = user(&config["lastLoggedInUser"], false).ok_or("Sign in to Copilot")?;
+    let last =
+        user(&config["lastLoggedInUser"], false).ok_or(Why::SignedOut.say("Sign in to Copilot"))?;
     let users: Vec<Value> = config["loggedInUsers"]
         .as_array()
         .into_iter()
@@ -179,12 +153,12 @@ pub(crate) fn home() -> Check<(TempDir, String)> {
         .join("config.json");
     let mut raw = String::new();
     std::fs::File::open(path)
-        .map_err(|_| "Sign in to Copilot")?
+        .map_err(|_| Why::SignedOut.say("Sign in to Copilot"))?
         .take(1 << 20)
         .read_to_string(&mut raw)
-        .map_err(|_| "Sign in to Copilot")?;
+        .map_err(|_| Why::SignedOut.say("Sign in to Copilot"))?;
     let (config, login) = identity(&raw)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     std::fs::write(dir.path().join("config.json"), config).map_err(|_| "Cannot prepare request")?;
     Ok((dir, login))
 }
@@ -202,7 +176,7 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
         .into_iter()
         .flatten()
         .find(|o| o["id"] == "model")
-        .ok_or("Sign in to Copilot")?;
+        .ok_or(Why::SignedOut.say("Sign in to Copilot"))?;
     let mut models: Vec<Model> = vec![];
     for o in options["options"].as_array().into_iter().flatten() {
         let Some(id) = o["value"].as_str().filter(|id| model_id(id)) else {
@@ -241,10 +215,11 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
             detail,
             cost: if multiplier > 1. { 3 } else { price },
             efforts: vec![],
+            fast: false,
         })
     }
     if models.is_empty() {
-        return Err("No Copilot models available");
+        return Err(Why::Broken.say("No Copilot models available"));
     }
     Ok(Account {
         label: login,
@@ -254,31 +229,31 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
 }
 
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
-    let path = binary()?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (ok, _) = Session::new(&path, 300, cancel)?
-        .signing_in()
-        .env("COPILOT_AUTO_UPDATE", "false")
-        .invoke(dir.path(), &["login", "--web-flow"], "")?;
-    ok.then_some(()).ok_or("Copilot sign-in did not finish")
+    let path = APP.find()?.path;
+    APP.genuine(&path)?;
+    app::sign_in(
+        Session::new(&path, 300, cancel)?.env("COPILOT_AUTO_UPDATE", "false"),
+        &["login", "--web-flow"],
+        Why::Broken.say("Copilot sign-in did not finish"),
+    )
 }
 
 /// Copilot's own failure, from its lowercased message, in words for the user.
-fn failure(message: &str) -> &'static str {
+fn failure(message: &str) -> Fault {
     if ["rate limit", "quota", "premium", "limit reached"]
         .iter()
         .any(|w| message.contains(w))
     {
-        "Copilot limit reached. Try again later."
+        Why::Limit.say("Copilot limit reached. Try again later.")
     } else if ["auth", "log in", "login", "401", "403"]
         .iter()
         .any(|w| message.contains(w))
     {
-        "Sign in to Copilot to continue"
+        Why::SignedOut.say("Sign in to Copilot to continue")
     } else if message.contains("network") || message.contains("connect") {
-        "Copilot is unreachable. Check your connection."
+        Why::Unreachable.say("Copilot is unreachable. Check your connection.")
     } else {
-        "Copilot could not finish. Try again."
+        Why::Unfinished.say("Copilot could not finish. Try again.")
     }
 }
 pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
@@ -328,7 +303,7 @@ mod tests {
         let signed_out = json!({"result": {"configOptions": [{"id": "mode", "options": []}]}});
         assert_eq!(
             catalog(&signed_out, String::new()),
-            Err("Sign in to Copilot")
+            Err(Why::SignedOut.say("Sign in to Copilot"))
         );
     }
 }

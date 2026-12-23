@@ -9,10 +9,14 @@
 //! recipe's number of actions, taking its throwaway folder with it, and one started only to read
 //! the account ends right after: these apps hold a hundred megabytes or more.
 use super::*;
+use crate::session::{Proc, stop};
 use std::{
+    ffi::OsString,
+    io::{BufRead, BufReader, Read, Write},
     path::PathBuf,
     process::ChildStdin,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, TryLockError, mpsc},
+    time::Instant,
 };
 use tempfile::TempDir;
 
@@ -39,9 +43,9 @@ pub(crate) struct Recipe {
     /// Finds the signed app and prepares a locked-down start.
     pub launch: fn(&AtomicBool) -> Check<Launch>,
     /// The app's own error message, in WheelAI's words. The raw message is never shown or logged.
-    pub failure: fn(&str) -> &'static str,
+    pub failure: fn(&str) -> Fault,
     /// What to say when a session ends without an answer.
-    pub unfinished: &'static str,
+    pub unfinished: Fault,
     /// A reasoning effort to ask for with a model, when the app takes one: its config option and
     /// value.
     pub effort: fn(&str) -> Option<(&'static str, &'static str)>,
@@ -57,8 +61,9 @@ pub(crate) struct Warm {
     lines: mpsc::Receiver<String>,
     home: TempDir,
     login: String,
-    unfinished: &'static str,
-    failure: fn(&str) -> &'static str,
+    slot: usize,
+    unfinished: Fault,
+    failure: fn(&str) -> Fault,
     next: u64,
     used: Instant,
     uses: u32,
@@ -74,9 +79,15 @@ impl Drop for Warm {
 static WARM: [Mutex<Option<Warm>>; SLOTS] = [const { Mutex::new(None) }; SLOTS];
 static REAPING: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
 static WARMING: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
+/// Raised as WheelAI quits: whatever an app is doing ends, and no app starts again.
+static ENDING: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
+/// The longest quitting waits for an app that's busy starting.
+const LAST_CALL: Duration = Duration::from_secs(1);
 
 fn lock(slot: usize) -> Check<MutexGuard<'static, Option<Warm>>> {
-    WARM[slot].lock().map_err(|_| "Provider unavailable")
+    WARM[slot]
+        .lock()
+        .map_err(|_| Why::Broken.say("Provider unavailable"))
 }
 /// A session id the app made; it may name a folder, so anything unusual is refused.
 fn session_id(v: &Value) -> Option<String> {
@@ -111,6 +122,9 @@ impl Warm {
             home,
             login,
         } = (r.launch)(cancel)?;
+        if ENDING[r.slot].load(Ordering::Acquire) {
+            return Err(CANCELLED);
+        }
         let mut session = Session::new(&path, 30, cancel)?;
         for (k, v) in env {
             session = session.env(k, v)
@@ -119,7 +133,7 @@ impl Warm {
         let mut child = session.spawn(home.path(), &args)?;
         let (Some(out), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
             stop(&mut child);
-            return Err("Cannot reach the AI");
+            return Err(UNREACHED);
         };
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
@@ -140,6 +154,7 @@ impl Warm {
             lines,
             home,
             login,
+            slot: r.slot,
             unfinished: r.unfinished,
             failure: r.failure,
             next: 0,
@@ -199,7 +214,7 @@ impl Warm {
         self.stdin
             .write_all(format!("{body}\n").as_bytes())
             .and_then(|_| self.stdin.flush())
-            .map_err(|_| "Cannot reach the AI")?;
+            .map_err(|_| UNREACHED)?;
         loop {
             if cancel.load(Ordering::Acquire) {
                 if let Some((sid, _)) = &answer {
@@ -207,21 +222,24 @@ impl Warm {
                     let _ = self.stdin.write_all(format!("{note}\n").as_bytes());
                     let _ = self.stdin.flush();
                 }
-                return Err("Cancelled");
+                return Err(CANCELLED);
+            }
+            if ENDING[self.slot].load(Ordering::Acquire) {
+                return Err(CANCELLED);
             }
             if Instant::now() >= deadline {
-                return Err("The AI took too long. Try again.");
+                return Err(Why::Late.say("The AI took too long. Try again."));
             }
             let line = match self.lines.recv_timeout(Duration::from_millis(20)) {
                 Ok(line) => line,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(_) => return Err("The AI closed unexpectedly"),
+                Err(_) => return Err("The AI closed unexpectedly".into()),
             };
             let m: Value = serde_json::from_str(&line).map_err(|_| "Malformed event")?;
             match (m["id"].as_u64(), m["method"].as_str()) {
                 // The app asking WheelAI for anything (a permission, a file) is refused.
                 (_, Some(m)) if m != "session/update" => {
-                    return Err("Unexpected provider event. Request rejected.");
+                    return Err("Unexpected provider event. Request rejected.".into());
                 }
                 (None, Some(_)) => {
                     let current = answer
@@ -239,7 +257,7 @@ impl Warm {
                 }
                 // A reply to an earlier, cancelled request.
                 (Some(n), None) if n < id => {}
-                _ => return Err("Unexpected provider event. Request rejected."),
+                _ => return Err("Unexpected provider event. Request rejected.".into()),
             }
         }
     }
@@ -252,7 +270,10 @@ impl Warm {
     ) -> Check<String> {
         let deadline = Instant::now() + Duration::from_secs(60);
         self.prepare(deadline, cancel)?;
-        let (sid, made) = self.spare.take().ok_or("Provider unavailable")?;
+        let (sid, made) = self
+            .spare
+            .take()
+            .ok_or(Why::Broken.say("Provider unavailable"))?;
         self.used = Instant::now();
         self.uses += 1;
         match chooser(&made) {
@@ -305,12 +326,12 @@ fn update(u: &Value, current: bool, text: Option<&mut String>) -> Check<()> {
     match u["sessionUpdate"].as_str() {
         Some("agent_message_chunk") if current => {
             if u["content"]["type"] != "text" {
-                return Err("Unexpected provider event. Request rejected.");
+                return Err("Unexpected provider event. Request rejected.".into());
             }
             if let Some(text) = text {
                 text.push_str(u["content"]["text"].as_str().unwrap_or_default());
                 if text.len() > 262_144 {
-                    return Err("Response too long");
+                    return Err("Response too long".into());
                 }
             }
             Ok(())
@@ -325,7 +346,7 @@ fn update(u: &Value, current: bool, text: Option<&mut String>) -> Check<()> {
         ) => Ok(()),
         // Late chatter from a cancelled session is ignored.
         Some("agent_message_chunk") => Ok(()),
-        _ => Err("Unexpected provider event. Request rejected."),
+        _ => Err("Unexpected provider event. Request rejected.".into()),
     }
 }
 
@@ -339,13 +360,18 @@ fn with<T>(
     f: impl FnOnce(&mut Warm) -> Check<T>,
 ) -> Check<T> {
     let mut slot = lock(r.slot)?;
+    if ENDING[r.slot].load(Ordering::Acquire) {
+        return Err(CANCELLED);
+    }
     let started = !slot.as_mut().is_some_and(Warm::alive);
     if started {
         *slot = None;
         *slot = Some(Warm::start(r, cancel)?);
         reaper(r.slot);
     }
-    let warm = slot.as_mut().ok_or("Provider unavailable")?;
+    let warm = slot
+        .as_mut()
+        .ok_or(Why::Broken.say("Provider unavailable"))?;
     let result = f(warm);
     let spare = started && !keep && !WARMING[r.slot].load(Ordering::Acquire);
     if result.is_err() || spare {
@@ -388,7 +414,7 @@ pub(crate) fn catalog(r: &'static Recipe, cancel: &AtomicBool) -> Check<(String,
             .spare
             .as_ref()
             .map(|(_, r)| r.clone())
-            .ok_or("Provider unavailable")?;
+            .ok_or(Why::Broken.say("Provider unavailable"))?;
         Ok((w.login.clone(), reply))
     })
 }
@@ -420,11 +446,23 @@ pub(crate) fn prewarm(r: &'static Recipe) {
         });
     });
 }
-/// Ends every warm app now, as on quit or sign-out.
+/// Ends every app for good as WheelAI quits, one that's still starting too.
 pub fn shutdown() {
-    for slot in 0..SLOTS {
-        if let Ok(mut warm) = lock(slot) {
-            *warm = None
+    for ending in &ENDING {
+        ending.store(true, Ordering::Release)
+    }
+    let by = Instant::now() + LAST_CALL;
+    (0..SLOTS).for_each(|slot| end(slot, by))
+}
+/// Ends this slot's app once it's free, or gives up at `by`: the app's own thread ends it then.
+fn end(slot: usize, by: Instant) {
+    loop {
+        match WARM[slot].try_lock() {
+            Ok(mut warm) => return *warm = None,
+            Err(TryLockError::WouldBlock) if Instant::now() < by => {
+                thread::sleep(Duration::from_millis(5))
+            }
+            Err(_) => return,
         }
     }
 }
@@ -454,8 +492,8 @@ mod tests {
                 login: "me".into(),
             })
         },
-        failure: |_| "failed",
-        unfinished: "unfinished",
+        failure: |_| "failed".into(),
+        unfinished: Why::Unfinished.say("unfinished"),
         effort: |_| None,
         forget: |_, _| {},
         uses: 5,
@@ -477,7 +515,84 @@ mod tests {
             w.used = Instant::now().checked_sub(IDLE).unwrap()
         }
         assert!(!running());
-        shutdown();
+        end(FAKE.slot, Instant::now());
+    }
+    /// An app that starts, then takes a prompt and says nothing more.
+    #[cfg(unix)]
+    static MUTE: Recipe = Recipe {
+        launch: |_| {
+            let script = r#"for n in 1 2; do read -r _; echo "{\"id\":$n,\"result\":{\"sessionId\":\"s$n\"}}"; done; cat > heard"#;
+            Ok(Launch {
+                path: Arc::new("/bin/sh".into()),
+                args: vec!["-c".into(), script.into()],
+                env: vec![],
+                home: tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?,
+                login: "me".into(),
+            })
+        },
+        ..FAKE
+    };
+    #[cfg(unix)]
+    #[test]
+    fn a_warm_app_keeps_to_the_time_limit_and_is_told_when_cancelled() {
+        let cancel = AtomicBool::new(false);
+        let mut warm = Warm::start(&MUTE, &cancel).unwrap();
+        let mut prompt = |deadline, cancel: &AtomicBool| {
+            let mut text = String::new();
+            let said = Some(("s2", &mut text));
+            warm.call("session/prompt", json!({}), deadline, cancel, said)
+        };
+        let soon = Instant::now() + Duration::from_millis(200);
+        let late = Err(Why::Late.say("The AI took too long. Try again."));
+        assert_eq!(prompt(soon, &cancel), late);
+        let start = Instant::now();
+        let ended = thread::scope(|s| {
+            s.spawn(|| {
+                thread::sleep(Duration::from_millis(200));
+                cancel.store(true, Ordering::Release)
+            });
+            prompt(start + Duration::from_secs(60), &cancel)
+        });
+        assert_eq!(ended, Err(CANCELLED));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        // The app hears which session to stop.
+        let heard = warm.home.path().join("heard");
+        let told = (0..100).any(|_| {
+            thread::sleep(Duration::from_millis(20));
+            std::fs::read_to_string(&heard).is_ok_and(|h| {
+                h.contains(r#""method":"session/cancel""#) && h.contains(r#""sessionId":"s2""#)
+            })
+        });
+        assert!(told, "the app wasn't told");
+    }
+    /// Quitting while an app starts, which can take half a minute, waits for neither.
+    #[cfg(unix)]
+    #[test]
+    fn quitting_doesnt_wait_for_an_app_thats_starting() {
+        static STUCK: Recipe = Recipe {
+            slot: 1,
+            launch: |_| {
+                let script = "sleep 20".to_string();
+                Ok(Launch {
+                    path: Arc::new("/bin/sh".into()),
+                    args: vec!["-c".into(), script],
+                    env: vec![],
+                    home: tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?,
+                    login: "me".into(),
+                })
+            },
+            ..FAKE
+        };
+        prewarm(&STUCK);
+        while WARM[1].try_lock().is_ok() {
+            thread::sleep(Duration::from_millis(1))
+        }
+        let start = Instant::now();
+        ENDING[1].store(true, Ordering::Release);
+        end(1, start + Duration::from_secs(10));
+        assert!(start.elapsed() < Duration::from_secs(3));
+        // And nothing starts it again.
+        assert_eq!(catalog(&STUCK, &AtomicBool::new(false)), Err(CANCELLED));
     }
     #[test]
     fn models_are_chosen_the_way_the_app_offers() {

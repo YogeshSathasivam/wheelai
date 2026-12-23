@@ -1,21 +1,26 @@
 //! Small questions for Windows itself: the keyboard layouts installed, what a chord types on
 //! the current one, the screen's room for windows, and opening a page of the Settings app.
 //! Also the process's taskbar identity and a plain message box for setup.
+use crate::{Screen, Taken};
 use windows::{
     Win32::{
         Foundation::POINT,
-        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint},
+        Graphics::Gdi::{
+            GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+            MONITORINFO, MonitorFromPoint,
+        },
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+        System::SystemInformation::GetTickCount,
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{
-                GetKeyboardLayout, GetKeyboardLayoutList, HKL, MAPVK_VK_TO_VSC, MapVirtualKeyExW,
-                ToUnicodeEx, VK_CONTROL, VK_LCONTROL, VK_LSHIFT, VK_MENU, VK_RMENU, VK_SHIFT,
-                VkKeyScanExW,
+                GetKeyboardLayout, GetKeyboardLayoutList, GetLastInputInfo, HKL, LASTINPUTINFO,
+                MAPVK_VK_TO_VSC, MapVirtualKeyExW, ToUnicodeEx, VK_CONTROL, VK_LCONTROL, VK_LSHIFT,
+                VK_MENU, VK_RMENU, VK_SHIFT, VkKeyScanExW,
             },
             Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW},
             WindowsAndMessaging::{
-                GetForegroundWindow, GetWindowThreadProcessId, MB_ICONERROR, MB_OK,
+                GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, MB_ICONERROR, MB_OK,
                 MB_SETFOREGROUND, MessageBoxW, SW_SHOWNORMAL,
             },
         },
@@ -38,6 +43,24 @@ pub fn cjk_input() -> bool {
     list[..n.min(list.len())]
         .iter()
         .any(|h| CJK.contains(&(h.0 as usize & 0x3ff)))
+}
+
+/// How long since the keyboard or mouse was last used in this session.
+pub fn idle() -> std::time::Duration {
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    if !unsafe { GetLastInputInfo(&mut last) }.as_bool() {
+        return Default::default();
+    }
+    since(last.dwTime, unsafe { GetTickCount() })
+}
+/// From one tick count to a later one. The count starts over every 49.7 days, and the last
+/// input can be stamped slightly ahead of now, which is no time at all rather than 49 days.
+fn since(last: u32, now: u32) -> std::time::Duration {
+    let ms = now.wrapping_sub(last) as i32;
+    std::time::Duration::from_millis(ms.max(0) as u64)
 }
 
 /// The keyboard layout of the app in front, which is the one shortcuts are typed with.
@@ -86,9 +109,8 @@ pub fn types_with(key: &str, ctrl: bool, alt: bool, shift: bool) -> Option<char>
     char::from_u32(out[0] as u32).filter(|c| !c.is_control())
 }
 
-/// The primary display's room for windows, the taskbar left out, in points.
-pub fn work_area() -> Option<(f32, f32)> {
-    let monitor = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+/// A display's bounds and room for windows, in pixels, and its scale.
+fn monitor(monitor: HMONITOR) -> Option<(MONITORINFO, f32)> {
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         ..Default::default()
@@ -99,12 +121,35 @@ pub fn work_area() -> Option<(f32, f32)> {
     let (mut dpi, mut _y) = (0u32, 0u32);
     unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut _y) }.ok()?;
     let scale = dpi as f32 / 96.;
+    (scale > 0.).then_some((info, scale))
+}
+
+/// The primary display's room for windows, the taskbar left out, in points.
+pub fn work_area() -> Option<(f32, f32)> {
+    let primary = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+    let (info, scale) = monitor(primary)?;
     let r = info.rcWork;
-    (scale > 0.).then(|| {
-        (
-            (r.right - r.left) as f32 / scale,
-            (r.bottom - r.top) as f32 / scale,
-        )
+    Some((
+        (r.right - r.left) as f32 / scale,
+        (r.bottom - r.top) as f32 / scale,
+    ))
+}
+
+/// The screen the mouse is on, with what the taskbar and docked bars take of it.
+pub fn mouse_screen() -> Option<Screen> {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.ok()?;
+    let (info, scale) = monitor(unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) })?;
+    let (all, free) = (info.rcMonitor, info.rcWork);
+    let points = |px: i32| px as f32 / scale;
+    Some(Screen {
+        mouse: (points(at.x - all.left), points(at.y - all.top)),
+        size: (points(all.right - all.left), points(all.bottom - all.top)),
+        origin: (all.left, all.top),
+        taken: Taken {
+            top: points(free.top - all.top),
+            bottom: points(all.bottom - free.bottom),
+        },
     })
 }
 
@@ -162,5 +207,13 @@ mod tests {
         assert_eq!(types_with("ab", true, true, false), None);
         assert_eq!(types_with("", true, true, false), None);
         let _ = cjk_input();
+    }
+    #[test]
+    fn time_since_the_last_input_never_runs_backwards() {
+        assert_eq!(since(1000, 121_000).as_secs(), 120);
+        // Across the count starting over, and for input stamped ahead of now.
+        assert_eq!(since(u32::MAX - 999, 1000).as_secs(), 2);
+        assert_eq!(since(1005, 1000).as_secs(), 0);
+        assert!(idle() < std::time::Duration::from_secs(30 * 24 * 60 * 60));
     }
 }

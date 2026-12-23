@@ -7,7 +7,7 @@
 //! change to it, even an added field, raises [`STATS_VERSION`], so an older WheelAI that meets a
 //! newer file leaves it alone instead of dropping what it doesn't know.
 use super::days::{day_key, day_number};
-use super::files::{ReadError, read_capped, write_atomic};
+use super::files::{FILE_MAX, Unread, read_versioned, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
 
@@ -228,15 +228,6 @@ pub struct Kept {
     pub kind: Option<crate::Kind>,
     pub app: Option<String>,
 }
-/// Why the usage file wasn't loaded.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Unread {
-    /// Damaged, a link, too big, or not valid: left as it is.
-    Damaged,
-    /// Written by a newer WheelAI: left as it is, so that one gets it back whole.
-    Newer,
-}
-
 /// An action or AI id as usage keeps them: lowercase letters, digits and dashes.
 fn usage_id(id: &str) -> bool {
     !id.is_empty()
@@ -412,29 +403,43 @@ impl Stats {
     /// Reads the file, or starts afresh when there's none. A file that can't be used is left
     /// exactly as it is.
     pub fn load(path: &Path, today: &str) -> Result<Self, Unread> {
-        let data = match read_capped(path) {
-            Ok(Some(d)) => d,
-            Ok(None) => return Ok(Self::new(today)),
-            Err(ReadError::Unsafe | ReadError::Unreadable) => return Err(Unread::Damaged),
+        let Some(stats) = read_versioned::<Self>(path, STATS_VERSION)? else {
+            return Ok(Self::new(today));
         };
-        // The version first, so a newer file is told apart from a damaged one.
-        #[derive(Deserialize)]
-        struct Probe {
-            version: u8,
-        }
-        match serde_json::from_slice::<Probe>(&data) {
-            Ok(p) if p.version > STATS_VERSION => return Err(Unread::Newer),
-            Ok(_) => {}
-            Err(_) => return Err(Unread::Damaged),
-        }
-        let stats: Self = serde_json::from_slice(&data).map_err(|_| Unread::Damaged)?;
         stats.validate().map_err(|_| Unread::Damaged)?;
         Ok(stats)
     }
-    pub fn save(&self, path: &Path) -> Result<(), &'static str> {
+    /// Writes the counts, making room first when they've outgrown the largest file WheelAI
+    /// keeps ([`FILE_MAX`]).
+    pub fn save(&mut self, path: &Path) -> Result<(), &'static str> {
         self.validate()?;
-        let data = serde_json::to_vec(self).map_err(|_| "Invalid usage")?;
+        let bytes = |s: &Self| serde_json::to_vec(s).map_err(|_| "Invalid usage");
+        let mut data = bytes(self)?;
+        if data.len() as u64 > FILE_MAX {
+            self.slim(data.len());
+            data = bytes(self)?;
+        }
         write_atomic(path, &data).map_err(|_| "Couldn't save usage")
+    }
+    /// Brings counts of `size` bytes well under the limit, so it isn't needed again for weeks.
+    /// The oldest days first forget which apps they counted, by far the largest part and only
+    /// shown for the last 30 days; if that isn't enough, the oldest days go. All time stays whole.
+    fn slim(&mut self, size: usize) {
+        let len = |d: &Day| serde_json::to_vec(d).map_or(0, |v| v.len());
+        let mut over = size.saturating_sub(FILE_MAX as usize / 8 * 7);
+        for d in self.days.values_mut() {
+            if over == 0 {
+                return;
+            }
+            let before = len(d);
+            d.apps.clear();
+            over = over.saturating_sub(before - len(d))
+        }
+        while over > 0
+            && let Some((_, d)) = self.days.pop_first()
+        {
+            over = over.saturating_sub(len(&d))
+        }
     }
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.version != STATS_VERSION

@@ -2,12 +2,12 @@
 //! the certificates the system trusts. The whole request, key and text included, reaches curl on
 //! stdin as a config file, so nothing secret shows in the process list. Only HTTPS, no
 //! redirects, a deadline and a size cap.
-use crate::{Check, Session};
+use crate::{Check, Fault, Session, UNREACHED, Why, scratch};
 use serde_json::Value;
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
 /// Stands for "no answer at all"; each AI turns it into its own message.
-pub const OFFLINE: &str = "offline";
+pub const OFFLINE: Fault = Why::Unreachable.say("offline");
 
 pub struct Response {
     pub status: u16,
@@ -41,12 +41,12 @@ fn quote(s: &str) -> String {
 fn config(url: &str, headers: &[(&str, &str)], body: Option<&Value>) -> Check<String> {
     let clean = |s: &str| !s.chars().any(char::is_control);
     if !url.starts_with("https://") || !clean(url) {
-        return Err("Cannot reach the AI");
+        return Err(UNREACHED);
     }
     let mut c = format!("url = {}\n", quote(url));
     for (name, value) in headers {
         if !clean(name) || !clean(value) || name.contains(':') {
-            return Err("Cannot reach the AI");
+            return Err(UNREACHED);
         }
         c += &format!("header = {}\n", quote(&format!("{name}: {value}")));
     }
@@ -54,7 +54,7 @@ fn config(url: &str, headers: &[(&str, &str)], body: Option<&Value>) -> Check<St
         // Compact JSON has no raw line breaks, and an object never starts with curl's `@`.
         let json = body.to_string();
         if !json.starts_with('{') {
-            return Err("Cannot reach the AI");
+            return Err(UNREACHED);
         }
         c += "header = \"Content-Type: application/json\"\n";
         c += &format!("data-binary = {}\n", quote(&json));
@@ -85,8 +85,8 @@ pub fn request(
     cancel: &AtomicBool,
 ) -> Check<Response> {
     let input = config(url, headers, body)?;
-    let curl = curl().ok_or("Cannot reach the AI")?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let curl = curl().ok_or(UNREACHED)?;
+    let dir = scratch()?;
     let max = seconds.saturating_sub(2).max(5).to_string();
     let mut session = Session::new(&curl, seconds, cancel)?;
     // A company proxy still applies; nothing else from the environment reaches curl.

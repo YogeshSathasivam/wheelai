@@ -1,10 +1,13 @@
 //! Windows updates. A check downloads the release's zip for this architecture, verifies its
 //! SHA-256, unpacks it and checks the new `wheelai.exe`: its version and, when the installed one
-//! is signed, the same Authenticode signer. On restart or quit the new exe installs itself with
-//! Rune's per-user installer (`--install-windows --payload`), which closes this copy, swaps the
-//! install folder and updates the entry in Settings ▸ Apps. Every step fails closed.
-use super::{REPO, VERSION, newer, parse};
-use rune_update::win_install::{extract_archive, file_sha256, read_pe_version};
+//! is signed, the same Authenticode signer. On restart or quit the new exe installs itself
+//! (`setup.rs`) with Rune's per-user installer, which closes this copy, swaps the install folder
+//! and updates the entry in Settings ▸ Apps. Every step fails closed.
+use super::{
+    Update, VERSION,
+    release::{DAMAGED, FOLDER, FOREIGN, Release, Source, UNSIGNED, intact},
+};
+use rune_update::win_install::{extract_archive, read_pe_version};
 use std::{
     os::windows::{fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
@@ -26,21 +29,17 @@ fn stage_dir() -> Option<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA")?;
     Some(Path::new(&local).join("Programs").join(".WheelAI-update"))
 }
-/// `x64` or `arm64`, as release assets name them.
-fn arch() -> &'static str {
-    if cfg!(target_arch = "aarch64") {
-        "arm64"
-    } else {
-        "x64"
-    }
-}
+/// How release assets name this system.
+const SYSTEM: &str = if cfg!(target_arch = "aarch64") {
+    "windows-arm64"
+} else {
+    "windows-x64"
+};
 
-pub(super) fn run() -> Result<Option<String>, &'static str> {
+pub(super) fn run(tell: &dyn Fn(Update)) -> Result<Option<String>, &'static str> {
     let stage = stage_dir().ok_or("Can't find the folder WheelAI is installed in.")?;
     let exe = std::env::current_exe().map_err(|_| "Can't find the running WheelAI.")?;
-    let feed = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let prefix = format!("https://github.com/{REPO}/releases/download/");
-    let found = download(&feed, &prefix, &stage, &exe, VERSION)?;
+    let found = download(&Source::github(), &stage, &exe, VERSION, tell)?;
     Ok(found.map(|(version, new, zip)| {
         *STAGED.lock().unwrap_or_else(|e| e.into_inner()) = Some((new, zip));
         version
@@ -67,7 +66,7 @@ pub(super) fn apply(launch: bool) -> bool {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     let mut c = Command::new(&new);
-    c.args(["--install-windows", "--quiet", "--payload"])
+    c.args([crate::setup::UPDATE, "--payload"])
         .arg(&zip)
         .current_dir(new.parent().unwrap_or(Path::new(".")))
         .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
@@ -81,80 +80,44 @@ pub(super) fn apply(launch: bool) -> bool {
     started
 }
 
-/// Fetches `feed` (a GitHub release as JSON) and, when it is newer than `current`, downloads
-/// and verifies its zip for this architecture into `stage`, replacing whatever was there.
-/// Downloads must start with `prefix`. Returns the version, the new exe and the zip.
+/// Downloads and verifies the latest release's zip for this architecture into `stage` when it is
+/// newer than `current`, replacing whatever was there, telling `tell` as it goes. Returns the
+/// version, the new exe and the zip.
 fn download(
-    feed: &str,
-    prefix: &str,
+    from: &Source,
     stage: &Path,
     running: &Path,
     current: &str,
+    tell: &dyn Fn(Update),
 ) -> Result<Option<(String, PathBuf, PathBuf)>, &'static str> {
-    const OFFLINE: &str = "Couldn't reach GitHub to check for updates.";
-    let release: serde_json::Value =
-        serde_json::from_slice(&fetch(feed, None).map_err(|_| OFFLINE)?)
-            .map_err(|_| "GitHub sent an unexpected reply.")?;
-    let tag = release["tag_name"].as_str().unwrap_or_default();
-    let version = tag.trim_start_matches('v').to_string();
-    if parse(&version).is_none() {
-        return Err("GitHub sent an unexpected reply.");
-    }
-    if !newer(&version, current) {
+    let Some(release) = Release::newer_than(current, from, SYSTEM)? else {
         return Ok(None);
-    }
-    let zip_name = format!("WheelAI-{version}-windows-{}.zip", arch());
-    let asset = |name: &str| {
-        release["assets"]
-            .as_array()?
-            .iter()
-            .find(|a| a["name"] == name)?["browser_download_url"]
-            .as_str()
-            .filter(|url| url.starts_with(prefix))
-            .map(str::to_string)
     };
-    const MISSING: &str = "The latest release has no Windows download yet.";
-    let zip_url = asset(&zip_name).ok_or(MISSING)?;
-    let sum_url = asset(&format!("{zip_name}.sha256")).ok_or(MISSING)?;
-
-    const FOLDER: &str = "Can't write to the folder WheelAI is installed in.";
     if stage.exists() {
         std::fs::remove_dir_all(stage).map_err(|_| FOLDER)?;
     }
     std::fs::create_dir_all(stage).map_err(|_| FOLDER)?;
-    let result = verify_download(&zip_url, &sum_url, stage, &zip_name, &version, running);
+    let result = release.download(stage, tell).and_then(|zip| {
+        tell(Update::Installing(release.version.clone()));
+        verify_download(&release, stage, zip, running)
+    });
     if result.is_err() {
         let _ = std::fs::remove_dir_all(stage);
     }
-    result.map(|(new, zip)| Some((version, new, zip)))
+    result.map(|(new, zip)| Some((release.version, new, zip)))
 }
 
+/// Checks the downloaded `zip` and the build inside it. Returns the new exe and the zip.
 fn verify_download(
-    zip_url: &str,
-    sum_url: &str,
+    release: &Release,
     stage: &Path,
-    zip_name: &str,
-    version: &str,
+    zip: PathBuf,
     running: &Path,
 ) -> Result<(PathBuf, PathBuf), &'static str> {
-    let zip = stage.join(zip_name);
-    const DOWNLOAD: &str = "The update didn't download. WheelAI will try again later.";
-    fetch(zip_url, Some(&zip)).map_err(|_| DOWNLOAD)?;
-    let sums = fetch(sum_url, None).map_err(|_| DOWNLOAD)?;
-    let want = String::from_utf8_lossy(&sums)
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    const DAMAGED: &str = "The update was damaged in transit, so it wasn't installed.";
-    if want.len() != 64 || sha256(&zip).ok_or(DAMAGED)? != want {
-        return Err(DAMAGED);
-    }
-
+    intact(&zip, &release.sum()?)?;
     let unpacked = stage.join("unpacked");
     extract_archive(&zip, &unpacked).map_err(|_| DAMAGED)?;
     // One folder holding the exe, as `rune bundle` packs it.
-    const FOREIGN: &str = "The update isn't a WheelAI build, so it wasn't installed.";
     let entries: Vec<_> = std::fs::read_dir(&unpacked)
         .map_err(|_| DAMAGED)?
         .collect::<Result<_, _>>()
@@ -166,7 +129,7 @@ fn verify_download(
     if !plain_file(&folder.path(), true) || !plain_file(&new, false) {
         return Err(FOREIGN);
     }
-    if read_pe_version(&new).as_deref() != Some(version) {
+    if read_pe_version(&new).as_deref() != Some(&*release.version) {
         return Err(FOREIGN);
     }
     verify(running, &new)?;
@@ -187,7 +150,6 @@ fn plain_file(path: &Path, dir: bool) -> bool {
 /// subject. An unsigned install relies on HTTPS and the SHA-256, as an ad hoc Mac build does;
 /// a signature that doesn't verify is always refused.
 fn verify(running: &Path, new: &Path) -> Result<(), &'static str> {
-    const UNSIGNED: &str = "The update isn't signed by WheelAI, so it wasn't installed.";
     const OFFLINE: &str = "Couldn't check the update's signature. WheelAI will try again later.";
     match (signer(running), signer(new)) {
         (Signer::Offline, _) | (_, Signer::Offline) => Err(OFFLINE),
@@ -203,37 +165,10 @@ fn verify(running: &Path, new: &Path) -> Result<(), &'static str> {
     }
 }
 
-/// Downloads `url` over HTTPS (or a local file in tests) into `to`, or returns the body.
-fn fetch(url: &str, to: Option<&Path>) -> Result<Vec<u8>, ()> {
-    let root = std::env::var_os("SystemRoot").ok_or(())?;
-    let mut c = Command::new(Path::new(&root).join(r"System32\curl.exe"));
-    c.args(["-fsSL", "--max-time", "300", "--retry", "2"])
-        .args(["-H", "Accept: application/vnd.github+json"])
-        .args(["-A", concat!("WheelAI/", env!("CARGO_PKG_VERSION"))]);
-    if !cfg!(test) {
-        c.args(["--proto", "=https", "--proto-redir", "=https"]);
-    }
-    if let Some(to) = to {
-        c.arg("-o").arg(to);
-    }
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = c
-        .arg(url)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|_| ())?;
-    out.status.success().then_some(out.stdout).ok_or(())
-}
-fn sha256(file: &Path) -> Option<String> {
-    let mut f = std::fs::File::open(file).ok()?;
-    let mut buf = Box::new([0u8; 64 * 1024]);
-    let hash = file_sha256(&mut f, &mut buf).ok()?;
-    Some(hash.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::update::release::{parse, sha256};
 
     /// Packs this test binary, which carries the version build.rs stamps, as a local
     /// "release", then checks that a damaged download, a foreign host and a wrong version are
@@ -249,7 +184,7 @@ mod tests {
         std::fs::copy(&me, build.join(EXE)).unwrap();
         let releases = root.join("download");
         std::fs::create_dir_all(&releases).unwrap();
-        let zip_name = format!("WheelAI-{version}-windows-{}.zip", arch());
+        let zip_name = format!("WheelAI-{version}-{SYSTEM}.zip");
         let zip = releases.join(&zip_name);
         let tar = Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\tar.exe");
         let packed = Command::new(tar)
@@ -283,6 +218,26 @@ mod tests {
         let good = sha256(&zip).unwrap();
         let tag = format!("v{version}");
 
+        // What each try said it was doing, without the percentages, which depend on timing.
+        let said = std::cell::RefCell::new(vec![]);
+        let download = |feed: &str, prefix: &str, stage: &Path, me: &Path, current: &str| {
+            said.borrow_mut().clear();
+            let from = Source {
+                feed: feed.into(),
+                prefix: prefix.into(),
+            };
+            download(&from, stage, me, current, &|step| {
+                let step = match step {
+                    Update::Downloading(..) => "download",
+                    Update::Installing(_) => "install",
+                    other => panic!("{other:?}"),
+                };
+                let mut said = said.borrow_mut();
+                if said.last() != Some(&step) {
+                    said.push(step)
+                }
+            })
+        };
         let feed = publish(&tag, &"0".repeat(64));
         assert_eq!(
             download(&feed, &prefix, &stage, &me, "0.0.1"),
@@ -295,10 +250,12 @@ mod tests {
             Err("The latest release has no Windows download yet.")
         );
         assert_eq!(download(&feed, &prefix, &stage, &me, &version), Ok(None));
+        assert!(said.borrow().is_empty());
         let (v, new, staged_zip) = download(&feed, &prefix, &stage, &me, "0.0.1")
             .unwrap()
             .unwrap();
         assert_eq!(v, version);
+        assert_eq!(*said.borrow(), ["download", "install"]);
         assert_eq!(new, stage.join(r"unpacked\wheelai-windows").join(EXE));
         assert!(new.is_file() && staged_zip.is_file());
         // A release whose exe says another version isn't this build.

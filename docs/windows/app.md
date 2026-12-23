@@ -46,6 +46,9 @@ Windows contrast themes ask apps to use the system's colours.
 - Orbit stays in its own colours on its ink plate. It's an illustration, so it's exempt, but its
   plate gets a 1 px system-colour border so it stays outlined.
 - Overlay glass becomes an opaque Window colour.
+- ButtonFace and Window are often the same colour, so nothing rests on a soft fill: switches,
+  buttons and fields get a WindowText edge, the chosen option is filled with Highlight and the
+  row the arrow keys are on gets a Highlight ring (`ui/contrast.rs`).
 - Add `--prefer increase-contrast` snapshots for each page on Windows.
 
 ### 10.4 Haptics
@@ -83,7 +86,7 @@ there. Three steps keep the same shape and the same Orbit cheer:
 | Step | macOS | Windows |
 | --- | --- | --- |
 | 1 | Allow Accessibility | **Check your shortcut:**<br>• Shows the wheel shortcut. If a CJK IME is installed, it offers the alternative from §8.1.<br>• "Press it now" uses the existing shortcut test mode ("Recognized").<br>• It's done once the shortcut has been recognized.<br>• Footnote with a **Show me** link to `ms-settings:taskbar`: "Keep Orbit in view: Settings ▸ Personalization ▸ Taskbar ▸ Other system tray icons" |
-| 2 | Connect an AI | Same, with Windows install help (§12.4) |
+| 2 | Connect an AI: looks once for the AIs already on the computer | Same, with Windows install help (§12.4) |
 | 3 | Try a first rewrite | Same: the Try it box or any app |
 
 `trusted()` returns `true` on Windows, so every check that reads it holds:
@@ -110,7 +113,7 @@ lose:
 | Undo available for | Same |
 | Never use in | §13 |
 | Updates | Shown when `update::supported()` (§14.4) |
-| Reset | Same. Resets the preferences file in `%APPDATA%` and deletes WheelAI's saved keys and addresses from Credential Manager |
+| Reset | Same. Resets the preferences file in `%APPDATA%`, deletes the history in `%LOCALAPPDATA%` and deletes WheelAI's saved keys and addresses from Credential Manager |
 | Quit | Same |
 
 ### 11.3 Where preferences live
@@ -163,7 +166,7 @@ lose:
 - So, as on macOS, when only an npm copy is found WheelAI shows "Install the signed Codex/Copilot…"
   install help (§12.4) and never runs it.
 
-**Authenticode check** (`trust.rs`), replacing `codesign`:
+**Authenticode check** (`wheelai-ai/src/win.rs`), replacing `codesign`:
 - `WinVerifyTrust` (WINTRUST_ACTION_GENERIC_VERIFY_V2, with revocation checking of the whole chain).
 - Then the leaf signer's subject must match the pinned publisher: for Codex, OpenAI's publisher
   name; for Copilot, GitHub's or Microsoft's **(verify the exact subjects on the release binaries)**.
@@ -180,7 +183,7 @@ lose:
 - **Copilot** keeps the same tested-version prefix check, and `version_note` explains it, on both
   systems. One tested line, not one per OS.
 
-### 12.3 Running them (`spawn.rs`)
+### 12.3 Running them (`wheelai-ai/src/session.rs` and `win.rs`)
 
 | Concern | macOS today | Windows |
 | --- | --- | --- |
@@ -344,6 +347,7 @@ existing self-updater:
   - the install folder;
   - the shortcut;
   - the Run value.
+- It deletes the history (`%LOCALAPPDATA%\WheelAI\WheelAI\data\history.json`).
 - It keeps preferences in `%APPDATA%\WheelAI\WheelAI`; `wheelai.exe --uninstall --purge` removes them too.
   Windows forgets the tray icon's settings on its own.
 - **Release assets** (in step with the macOS ones):
@@ -411,9 +415,11 @@ Built. The same flow and the same fail-closed rules as macOS:
      This departs from the first plan (which made unsigned installs `Unsupported`) so unsigned
      installs can update themselves;
    - a signature that doesn't verify, or a revocation check that can't run, is always refused.
-7. Ready(v): the same "Restart to Update" in the tray, Home and Settings.
-8. **Install:** on Restart to Update, or on quit while an update is ready, the new exe runs
-   `--install-windows --quiet --payload <zip>` (with `--no-launch` on quit). That is Rune's
+7. Ready(v): the same "Restart to Update" in the tray, Home and Settings, and the same restart by
+   itself once nobody would notice (`update/restart.rs`).
+8. **Install:** on a restart, or on quit while an update is ready, the new exe is run with
+   `--update --payload <zip>` (and `--no-launch` on quit). It runs itself again with
+   `--install-windows --quiet`, and opens the installed WheelAI if that fails. That is Rune's
    per-user installer: it closes the running copy (and stops it after 10 s), swaps the install
    folder and updates the Uninstall entry. WheelAI quits through `State::wind_down` first, as every
    quit does. This replaces the rename-swap and `--after-update <pid>` hand-off of the first plan:
@@ -520,7 +526,7 @@ macOS.
 | F11 | Focus can't be returned after the wheel | "Text changed. Original kept." plus Copy result |
 | F12 | Clipboard holds something that can't be restored (an Explorer file copy, an Office object) | R3 is skipped; Copy result with the explanation |
 | F13 | The user copies something while R3 is settling | Their clipboard is left alone |
-| F14 | A modifier is held down when R3 would fire | Waits up to 500 ms, then "Edit uncertain. Check your text." |
+| F14 | A modifier is held down when R3 would fire | Waits up to 500 ms, then "This app didn't take the edit" |
 | F15 | Undo after more edits | "Text changed. Original kept." and the newer edits survive |
 | F16 | Undo after it expires | The button has gone; same |
 | F17 | Chromium app before accessibility wakes | Up to 1.5 s wait, then success or "Click into some text first" |
@@ -596,6 +602,7 @@ macOS.
 | U1 | New release | Downloaded, verified, swapped; "Restart to Update" |
 | U2 | Tampered zip, wrong signer, wrong version, extra files | Refused; nothing changes |
 | U3 | Restart to update | New version running, old exe gone on the next launch |
+| U3a | The install fails partway (a file held open) | The old version opens again and doesn't retry by itself |
 | U4 | `install.ps1` over a running copy | Quits it, swaps, launches |
 | U5 | SmartScreen or Smart App Control | Signed builds pass once reputation builds; documented |
 | U6 | AppLocker/WDAC blocks `%LOCALAPPDATA%` | Documented; the setup.exe says so if the launch fails |

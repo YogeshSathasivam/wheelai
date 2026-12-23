@@ -41,13 +41,13 @@ fn kind_icon(k: Kind) -> &'static rune::Icon {
 fn try_in(k: Kind) -> &'static str {
     let mac = cfg!(target_os = "macos");
     match k {
-        Kind::Prompts => "Select a prompt in ChatGPT or Claude, then press",
-        Kind::Messages => "Select a message in Slack or Teams, then press",
-        Kind::Emails if mac => "Select a reply in Mail or Outlook, then press",
-        Kind::Emails => "Select a reply in Outlook, then press",
-        Kind::Documents if mac => "Select a paragraph in Notes or Word, then press",
-        Kind::Documents => "Select a paragraph in Word or Notepad, then press",
-        Kind::Code => "Select a code comment or a commit message, then press",
+        Kind::Prompts => "Select a prompt in ChatGPT or Claude,",
+        Kind::Messages => "Select a message in Slack or Teams,",
+        Kind::Emails if mac => "Select a reply in Mail or Outlook,",
+        Kind::Emails => "Select a reply in Outlook,",
+        Kind::Documents if mac => "Select a paragraph in Notes or Word,",
+        Kind::Documents => "Select a paragraph in Word or Notepad,",
+        Kind::Code => "Select a code comment or a commit message,",
         Kind::Browser | Kind::Other => "",
     }
 }
@@ -69,8 +69,36 @@ pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
         .iter()
         .map(|(k, n)| format!("{} {}%", k.name(), share(*n)))
         .collect();
+    let mut rows = vec![
+        col()
+            .px(14.)
+            .py(14.)
+            .gap(14.)
+            .role("img")
+            .label(said.join(", "))
+            .child(kinds_bar(p, &used))
+            .child(kinds_key(p, &used, share)),
+    ];
+    let untried: Vec<Kind> = counts
+        .iter()
+        .filter(|(k, n)| *n == 0 && !try_in(*k).is_empty())
+        .map(|c| c.0)
+        .collect();
+    if !untried.is_empty() {
+        rows.push(untried_kinds(s, p, &untried))
+    }
+    if d.kinds.get(Kind::Browser.id()).is_some_and(|n| *n > 0) {
+        rows.push(col().px(14.).py(10.).child(note(
+            p,
+            "Browsers count as one: WheelAI doesn't look at which site you're on.",
+        )))
+    }
+    group(p, "kinds", "What you rewrite", rows)
+}
+/// One bar, split by how much of each kind there is.
+fn kinds_bar(p: Paint, used: &[(Kind, u32)]) -> El {
     let mut bar = row().h(12.).gap(3.).a11y_hidden();
-    for (k, n) in &used {
+    for (k, n) in used {
         bar = bar.child(
             el().h_full()
                 .grow(*n as f32)
@@ -79,7 +107,10 @@ pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
                 .fill(kind_colour(p, *k)),
         )
     }
-    // The key, two to a line, in the bar's order.
+    bar
+}
+/// Each kind's share, two to a line, in the bar's order.
+fn kinds_key(p: Paint, used: &[(Kind, u32)], share: impl Fn(u32) -> u32) -> El {
     let mut key = col().gap(10.).a11y_hidden();
     for pair in used.chunks(2) {
         let mut line = row().gap(24.);
@@ -105,65 +136,46 @@ pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
         }
         key = key.child(line)
     }
-    let mut rows = vec![
-        col()
-            .px(14.)
-            .py(14.)
-            .gap(14.)
-            .role("img")
-            .label(said.join(", "))
-            .child(bar)
-            .child(key),
-    ];
-    let untried: Vec<Kind> = counts
-        .iter()
-        .filter(|(k, n)| *n == 0 && !try_in(*k).is_empty())
-        .map(|c| c.0)
-        .collect();
-    if !untried.is_empty() {
-        let mut tries = row()
-            .px(14.)
-            .py(10.)
-            .gap(8.)
-            .center_y()
-            .flex_wrap()
-            .child(note(p, "Not tried yet:"));
-        for k in &untried {
-            let (k, open) = (*k, s.insights_tip == Some(*k));
-            tries = tries.child(
-                button(p, format!("{} ›", k.name()), move |s: &mut State| {
-                    s.insights_tip = if open { None } else { Some(k) }
-                })
-                .key(k.id()),
-            )
-        }
-        let mut tip = col().child(tries);
-        if let Some(k) = s.insights_tip.filter(|k| untried.contains(k)) {
-            tip = tip.child(
-                row()
-                    .px(14.)
-                    .pb(12.)
-                    .gap(8.)
-                    .center_y()
-                    .flex_wrap()
-                    .child(
-                        icon(kind_icon(k), 15.)
-                            .color(kind_colour(p, k))
-                            .a11y_hidden(),
-                    )
-                    .child(note(p, try_in(k)))
-                    .child(keycaps(p, &views::binding(s, "wheel"))),
-            )
-        }
-        rows.push(tip)
+    key
+}
+/// Kinds with nothing yet, each opening a tip on where to try it.
+fn untried_kinds(s: &State, p: Paint, untried: &[Kind]) -> El {
+    let mut tries = row()
+        .px(14.)
+        .py(10.)
+        .gap(8.)
+        .center_y()
+        .flex_wrap()
+        .child(note(p, "Not tried yet:"));
+    for k in untried {
+        let (k, open) = (*k, s.insights_tip == Some(*k));
+        tries = tries.child(
+            button(p, format!("{} ›", k.name()), move |s: &mut State| {
+                s.insights_tip = if open { None } else { Some(k) }
+            })
+            .key(k.id()),
+        )
     }
-    if d.kinds.get(Kind::Browser.id()).is_some_and(|n| *n > 0) {
-        rows.push(col().px(14.).py(10.).child(note(
-            p,
-            "Browsers count as one: WheelAI doesn't look at which site you're on.",
-        )))
+    let mut tip = col().child(tries);
+    if let Some(k) = s.insights_tip.filter(|k| untried.contains(k)) {
+        let (verb, caps) = views::opener(s, true);
+        tip = tip.child(
+            row()
+                .px(14.)
+                .pb(12.)
+                .gap(8.)
+                .center_y()
+                .flex_wrap()
+                .child(
+                    icon(kind_icon(k), 15.)
+                        .color(kind_colour(p, k))
+                        .a11y_hidden(),
+                )
+                .child(note(p, format!("{} then {verb}", try_in(k))))
+                .children(views::keys(p, caps)),
+        )
     }
-    group(p, "kinds", "What you rewrite", rows)
+    tip
 }
 
 /// Where you use it: the apps results went to, most first, each with its kind and top actions.
@@ -289,6 +301,6 @@ mod tests {
             Kind::ALL.iter().map(|k| kind_icon(*k).name).collect();
         assert_eq!(names.len(), Kind::ALL.len());
         assert!(try_in(Kind::Browser).is_empty() && try_in(Kind::Other).is_empty());
-        assert!(try_in(Kind::Emails).ends_with("then press"));
+        assert!(try_in(Kind::Emails).ends_with(','));
     }
 }

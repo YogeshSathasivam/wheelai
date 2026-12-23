@@ -40,10 +40,12 @@ subscription.
 - **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>Space</kbd> to open the wheel at the pointer.
   It holds one to seven actions you choose (Rephrase, Shorten, Fix grammar, Professional,
   Friendly, Expand and Translate to start), then **Add**, which creates a new action, and
-  **Search**, which finds any other action. Every place has a number.
+  **Search**, which lists every action. Every place has a number.
 - **Quick rephrase.** Double-tap <kbd>Right ⇧ Shift</kbd> to rephrase the selection straight away.
 - **In-place replacement with Undo.** The result replaces your selection. WheelAI checks that the
   text it replaces is still the text you selected, and Undo puts the original back.
+- **Keeps your formatting.** Lists, bold, links, mentions and blank lines stay as they were in
+  Teams, Word, browsers and other apps with formatted text.
 - **Your own actions.** Create an action with its own instruction and icon, put it on the wheel
   and give any action its own shortcut.
 - **Your own prompts.** Rewrite the prompt behind any built-in action, such as Rephrase or
@@ -60,22 +62,10 @@ subscription.
   streak, which actions and AIs you use most and how you start them, what kind of text you
   rewrite (AI prompts, messages, emails, documents, code) and which apps you use it in, over 7
   days, 30 days or all time. Counted on this computer only: switch it off or clear it on the page.
+- **History.** Open WheelAI and copy something it wrote earlier, with its formatting. Results are
+  kept for 30 days on this computer only; turn it off and they're deleted.
 - **Light on your computer.** With its window closed, WheelAI does next to nothing until you use it.
-- **Automatic updates.** New releases install themselves; restart when WheelAI asks.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/actions-dark.png">
-    <img src="docs/images/actions-light.png" width="760" alt="The Actions page: the wheel beside its seven actions in order, with the library of actions below.">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/insights-dark.png">
-    <img src="docs/images/insights-light.png" width="760" alt="The Insights page with sample numbers: time saved, actions run, a streak calendar and the kinds of text rewritten.">
-  </picture>
-</p>
+- **Automatic updates.** New releases install themselves, and WheelAI restarts while you're away.
 
 ## Install
 
@@ -93,7 +83,9 @@ Then:
 
 1. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
    needs it to read and replace the text you select.
-2. Add an AI on the **AI** page. Any one of these works:
+2. Connect an AI. WheelAI checks this computer once for AI apps you're already signed in to and
+   adds the ones that are free or on your plan. If there are none, add one on the **AI** page. Any
+   one of these works:
    - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
      account and use its free models (about 50 uses a day).
    - **Your plan:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
@@ -172,20 +164,31 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 | Select text, double-tap <kbd>Right ⇧</kbd> | Rephrase right away |
 | On the wheel: arrows or <kbd>Tab</kbd>, <kbd>1</kbd>–<kbd>9</kbd>, <kbd>Return</kbd> | Go round the wheel (→ and ↓ clockwise, ← and ↑ back, past the last place to the first), run a place by its number, run the picked one |
 | On the wheel: type a letter | Search every action by name, starting with that letter |
-| Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
+| Click **Undo** in Orbit's bubble | Put the original text back while the button counts down. The bubble sits at the bottom centre of the screen your mouse is on, unless you move it, and says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
 | **Actions** page | **Your wheel**: drag the wheel's actions into order by their handles (or use ↑ and ↓ on a handle) and remove them; point at one to see its place on the wheel. **Library**: actions off the wheel show an outlined icon and **Add to wheel**, which adds them in one step; **Create action** makes your own, each with its own icon. **Options**: show the wheel as a list and pick a translation language |
+| **History** page | Find a result and **Copy** it again, with its lists, bold and links. Click one to read it all; search looks through the words, actions and apps. **Not placed** marks a result the app didn't take. Keep results for 1, 7 or 30 days (200 at most), delete one, clear them all, or turn History off, which warns you and then deletes everything |
 | **Insights** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
 | **Actions ▸ Library**, the pen on a row | Rewrite that action's prompt. <kbd>⌘ Return</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd> on Windows) saves; **Restore default** puts the original back. Translate's prompt keeps `{language}` where the language goes |
 | **Settings ▸ General ▸ Orbit's animation** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
+| Drag Orbit's bubble, or **Settings ▸ General ▸ Orbit's bubble** | Move the bubble to the **Bottom** or **Top** of the screen. While you drag, outlines show both places; let go and it settles in the nearest and stays there from then on |
+| **Settings ▸ General ▸ Open at login** | On once you finish setting up, so WheelAI is ready when you log in. Switch it off here |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
-AI, and try a first rewrite in the **Try it here** box. If no AI app is found, the Connect step
-offers **Sign in free…** with OpenRouter, so you can start without a plan or installing
-anything. If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
+AI, and try a first rewrite in the **Try it here** box. For the second step WheelAI looks once for
+Codex, Copilot, Antigravity, `ant` and keys it saved before; it reads no other files or apps. Those
+ready to use go on your list, free ones first. Otherwise the step names one it found that's signed
+out or charged per use, and **Add AI** opens the AI page, where you choose one and sign in.
+Updating WheelAI keeps your AIs, their order and their models, and never looks again; Reset does.
+
+If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
 command to copy and picks the app up as soon as it's there. Under
-**Add an AI**, each AI says what it costs and who sees your text before you add it. An AI that
+**Add an AI**, those with free limits come first, then the ones on a plan, then those that charge
+per use. Each says what it costs and who sees your text before you add it. Search by name,
+company or "free", and **Check this computer** looks for installed AIs again. You can remove any
+AI, even the last one. When your Codex model offers it, **Faster Codex** asks for sooner answers,
+which use more of your ChatGPT plan; it's off until you turn it on. An AI that
 is out of uses says when it's back, and the one running actions in its place reads
 **Standing in**.
 
@@ -194,18 +197,22 @@ After that, Home greets you and shows a new tip each time you open it.
 The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
 appears when the text is replaced, and Orbit's eyes close while it's paused.
 
-If the shortcut can't open the wheel, a short message says why, and any key closes it without
+If the shortcut can't open the wheel, a short message in Orbit's bubble says why, and any key closes it without
 touching your text. In VS Code, set **Editor: Accessibility Support** to **on** in Settings so
 WheelAI can read your selection; WheelAI tells you when it's off.
 
 ## Updates
 
 Release builds check GitHub every few hours, download a new version, verify it and install it
-over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu (the taskbar
-corner on Windows) and on the Home page. Turn this off in **Settings ▸ Updates**. Check by hand
-there, or with **Check for Updates…** in the menu.
+over the old one. WheelAI then restarts by itself once you've stepped away: its window is closed,
+nothing is running or half typed, and the keyboard and mouse have been still for two minutes. It
+comes back as it was, still paused if you paused it, and Home says which version you're on. To
+start the new version sooner, choose **Restart to Update** in the menu-bar menu (the taskbar corner
+on Windows) or on the Home page. Turn all this off in **Settings ▸ Updates**. Check by hand
+there, or with **Check for Updates…** in the menu: both show the download's progress. **Hide** puts
+the menu's progress away while the download carries on, and clicking the menu item brings it back.
 
-Updates replace only the app: your preferences, edited prompts and insights are kept.
+Updates replace only the app: your preferences, edited prompts, insights and history are kept.
 
 If macOS asks for Accessibility again after an update, WheelAI opens with the steps on Home:
 remove the old WheelAI from the Accessibility list, then click **Allow…** and switch it on.
@@ -214,10 +221,17 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
 
 - WheelAI reads text only when you run an action, and sends only that text and the action's
   instruction to the AI running it.
-- It keeps no history of your text and does no clipboard monitoring, keystroke logging or
-  analytics. The Insights page counts actions and AIs on this computer only, as ids and numbers per
+- For formatted text it uses the app's own Copy and Paste, then puts your clipboard back. The AI
+  sees the words and simple tags such as "list" and "bold"; link addresses stay on your computer.
+- **History** keeps the results WheelAI writes for 30 days, on your computer only, with the action,
+  the app and the time. It never keeps the text you selected, and an undone result is removed. The
+  file, `history.json`, isn't encrypted: like your documents, any program running under your
+  account can read it, and backups include it. Turn History off on its page to delete it and keep
+  nothing. Deleting can't reach copies in old backups. Uninstalling on Windows deletes it; on a
+  Mac, turn History off before you move WheelAI to the Trash.
+- It does no clipboard monitoring, keystroke logging or analytics. The Insights page counts actions and AIs on this computer only, as ids and numbers per
   day (`usage.json` beside the preferences), with the name and ID of each app you used WheelAI in.
-  The kind of text comes from the app, never from reading the text. It never keeps your text, the
+  The kind of text comes from the app, never from reading the text. Insights never keeps your text, the
   AI's answers, what you type, window titles, web addresses or the time of day. Switch off
   **Count which apps** to keep app names out (and forget those already counted), or switch
   counting off or clear it on that page.

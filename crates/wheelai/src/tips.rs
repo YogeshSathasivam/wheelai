@@ -2,7 +2,7 @@
 //! at a time, a new one each time the window opens. Also Orbit's replies to being tapped.
 use crate::mascot::{Cheer, Mood, orbit};
 use crate::ui::*;
-use crate::views::binding;
+use crate::views::{binding, keys, opener};
 use crate::{State, Tab};
 use rune::{El, Icon, LocalTime, SpringPair, Transition, col, el, text, tok::motion};
 
@@ -62,11 +62,12 @@ const TIPS: [Tip; 9] = [
     Tip {
         icon: &REPHRASE,
         title: "Rephrase in one go",
-        words: |s| {
-            format!(
+        words: |s| match binding(s, "rephrase") {
+            Some(k) => format!(
                 "Press {} to rephrase straight away, without the wheel.",
-                binding(s, "rephrase").join(" ")
-            )
+                k.join(" ")
+            ),
+            None => "Give Rephrase a shortcut to use it straight away, without the wheel.".into(),
         },
         open: None,
     },
@@ -103,6 +104,7 @@ fn hour() -> u32 {
 /// Orbit and a greeting, with the shortcut to remember. Tapping Orbit gets a reply.
 pub fn greeting(s: &State, p: Paint, mood: Mood) -> El {
     let (tapped, cheer) = boop(s.boops);
+    let (verb, caps) = opener(s, true);
     let tapped = if s.boop_at.is_some() { tapped } else { mood };
     line()
         .key("greeting")
@@ -117,8 +119,8 @@ pub fn greeting(s: &State, p: Paint, mood: Mood) -> El {
                 .child(
                     line()
                         .gap(6.)
-                        .child(note(p, "Select text in any app and press"))
-                        .child(keycaps(p, &binding(s, "wheel"))),
+                        .child(note(p, format!("Select text in any app and {verb}")))
+                        .children(keys(p, caps)),
                 ),
         )
 }

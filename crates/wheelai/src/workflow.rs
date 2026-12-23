@@ -1,8 +1,8 @@
 //! The rewrite flow: capture, choose, rewrite, replace and undo.
 use super::*;
-use crate::panel::Mode;
+use crate::panel::{Choices, Mode};
 use std::sync::atomic::Ordering;
-use wheelai_core::{Outcome, Start};
+use wheelai_core::{Edit, Outcome, Start};
 
 /// Text selected in WheelAI's own "Try it" field, which stands in for another app's selection.
 pub struct Local {
@@ -36,13 +36,46 @@ pub enum Stage {
     Note,
     /// A message with a step that solves it, shown long enough to take it.
     Fix,
+    /// An update on its way, shown until it's done or hidden.
+    Updating,
 }
 /// Actions allowed to drop details, as a summary does. They still cannot invent any.
-fn condense(id: &str) -> bool {
-    !matches!(
-        id,
-        "rephrase" | "grammar" | "professional" | "friendly" | "translate"
-    )
+/// How asking the AIs went.
+#[derive(Default)]
+struct Asked {
+    /// The answer and the AI it's from.
+    answer: Option<(Edit, ai::Kind)>,
+    errors: Vec<(ai::Kind, ai::Fault)>,
+    /// Each AI tried, how it went and how long it took: numbers for the Insights page.
+    tries: Vec<(ai::Kind, Result<(), ai::Why>, u64)>,
+}
+/// Asks each AI in turn until one answers. Only an AI that never answered hands over to the
+/// next; a rejected answer is final.
+fn ask_each<M>(
+    route: &[(ai::Kind, M)],
+    ask: impl Fn(ai::Kind, &M) -> Result<Edit, ai::Fault>,
+) -> Asked {
+    let mut asked = Asked::default();
+    for (kind, model) in route {
+        let began = Instant::now();
+        let reply = ask(*kind, model);
+        let ms = began.elapsed().as_millis() as u64;
+        let how = reply.as_ref().map(|_| ()).map_err(|e| e.why);
+        asked.tries.push((*kind, how, ms));
+        match reply {
+            Ok(a) => {
+                asked.answer = Some((a, *kind));
+                break;
+            }
+            Err(e) => {
+                asked.errors.push((*kind, e));
+                if !e.why.handover() {
+                    break;
+                }
+            }
+        }
+    }
+    asked
 }
 impl State {
     pub fn display(&mut self, mode: Mode) {
@@ -50,7 +83,6 @@ impl State {
     }
     /// Shows `mode`, taking the keyboard while the user picks, or when `hold`.
     fn present(&mut self, mode: Mode, hold: bool) {
-        let Some(overlay) = &self.overlay else { return };
         let stage = match mode {
             Mode::Floating => Stage::Floating,
             Mode::Wheel | Mode::Input(_) => Stage::Picking,
@@ -58,33 +90,15 @@ impl State {
             Mode::Done(..) => Stage::Done,
             Mode::Copy(_) | Mode::Failed(..) => Stage::Result,
             Mode::Message(_, Some(_)) => Stage::Fix,
+            Mode::Updating(_) => Stage::Updating,
             _ => Stage::Note,
         };
+        let before = std::mem::replace(&mut self.stage, stage);
+        let fresh = before == Stage::Hidden || stage == Stage::Floating;
+        self.since = Instant::now();
         let keys = stage == Stage::Picking || hold;
         let input = matches!(mode, Mode::Input(_));
-        let actions = self
-            .settings
-            .wheel
-            .iter()
-            .map(|id| (id.clone(), self.settings.name(id)))
-            .collect();
-        let blurbs = self
-            .settings
-            .wheel
-            .iter()
-            .map(|id| self.blurb(id))
-            .collect();
-        // Everything Search can find: every rewrite this build offers and the saved actions.
-        let library: Vec<_> = self
-            .settings
-            .actions()
-            .into_iter()
-            .filter(|(id, _)| self.settings.wheelable(id))
-            .map(|(id, name)| {
-                let blurb = self.blurb(&id);
-                (id, name, blurb)
-            })
-            .collect();
+        let choices = Choices::of(&self.settings, |id| self.blurb(id));
         let own = crate::ui::own_icons(&self.settings);
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
@@ -98,23 +112,26 @@ impl State {
         let undo_left = matches!(mode, Mode::Done(..))
             .then(|| rune::LiveText::new(crate::status::undo_words(undo)));
         self.undo_left = undo_left.clone();
-        let fresh = self.stage == Stage::Hidden || stage == Stage::Floating;
+        let Some(overlay) = self.hand_over(before) else {
+            return;
+        };
+        let edge = self.side();
         overlay.update(move |panel, tx| {
             tx.animated();
+            panel.edge = edge;
+            panel.away = false;
             if fresh {
                 panel.at = 0;
                 panel.turn = 0.;
             }
-            panel.actions = actions;
-            panel.blurbs = blurbs;
-            panel.library = library;
+            panel.offer(choices);
             panel.own = own;
             panel.phase = 0;
             panel.mode = mode;
             panel.list = list;
             panel.appearance = appearance;
             panel.recent = recent;
-            panel.input = TextEdit::new("");
+            panel.search_for("");
             panel.undo =
                 matches!(panel.mode, Mode::Done(..)).then(|| crate::status::undo_track(undo));
             panel.undo_left = undo_left;
@@ -122,14 +139,6 @@ impl State {
                 tx.focus("instruction", true)
             }
         });
-        if fresh {
-            let shift = if stage == Stage::Floating {
-                (-196., -196.)
-            } else {
-                (-220., -220.)
-            };
-            overlay.set_placement(Some(OverlayPlacement::AtPointer { offset: shift }));
-        }
         overlay.show();
         if keys {
             wheelai_platform::note_keys();
@@ -138,8 +147,6 @@ impl State {
             overlay.release_keys();
             wheelai_platform::return_keys()
         }
-        self.stage = stage;
-        self.since = Instant::now();
     }
     /// What an action does, for the wheel: a saved action's instruction, or a built-in's rewritten
     /// prompt, so the tag never describes a prompt that's no longer used. Translate keeps naming
@@ -172,13 +179,7 @@ impl State {
         self.display(Mode::Wheel)
     }
     pub fn hide(&mut self) {
-        if let Some(o) = &self.overlay
-            && self.stage != Stage::Hidden
-        {
-            o.release_keys();
-            wheelai_platform::return_keys();
-            o.fade_out(Duration::from_millis(140))
-        }
+        self.fade_shown();
         self.stage = Stage::Hidden;
         self.floating_visible = false;
     }
@@ -189,6 +190,11 @@ impl State {
     /// already be pressing Return or a digit, which would otherwise type over their selection.
     fn refuse(&mut self, msg: &str) {
         self.present(Mode::Message(msg.into(), crate::status::Fix::of(msg)), true)
+    }
+    /// Says why no AI took the action.
+    fn failed(&mut self, e: ai::Fault) {
+        let fix = e.why.settings().then_some(crate::status::Fix::Ai);
+        self.display(Mode::Message(e.words.into(), fix))
     }
     /// Takes the step a message offered.
     pub fn fix(&mut self, fix: crate::status::Fix) {
@@ -253,6 +259,8 @@ impl State {
             self.prewarm();
             self.wheel()
         } else {
+            // Its app starts while the selection's formatting is copied.
+            self.prewarm();
             self.run(id, "")
         }
     }
@@ -291,87 +299,112 @@ impl State {
                 return self.message(e);
             }
         };
-        let language = if id == "translate" && !input.trim().is_empty() {
-            input.trim()
-        } else if id == "translate" {
-            self.settings.language.as_str()
-        } else {
-            ""
-        };
-        self.doing = (id.to_string(), language.to_string());
-        if id == "translate" && !input.trim().is_empty() {
-            let lang = input.trim().to_string();
-            let mut p = self.settings.clone();
-            p.used_language(&lang);
-            if p != self.settings {
-                let _ = self.commit(p);
-            }
-        }
+        self.note_doing(id, input.trim());
         let route = match self.route() {
             Ok(r) => r,
             Err(e) => {
                 self.cancel();
-                return self.message(e);
+                return self.failed(e);
             }
         };
         self.count_start(&text);
+        if let Some(t) = &mut self.pending {
+            t.choose()
+        }
         let token = Arc::new(AtomicBool::new(false));
         self.job = Some(token.clone());
         let name = self.settings.name(id);
         self.display(Mode::Busy(id.to_string(), name));
         let h = self.handle();
-        let shrink = condense(id);
+        let shrink = wheelai_core::condenses(id);
+        // The bubble gave the keyboard back, so the app can now copy its selection, formatting
+        // and all. Off the main thread, as an app may take its time.
+        let pending = self.pending.take();
         std::thread::spawn(move || {
-            let mut answer = None;
-            let mut errors = vec![];
-            // Each AI tried, how it went and how long it took: numbers for the Insights page.
-            let mut tries = vec![];
-            for (kind, model) in &route {
-                let asked = Instant::now();
-                let reply = ai::rewrite(*kind, model, &instruction, &text, shrink, &token);
-                let ms = asked.elapsed().as_millis() as u64;
-                tries.push((*kind, reply.as_ref().map(|_| ()).map_err(|e| *e), ms));
-                match reply {
-                    Ok(a) => {
-                        answer = Some((a, *kind));
-                        break;
+            let mut rich = None;
+            if let Some(mut tx) = pending {
+                rich = tx.rich();
+                let token = token.clone();
+                h.update(move |s, _| {
+                    if s.running(&token) {
+                        s.pending = Some(tx)
                     }
-                    Err(e) => {
-                        errors.push((*kind, e));
-                        // Only an AI that never answered hands over; a rejected answer is final.
-                        if !ai::handover(e) {
-                            break;
-                        }
-                    }
-                }
+                });
             }
-            let answer = answer.ok_or_else(|| providers::last_word(&errors));
-            h.update(move |s, _| {
-                for (kind, e) in errors.into_iter().filter(|(_, e)| ai::handover(e)) {
-                    s.rest(kind, e)
-                }
-                s.count_ais(&tries);
-                if !s.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &token)) {
-                    return;
-                }
-                s.job = None;
-                match answer {
-                    // Say which AI stood in, so a backup at work is never a surprise.
-                    Ok((a, by)) => {
-                        let via = (s.preferred() != Some(by)).then_some(by);
-                        s.finish(a, via)
-                    }
-                    Err(e) => {
-                        s.count_failed(e);
-                        s.pending = None;
-                        s.local = None;
-                        s.message(e)
-                    }
-                }
+            let asked = ask_each(&route, |kind, model| {
+                ai::rewrite(
+                    kind,
+                    model,
+                    &instruction,
+                    &text,
+                    rich.as_ref(),
+                    shrink,
+                    &token,
+                )
             });
+            let formatted = rich.is_some();
+            h.update(move |s, _| s.answered(asked, formatted, &token));
         });
     }
-    fn finish(&mut self, answer: String, via: Option<ai::Kind>) {
+    /// Remembers what's running, to say what changed once it's done. A language typed for
+    /// Translate joins the recent ones.
+    fn note_doing(&mut self, id: &str, typed: &str) {
+        let language = match (id, typed) {
+            ("translate", "") => self.settings.language.clone(),
+            ("translate", typed) => typed.to_string(),
+            _ => String::new(),
+        };
+        self.doing = (id.to_string(), language);
+        if id == "translate" && !typed.is_empty() {
+            let mut p = self.settings.clone();
+            p.used_language(typed);
+            if p != self.settings {
+                let _ = self.commit(p);
+            }
+        }
+    }
+    /// What the AIs asked for the action `token` belongs to came back with. Unless it was
+    /// cancelled meanwhile, the answer goes in or the reason shows.
+    fn answered(&mut self, asked: Asked, formatted: bool, token: &Arc<AtomicBool>) {
+        let failed = asked
+            .answer
+            .is_none()
+            .then(|| providers::last_word(&asked.errors));
+        for (kind, e) in asked.errors.into_iter().filter(|(_, e)| e.why.handover()) {
+            self.rest(kind, e.why)
+        }
+        self.count_ais(&asked.tries);
+        if !self.running(token) {
+            return;
+        }
+        self.job = None;
+        if let Some((a, by)) = asked.answer {
+            if formatted && a.html.is_none() {
+                return self.unkept(a.text);
+            }
+            // Say which AI stood in, so a backup at work is never a surprise.
+            let via = (self.preferred() != Some(by)).then_some(by);
+            self.finish(a, via)
+        } else if let Some(e) = failed {
+            self.count_failed(e.why);
+            self.pending = None;
+            self.local = None;
+            self.failed(e)
+        }
+    }
+    /// Whether the action `token` belongs to is still the one under way.
+    fn running(&self, token: &Arc<AtomicBool>) -> bool {
+        self.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, token))
+    }
+    /// The AI damaged the formatting twice: the text stays as it was, and the words can be copied.
+    fn unkept(&mut self, words: String) {
+        let app = self.pending.take().and_then(|t| t.source().cloned());
+        self.keep_result(&words.as_str().into(), app.as_ref(), false);
+        self.count_offered(&words);
+        self.display(Mode::Failed("Couldn't keep the formatting".into(), words))
+    }
+    fn finish(&mut self, edit: Edit, via: Option<ai::Kind>) {
+        let answer = edit.text.clone();
         let seconds = self.settings.undo_seconds;
         let expiry = Instant::now() + Duration::from_secs(seconds);
         if let Some(Local { start, original }) = self.local.take() {
@@ -397,22 +430,45 @@ impl State {
             self.count_end(Outcome::Cancelled, None);
             return self.hide();
         };
+        let app = tx.source().cloned();
         if !tx.writable() {
+            self.keep_result(&edit, app.as_ref(), false);
             self.count_offered(&answer);
             return self.display(Mode::Copy(answer));
         }
         let done = self.done(tx.text(), &answer, via);
-        match tx.apply(&answer, seconds) {
-            Ok(u) => {
-                self.count_end(Outcome::Replaced, Some(&answer));
-                self.undo = Some(u);
-                self.display(done)
-            }
-            Err(e) => {
-                self.count_offered(&answer);
-                self.display(Mode::Failed(e.into(), answer))
-            }
-        }
+        // The app may take seconds to show the edit, so this waits elsewhere, and the bubble
+        // stays as it is. Nothing else starts meanwhile, and once written there's no stopping it.
+        let token = Arc::new(AtomicBool::new(false));
+        self.job = Some(token.clone());
+        let h = self.handle();
+        wheelai_platform::return_keys();
+        std::thread::spawn(move || {
+            let placed = if token.load(Ordering::Acquire) {
+                Err("Cancelled")
+            } else {
+                tx.apply(&edit, seconds)
+            };
+            h.update(move |s, _| {
+                let mine = s.running(&token);
+                if !mine && (placed.is_err() || s.stage != Stage::Hidden || s.job.is_some()) {
+                    return;
+                }
+                s.job = None;
+                s.keep_result(&edit, app.as_ref(), placed.is_ok());
+                match placed {
+                    Ok(u) => {
+                        s.count_end(Outcome::Replaced, Some(&answer));
+                        s.undo = Some(u);
+                        s.display(done)
+                    }
+                    Err(e) => {
+                        s.count_offered(&answer);
+                        s.display(Mode::Failed(e.into(), answer))
+                    }
+                }
+            });
+        });
     }
     #[cfg(test)]
     pub fn finish_for_test(&mut self, answer: &str) {
@@ -443,19 +499,38 @@ impl State {
                 return self.message("Text changed. Undo unavailable.");
             }
         }
-        if let Some(u) = self.undo.take()
-            && let Err(e) = u.restore()
-        {
-            return self.message(e);
-        }
-        if had {
-            self.count_undone()
-        }
-        self.hide()
+        self.hide();
+        let kept = self.last_kept();
+        let Some(u) = self.undo.take() else {
+            if had {
+                self.count_undone()
+            }
+            return;
+        };
+        let h = self.handle();
+        wheelai_platform::return_keys();
+        std::thread::spawn(move || {
+            let back = u.restore();
+            h.update(move |s, _| match back {
+                Ok(()) => {
+                    s.count_undone();
+                    if let Some(id) = kept {
+                        s.forget_result(id)
+                    }
+                }
+                // Something newer may be showing by now.
+                Err(e) if s.stage == Stage::Hidden => s.message(e),
+                Err(_) => {}
+            });
+        });
     }
     pub fn tick(&mut self) -> bool {
         self.show_glyph();
         self.save_usage(false);
+        self.restart_when_away();
+        if self.tend_history() {
+            return true;
+        }
         if self.recording_timeout() {
             return true;
         }
@@ -480,15 +555,26 @@ impl State {
             Stage::Picking => shown >= Duration::from_secs(45),
             _ => false,
         };
-        if expired {
+        if expired && !self.carrying() {
             self.cancel();
             return true;
         }
-        // The busy capsule's words move on the longer an action takes.
+        self.move_words(shown);
+        if self.stop_if_changed() {
+            return true;
+        }
+        if self.stage == Stage::Hidden {
+            self.say_update()
+        }
+        self.watch_selection();
+        false
+    }
+    /// The busy capsule's words move on the longer an action takes, and Undo's count down.
+    fn move_words(&mut self, shown: Duration) {
         if self.stage == Stage::Busy {
             let phase = crate::reaction::busy_phase(shown.as_secs_f32());
             if phase != self.busy_phase
-                && let Some(o) = &self.overlay
+                && let Some(o) = self.shown().cloned()
             {
                 self.busy_phase = phase;
                 o.update(move |p, tx| {
@@ -502,24 +588,41 @@ impl State {
             let rest = total.saturating_sub(shown).as_millis().div_ceil(1000) as u64;
             left.set(crate::status::undo_words(rest.max(1)));
         }
-        // Clicking elsewhere or editing the text closes the wheel; during a rewrite it cancels.
-        if matches!(self.stage, Stage::Picking | Stage::Busy)
-            && self.pending.as_ref().is_some_and(|t| !t.current())
-        {
-            let busy = self.stage == Stage::Busy;
-            self.cancel();
-            if busy {
-                self.message("Text changed. Rewrite cancelled.")
-            }
-            return true;
+    }
+    /// Clicking elsewhere or editing the text closes the wheel; during a rewrite it cancels.
+    /// Returns whether it did.
+    fn stop_if_changed(&mut self) -> bool {
+        let stopped = self
+            .pending
+            .as_ref()
+            .filter(|_| matches!(self.stage, Stage::Picking | Stage::Busy))
+            .and_then(|t| {
+                if t.late() {
+                    Some("Took too long. Rewrite cancelled.")
+                } else {
+                    (!t.current()).then_some("Text changed. Rewrite cancelled.")
+                }
+            });
+        let Some(why) = stopped else { return false };
+        let busy = self.stage == Stage::Busy;
+        self.cancel();
+        if busy {
+            self.message(why)
         }
+        true
+    }
+    /// Shows the floating button once a selection has stood still for the delay in Settings.
+    fn watch_selection(&mut self) {
         if self.paused
             || self.editor.busy()
             || !self.settings.floating
             || !self.settings.onboarding_done
-            || !matches!(self.stage, Stage::Hidden | Stage::Floating)
+            || !matches!(
+                self.stage,
+                Stage::Hidden | Stage::Floating | Stage::Updating
+            )
         {
-            return false;
+            return;
         }
         let selection = if wheelai_platform::dragging() {
             None
@@ -540,6 +643,7 @@ impl State {
             self.display(Mode::Floating);
             self.floating_visible = true;
         }
-        false
     }
 }
+#[cfg(test)]
+mod tests;

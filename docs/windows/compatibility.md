@@ -42,9 +42,13 @@ Checked on Windows 11 build 26300, x64, on 19 December 2026.
   and read back). R2 (`ValuePattern.SetValue`) is left out: it replaces the whole value, and R3
   already covers those fields.
 - **Held modifiers:** WheelAI waits up to 500 ms for Ctrl, Shift, Alt and Win to be released before
-  pasting. If they're still held, it reports "Edit uncertain. Check your text." and doesn't paste.
+  pasting. If they're still held, it reports "This app didn't take the edit" and doesn't paste.
 - **Clipboard:** if the clipboard's contents can't be saved and restored, WheelAI doesn't paste.
   It offers Copy instead.
+- **Formatting:** formatted text is read with a guarded Ctrl+C on the checked selection and pasted as
+  `HTML Format`. Written to match the macOS build, whose results are in
+  [docs/testing](../testing/README.md#formatting-app-by-app). **Not tried on Windows yet:** Teams,
+  Outlook, Word and the browsers need a round by hand, with Undo.
 - **Overlay focus:** Rune's panel window is made non-activating, and the shortcut's key-up is
   given back to the source app, so the selection survives.
 - **Store (UWP) apps** that don't expose a `TextPattern` fail closed.
@@ -75,14 +79,15 @@ Checked on Windows 11 build 26300, x64, on 19 December 2026.
 - **Shortcuts:** with a Chinese, Japanese or Korean input method, first run offers to move the
   wheel to Ctrl+Shift+Space. The binding changes only when the user accepts. Shortcuts re-register
   when the keyboard layout changes.
-- **Open at login:** offered only when `wheelai.exe` runs from `%LOCALAPPDATA%\Programs\WheelAI\`.
+- **Open at login:** offered only when `wheelai.exe` runs from `%LOCALAPPDATA%\Programs\WheelAI\`,
+  and turned on there when the first run ends.
 - **Exe resources:** done ahead of W5. `build.rs` embeds the icon, version info and the manifest;
   Rune embeds none of them by itself.
 - **Identifiers:** `app.wheelai.desktop` is the AppUserModelID, the single-instance name and the
   Uninstall key, so they all match what Rune's installer writes.
 - **Updates:** the updater stages the new zip in `%LOCALAPPDATA%\Programs\.WheelAI-update` and hands
-  it to Rune's installer (`--install-windows --payload`), which closes WheelAI, swaps the files and
-  relaunches it, instead of a rename-swap of its own. An unsigned install accepts an unsigned
+  it to Rune's installer (through `--update` in `setup.rs`), which closes WheelAI, swaps the files
+  and relaunches it, instead of a rename-swap of its own. If that fails, the old one is reopened. An unsigned install accepts an unsigned
   update (so the unsigned preview can update); a signed install only accepts an update signed by
   the same publisher.
 - **`install.ps1`:** installs only to `%LOCALAPPDATA%\Programs\WheelAI` (no `WHEELAI_DIR`), because
@@ -127,6 +132,12 @@ puts that app under Other.
 - What was added after 1.0, by hand on Windows 11: the wheel with Add and Search, the Create
   action dialog, editable prompts, the Insights page, the AI logos, the tray menu on a left click, and
   hiding the tray icon (L21–L23).
+- The bubble in its own window at the bottom of the mouse's screen: above the taskbar, shown and
+  auto-hidden, and that Undo, Cancel and Copy result leave typing in the person's app.
+- The bubble sliding in from the bottom or top and back, with and without Animation effects.
+- Dragging the bubble to the bottom, the top and another screen, also with the taskbar at the top:
+  the outlines line up with where it lands, and the app below keeps the foreground.
+- An update's progress in the bubble, the tray menu and Settings.
 - Each Windows id in the kinds table, on a real install, with the app showing under its kind.
 - Windows 11 arm64, 22H2, and two monitors at different scales.
 - 100 %, 150 % and 200 % scaling; a contrast theme; Animation effects and Transparency off.

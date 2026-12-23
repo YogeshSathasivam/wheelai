@@ -6,7 +6,7 @@
 //! The token stays in memory: never saved, shown or logged. `ant` renews it when it's close to
 //! expiring, so a token is reused for ten minutes at most, and once more after a refusal only if
 //! `ant` hands back a different one.
-use crate::{Check, Session};
+use crate::{Check, Fault, Session, Why, app, scratch};
 use std::{
     path::PathBuf,
     sync::{Mutex, atomic::AtomicBool},
@@ -14,39 +14,35 @@ use std::{
 };
 
 /// The message that hands the action on and offers the sign-in.
-pub const SIGNED_OUT: &str = "Sign in to Anthropic";
-/// Anthropic's Developer ID team, which its install script also requires.
-#[cfg(target_os = "macos")]
-const TEAM: &str = "Q6L2SF6YDW";
+pub const SIGNED_OUT: Fault = Why::SignedOut.say("Sign in to Anthropic");
 const KEEP: Duration = Duration::from_secs(600);
 
 static TOKEN: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 
-/// Anthropic's signed `ant`: the first of the places its installer and Homebrew use that holds
-/// Anthropic's build. Another program named `ant`, such as Apache Ant or a `go install` build,
-/// is passed over.
+/// Anthropic's `ant`, where its installer and Homebrew put it. Its install script requires the same
+/// Developer ID team.
+#[cfg(target_os = "macos")]
+const APP: app::App = app::App {
+    places: &[
+        "~/.local/bin/ant",
+        "/opt/homebrew/bin/ant",
+        "/usr/local/bin/ant",
+    ],
+    maker: app::Maker {
+        team: "Q6L2SF6YDW",
+        identifier: None,
+        publisher: "",
+    },
+    missing: Why::Missing.say("Install the ant app"),
+    unsigned: Why::Unsigned.say("ant signature verification failed"),
+};
+/// Anthropic's signed `ant`. Another program named `ant`, such as Apache Ant or a `go install`
+/// build, is passed over.
 fn binary() -> Check<PathBuf> {
     #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var_os("HOME").ok_or("Home unavailable")?;
-        let found: Vec<PathBuf> = [
-            PathBuf::from(home).join(".local/bin/ant"),
-            "/opt/homebrew/bin/ant".into(),
-            "/usr/local/bin/ant".into(),
-        ]
-        .into_iter()
-        .filter_map(|p| p.canonicalize().ok())
-        .collect();
-        if found.is_empty() {
-            return Err("Install the ant app");
-        }
-        found
-            .into_iter()
-            .find(|p| crate::signed_by(p, TEAM))
-            .ok_or("ant signature verification failed")
-    }
+    return APP.find_genuine();
     #[cfg(not(target_os = "macos"))]
-    Err("The Anthropic sign-in isn't available here yet")
+    Err(Why::Broken.say("The Anthropic sign-in isn't available here yet"))
 }
 
 /// The token from `ant`'s output: one line of printable characters, nothing else.
@@ -60,7 +56,7 @@ fn parse(out: &[u8]) -> Option<String> {
 /// Asks `ant` for the signed-in account's token, renewed if it's about to expire.
 fn fetch(cancel: &AtomicBool) -> Check<String> {
     let exe = binary()?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let args = ["auth", "print-credentials", "--access-token"];
     let (ok, out) = Session::new(&exe, 20, cancel)?.invoke_up_to(dir.path(), &args, "", 4096)?;
     if !ok {
@@ -98,14 +94,13 @@ fn forget() {
 /// no way to type a code here, `ant` finishes through the browser alone.
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let exe = binary()?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (ok, _) =
-        Session::new(&exe, 330, cancel)?
-            .signing_in()
-            .invoke(dir.path(), &["auth", "login"], "")?;
+    let done = app::sign_in(
+        Session::new(&exe, 330, cancel)?,
+        &["auth", "login"],
+        "Finish signing in in Terminal with ant auth login".into(),
+    );
     forget();
-    ok.then_some(())
-        .ok_or("Finish signing in in Terminal with ant auth login")
+    done
 }
 
 #[cfg(test)]

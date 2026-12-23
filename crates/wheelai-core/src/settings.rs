@@ -1,5 +1,7 @@
 use super::files::{ReadError, WriteError, read_capped, write_atomic};
-use super::{ACTIONS, LANGUAGE, OLD_WAY_S, check_prompt, default_prompt, tidy_prompt};
+use super::{
+    ACTIONS, HISTORY_DAYS, LANGUAGE, OLD_WAY_S, check_prompt, default_prompt, tidy_prompt,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -55,6 +57,8 @@ pub const ICONS: [&str; 14] = [
     "leaf",
     "hand-waving",
 ];
+/// Where Orbit's bubble can show: the middle of the screen's bottom or top.
+pub const SIDES: [&str; 2] = ["Bottom", "Top"];
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Preferences {
@@ -77,18 +81,31 @@ pub struct Preferences {
     pub list: bool,
     pub appearance: String,
     pub diagnostics: bool,
+    /// Whether WheelAI opens at login. The system decides; this follows what it reports, except
+    /// until the first run is over, when it's what to ask the system for then.
     pub login: bool,
     /// How much Orbit moves: `Lively`, `Calm` or `Minimal`. Left out of the file while Lively,
     /// so files from before it load, and are written, unchanged.
     #[serde(default = "lively", skip_serializing_if = "is_lively")]
     pub personality: String,
+    /// Which side of the screen Orbit's bubble shows at: one of [`SIDES`]. Left out of the file
+    /// while it's the bottom, so files from before it load, and are written, unchanged.
+    #[serde(default = "bottom", skip_serializing_if = "is_bottom")]
+    pub bubble: String,
     /// The AIs that run actions, in order: the first runs them and the others are backups,
-    /// used only when the ones above can't answer. Never empty once loaded.
+    /// used only when the ones above can't answer. Empty until one is found or added.
     #[serde(default)]
     pub ais: Vec<Ai>,
+    /// Whether to look for the AIs this computer already has, once, for someone new. Left out of
+    /// the file when it's done, so files from before it never start it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub find_ais: bool,
     /// Try the free AIs in the list before the ones that charge per use.
     #[serde(default, skip_serializing_if = "is_false")]
     pub free_first: bool,
+    /// Ask Codex for its faster answers, which use more of the ChatGPT plan.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fast_codex: bool,
     /// Files from before the ordered list name one AI, a model for each of the two, and
     /// whether the other is a backup. They're read into `ais` on load and not written again.
     #[serde(default, skip_serializing)]
@@ -119,6 +136,15 @@ pub struct Preferences {
     /// Whether WheelAI shows in the menu bar or system tray. Left out of the file while it does.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub menu_icon: bool,
+    /// Keep results on this computer for the History page. Left out of the file while on.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub keep_history: bool,
+    /// How many days they're kept: one of [`HISTORY_DAYS`]. Left out of the file while it's 30.
+    #[serde(default = "month", skip_serializing_if = "is_month")]
+    pub history_days: u64,
+    /// Whether Home still has to say that results are kept. Left out of the file until it has.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub history_note: bool,
 }
 fn yes() -> bool {
     true
@@ -128,6 +154,12 @@ fn lively() -> String {
 }
 fn is_lively(p: &String) -> bool {
     p == "Lively"
+}
+fn bottom() -> String {
+    SIDES[0].into()
+}
+fn is_bottom(side: &String) -> bool {
+    side == SIDES[0]
 }
 fn is_false(b: &bool) -> bool {
     !b
@@ -140,6 +172,12 @@ fn old_way() -> u64 {
 }
 fn is_old_way(s: &u64) -> bool {
     *s == OLD_WAY_S
+}
+fn month() -> u64 {
+    30
+}
+fn is_month(days: &u64) -> bool {
+    *days == month()
 }
 /// One AI in the ordered list and the model chosen for it.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -207,10 +245,13 @@ impl Default for Preferences {
             list: false,
             appearance: "System".into(),
             personality: lively(),
+            bubble: bottom(),
             diagnostics: false,
-            login: false,
-            ais: vec![Ai::new("codex"), Ai::new("copilot")],
+            login: true,
+            ais: vec![],
+            find_ais: true,
             free_first: false,
+            fast_codex: false,
             provider: None,
             codex_model: None,
             copilot_model: None,
@@ -221,6 +262,9 @@ impl Default for Preferences {
             count_apps: true,
             old_way_s: OLD_WAY_S,
             menu_icon: true,
+            keep_history: true,
+            history_days: month(),
+            history_note: true,
         }
     }
 }
@@ -368,6 +412,8 @@ impl Preferences {
             || !self.old_way_s.is_multiple_of(5)
             || !matches!(self.appearance.as_str(), "System" | "Dark" | "Light")
             || !matches!(self.personality.as_str(), "Lively" | "Calm" | "Minimal")
+            || !HISTORY_DAYS.contains(&self.history_days)
+            || !SIDES.contains(&self.bubble.as_str())
             || (!self.language.is_empty() && !language(&self.language))
             || self.recent_languages.len() > 4
             || !self.recent_languages.iter().all(|l| language(l))
@@ -385,8 +431,7 @@ impl Preferences {
             return Err("Check preference limits");
         }
         let mut seen = HashSet::new();
-        if self.ais.is_empty()
-            || self.ais.len() > MOST_AIS
+        if self.ais.len() > MOST_AIS
             || self
                 .ais
                 .iter()
@@ -447,20 +492,31 @@ impl Preferences {
         };
         let mut value: Self = serde_json::from_slice(&data)
             .map_err(|_| "Invalid preferences. Original file preserved.")?;
-        value.upgrade()?;
+        // An empty list is a choice; a missing one is a file from before the list.
+        #[derive(Deserialize)]
+        struct Listed {
+            ais: Option<serde::de::IgnoredAny>,
+        }
+        let listed: Listed = serde_json::from_slice(&data)
+            .map_err(|_| "Invalid preferences. Original file preserved.")?;
+        value.upgrade(listed.ais.is_some())?;
         value.upgrade_wheel();
+        // Some development builds could also put the bubble at the sides of the screen.
+        if matches!(value.bubble.as_str(), "Left" | "Right") {
+            value.bubble = bottom()
+        }
         value.validate()?;
         Ok(value)
     }
     /// Reads the settings of files from before the ordered AI list into it: the chosen AI
     /// first, then the other when it was the backup. Nothing is lost, and the next save writes
     /// only the list.
-    fn upgrade(&mut self) -> Check<()> {
+    fn upgrade(&mut self, listed: bool) -> Check<()> {
         let provider = self.provider.take();
         let codex = self.codex_model.take().unwrap_or_default();
         let copilot = self.copilot_model.take().unwrap_or_default();
         let fallback = self.fallback.take().unwrap_or(true);
-        if !self.ais.is_empty() {
+        if listed {
             return Ok(());
         }
         if !model_id(&codex) || !model_id(&copilot) {

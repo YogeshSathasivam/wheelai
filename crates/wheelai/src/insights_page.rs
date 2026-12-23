@@ -3,8 +3,8 @@
 use super::*;
 use crate::mascot::{Mood, orbit};
 use crate::ui::*;
-use rune::{Align, Color, El, Tx, col, el, icon, row, text};
-use wheelai_core::{Act, Day, OLD_WAY_S, Unread, day_key, day_number, month_of, weekday};
+use rune::{Align, Color, El, Tx, col, el, row, text};
+use wheelai_core::{Act, Day, OLD_WAY_S, Unread, day_key, day_number, month_short};
 
 /// The periods the page shows, and how many days each covers.
 pub const SPANS: [(&str, Option<i64>); 3] = [
@@ -12,30 +12,8 @@ pub const SPANS: [(&str, Option<i64>); 3] = [
     ("30 days", Some(30)),
     ("All time", None),
 ];
-const FEWEST_WEEKS: i64 = 16;
-const MOST_WEEKS: i64 = 53;
-/// The page's width less the calendar's: the page's margins, the card's padding and the weekday
-/// names.
-const BESIDE: f32 = 64. + 28. + NAMES_W;
-/// A calendar square and the room between squares.
-const CELL: f32 = 13.;
-const STEP: f32 = 17.;
-/// Room for the weekday names beside the calendar.
-const NAMES_W: f32 = 36.;
 const BAR_W: f32 = 140.;
 const CONFIRM: &str = "Click Clear again to confirm";
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-const DAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
 
 /// `width` is the page's own, margins included: the room beside the sidebar, up to `PAGE_MAX`.
 pub fn page(s: &State, p: Paint, width: f32) -> Page {
@@ -66,7 +44,7 @@ pub fn page(s: &State, p: Paint, width: f32) -> Page {
     }
     page = page
         .child(summary(s, p, &span))
-        .child(streak(s, p, &today, width));
+        .child(insights_streak::card(s, p, &today, width));
     if span.runs() == 0 {
         page = page.child(group(
             p,
@@ -93,7 +71,7 @@ pub fn page(s: &State, p: Paint, width: f32) -> Page {
 fn period(s: &State, p: Paint) -> El {
     let since = day_number(&s.tally.stats.since).map_or(String::new(), |n| {
         let (_, m, d) = civil(n);
-        format!("Counted since {d} {}", MONTHS[m as usize - 1])
+        format!("Counted since {d} {}", month_short(m))
     });
     line().child(note(p, since).grow(1.)).child(segmented(
         p,
@@ -104,7 +82,7 @@ fn period(s: &State, p: Paint) -> El {
     ))
 }
 /// The day and month of a day number.
-fn civil(n: i64) -> (i64, u32, u32) {
+pub fn civil(n: i64) -> (i64, u32, u32) {
     let key = day_key(n);
     let num = |r: std::ops::Range<usize>| key[r].parse().unwrap_or(1);
     (num(0..4) as i64, num(5..7), num(8..10))
@@ -165,7 +143,7 @@ fn summary(s: &State, p: Paint, d: &Day) -> El {
     }
     group(p, "summary", "", rows)
 }
-fn figure(p: Paint, value: String, what: &str) -> El {
+pub fn figure(p: Paint, value: String, what: &str) -> El {
     tinted(p, value, what, p.t.text)
 }
 /// A figure whose value is drawn in `color`.
@@ -178,168 +156,8 @@ fn tinted(p: Paint, value: String, what: &str, color: Color) -> El {
         .child(text(what.to_string()).font(SMALL).color(p.t.text_secondary))
 }
 
-/// The run of days in three figures, then a calendar as wide as the card, shaded by actions used,
-/// with the busiest day and a key.
-fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
-    // As many weeks as fit at about STEP each; the columns then share the width exactly.
-    let weeks_shown =
-        (((width - BESIDE + STEP - CELL) / STEP).floor() as i64).clamp(FEWEST_WEEKS, MOST_WEEKS);
-    let (current, best) = s.tally.stats.streak(today);
-    let Some(now) = day_number(today) else {
-        return el();
-    };
-    let first = now - weekday(now) as i64 - (weeks_shown - 1) * 7;
-    let months_shown = (weeks_shown * 7 + 15) / 30;
-    let daily = s.tally.stats.daily(today, now - first + 1);
-    let most = daily.iter().copied().max().unwrap_or(0).max(1);
-    let active = daily.iter().filter(|n| **n > 0).count() as u32;
-    // Four steps against the busiest day: none, a few, some, many.
-    let shade = |count: u32| {
-        if count == 0 {
-            p.t.control_track
-        } else {
-            let step = (count * 3).div_ceil(most).clamp(1, 3) as f32;
-            p.accent.alpha(0.25 + 0.25 * step)
-        }
-    };
-    let days = |n: u32| format!("{n} {}", plural(n, "day", "days"));
-    let chip = el()
-        .size(36., 36.)
-        .radius(18.)
-        .center()
-        .fill(if current > 0 {
-            p.warn.alpha(if p.dark { 0.2 } else { 0.16 })
-        } else {
-            p.t.control_track
-        })
-        .a11y_hidden()
-        .child(icon(&FIRE, 18.).color(if current > 0 {
-            p.warn
-        } else {
-            p.t.text_secondary
-        }));
-    let figures = row()
-        .gap(16.)
-        .center_y()
-        .child(chip)
-        .child(figure(p, days(current), "current streak"))
-        .child(divider(p))
-        .child(figure(p, days(best), "best streak"))
-        .child(divider(p))
-        .child(figure(
-            p,
-            days(active),
-            &format!("active in {months_shown} months"),
-        ));
-    let ended = (current == 0).then(|| match daily.iter().rposition(|n| *n > 0) {
-        Some(i) => format!(
-            "Your streak ended {}. Run an action today to start again.",
-            DAYS[weekday(first + i as i64) as usize]
-        ),
-        None => "Run an action today to start a streak.".into(),
-    });
-
-    let mut months = row().h(14.).gap(STEP - CELL).grow(1.).a11y_hidden();
-    let mut weeks = row().gap(STEP - CELL).grow(1.);
-    for w in 0..weeks_shown {
-        let start = first + w * 7;
-        // A month is named where it starts; the first column only when the next month is
-        // three weeks off, so the two names don't overlap.
-        let starts = month_of(start) != month_of(start - 7);
-        let first_named = w == 0 && (1..3).all(|k| month_of(start + 7 * k) == month_of(start));
-        // Each name sits in its week's column and runs over the next ones.
-        let mut month = el().grow(1.).flex_basis(0.).min_w(0.).h(14.);
-        if starts || first_named {
-            month = month.child(
-                text(MONTHS[month_of(start) as usize - 1])
-                    .font(SMALL)
-                    .color(p.t.text_secondary)
-                    .absolute(0., 0.),
-            )
-        }
-        months = months.child(month);
-        let mut col_days = col().gap(STEP - CELL).grow(1.).flex_basis(0.).min_w(0.);
-        for d in 0..7 {
-            let n = start + d;
-            let count = daily.get((n - first) as usize).copied().unwrap_or(0);
-            let mut cell = el().w_full().h(CELL).radius(3.);
-            cell = if n > now {
-                cell.fill(rune::Color::TRANSPARENT)
-            } else {
-                cell.fill(shade(count))
-            };
-            if n == now {
-                cell = cell.border(1.5, p.t.text)
-            }
-            col_days = col_days.child(cell)
-        }
-        weeks = weeks.child(col_days)
-    }
-    // Monday, Wednesday and Friday, as calendars label them.
-    let mut names = col().gap(STEP - CELL).a11y_hidden();
-    for (d, day) in DAYS.iter().enumerate() {
-        let name = if d % 2 == 0 && d < 6 { &day[..3] } else { "" };
-        names = names.child(
-            el().h(CELL)
-                .center_y()
-                .child(text(name).font(SMALL).color(p.t.text_secondary)),
-        )
-    }
-    let (busiest, busy) = daily
-        .iter()
-        .enumerate()
-        .max_by_key(|(i, n)| (**n, *i))
-        .map_or((now, 0), |(i, n)| (first + i as i64, *n));
-    let busiest_words = if busy > 0 {
-        let (_, m, d) = civil(busiest);
-        format!(
-            "Busiest day: {} {d} {}, {busy} {}",
-            DAYS[weekday(busiest) as usize],
-            MONTHS[m as usize - 1],
-            plural(busy, "action", "actions")
-        )
-    } else {
-        "No actions yet".into()
-    };
-    let mut key = row()
-        .gap(4.)
-        .center_y()
-        .a11y_hidden()
-        .child(text("Less").font(SMALL).color(p.t.text_secondary).mr(4.));
-    for c in [0, 1, most.div_ceil(2).max(2), most.max(3)] {
-        key = key.child(el().size(CELL - 2., CELL - 2.).radius(3.).fill(shade(c)))
-    }
-    key = key.child(text("More").font(SMALL).color(p.t.text_secondary).ml(4.));
-    let calendar = col()
-        .gap(6.)
-        .role("img")
-        .label(format!(
-            "Actions each day for the last {months_shown} months. {busiest_words}"
-        ))
-        .child(row().child(el().w(NAMES_W)).child(months))
-        .child(row().child(names.w(NAMES_W)).child(weeks.a11y_hidden()));
-    let mut top = col().px(14.).py(12.).gap(8.).child(figures);
-    if let Some(e) = ended {
-        top = top.child(note(p, e))
-    }
-    group(
-        p,
-        "streak",
-        "Streak",
-        [
-            top,
-            col().px(14.).py(12.).gap(10.).child(calendar).child(
-                row()
-                    .gap(12.)
-                    .center_y()
-                    .child(note(p, busiest_words).grow(1.).shrink())
-                    .child(key),
-            ),
-        ],
-    )
-}
 /// A thin upright line between figures.
-fn divider(p: Paint) -> El {
+pub fn divider(p: Paint) -> El {
     el().w(1.).h(28.).fill(p.t.separator).a11y_hidden()
 }
 
@@ -478,7 +296,7 @@ fn keep(s: &State, p: Paint) -> El {
         p,
         "Keep insights on this computer",
         if on {
-            "Counts only. Your text, the AI's answers and what you type are never kept."
+            "Counts only. Insights never keeps your text, the AI's answers or what you type."
         } else {
             "Off: nothing new is counted. What's here stays until you clear it."
         },
@@ -493,8 +311,7 @@ fn keep(s: &State, p: Paint) -> El {
         "Starts counting again from today.",
         danger(p, "Clear…", |s: &mut State, _: &mut Tx| {
             if s.status == CONFIRM {
-                s.clear_usage();
-                s.status = "Insights cleared".into()
+                s.status = s.clear_usage().err().unwrap_or("Insights cleared").into()
             } else {
                 s.status = CONFIRM.into()
             }
@@ -542,7 +359,7 @@ pub(crate) fn action_name(s: &State, id: &str) -> String {
         name
     }
 }
-fn plural(n: u32, one: &'static str, many: &'static str) -> &'static str {
+pub fn plural(n: u32, one: &'static str, many: &'static str) -> &'static str {
     if n == 1 { one } else { many }
 }
 fn times(n: u32) -> String {

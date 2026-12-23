@@ -1,10 +1,10 @@
 //! Actions ▸ Your wheel: a model of the wheel beside the list of its actions, in order, which
 //! you drag or move with the keys to rearrange, and remove from.
 use super::*;
-use crate::mascot::{Mood, angle, orbit};
+use crate::mascot::{Mood, angle, ink, orbit};
 use crate::reorder::{self, List, Reorder};
 use crate::ui::*;
-use rune::{El, TextStyle, col, el, icon, oklch, row, text};
+use rune::{El, TextStyle, col, el, icon, row, text};
 use wheelai_core::{Check, Preferences, WHEEL_MAX};
 
 const PLATE: f32 = 264.;
@@ -60,7 +60,7 @@ pub fn section(s: &State, p: Paint) -> El {
 fn model(s: &State, wheel: &[String], pick: usize) -> El {
     let own = own_icons(&s.settings);
     let c = PLATE / 2.;
-    let ink = oklch(0.29, 0.042, 224.);
+    let ink = ink();
     let n = wheel.len() + 2;
     let names: Vec<String> = wheel.iter().map(|id| s.settings.name(id)).collect();
     let mut disc = el()
@@ -124,7 +124,7 @@ fn list(s: &State, p: Paint, wheel: &[String]) -> El {
         let e = entry(s, p, id, (at, of), &own);
         rows = rows.child(match s.reorder {
             Some(r) if Reorder::shown_at(s.reorder, List::Wheel) == Some(at) => {
-                reorder::lifted(p, e, r, ROW)
+                reorder::lifted(p, e, r)
             }
             _ => e,
         })
@@ -253,7 +253,7 @@ impl State {
     /// Follows a drag on the handle of the wheel's action at place `at`.
     fn drag_wheel(&mut self, at: usize, d: &rune::Drag) -> bool {
         let of = self.settings.wheel.len();
-        let step = reorder::follow(&mut self.reorder, List::Wheel, at, of, ROW, d);
+        let step = reorder::follow(&mut self.reorder, List::Wheel, at, &vec![ROW; of], d);
         if let Some((from, to)) = step.landed {
             let id = self.settings.wheel[from].clone();
             self.edit_wheel(|p| {

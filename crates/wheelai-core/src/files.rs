@@ -1,6 +1,11 @@
-//! Reading and writing WheelAI's own JSON files (preferences and usage) safely: never through a
-//! link, never more than 1 MiB, and replaced whole or not at all.
-use std::{fs, io::Write, path::Path};
+//! Reading and writing WheelAI's own JSON files (preferences, usage and history) safely: never
+//! through a link, never more than 1 MiB, and replaced whole or not at all.
+use serde::{Deserialize, de::DeserializeOwned};
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::Path,
+};
 
 /// The largest file WheelAI reads or writes.
 pub const FILE_MAX: u64 = 1_048_576;
@@ -14,14 +19,47 @@ pub enum ReadError {
 }
 /// The file's bytes, or `None` when there's no file yet.
 pub fn read_capped(path: &Path) -> Result<Option<Vec<u8>>, ReadError> {
-    if !path.try_exists().map_err(|_| ReadError::Unreadable)? {
-        return Ok(None);
-    }
-    let meta = fs::symlink_metadata(path).map_err(|_| ReadError::Unreadable)?;
+    // Of the path itself, not what it points to: a broken link is a link, not a missing file.
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(ReadError::Unreadable),
+    };
     if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > FILE_MAX {
         return Err(ReadError::Unsafe);
     }
     fs::read(path).map(Some).map_err(|_| ReadError::Unreadable)
+}
+
+/// Why a file with a version in it wasn't loaded.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unread {
+    /// Damaged, a link, too big, or not valid: left as it is.
+    Damaged,
+    /// Written by a newer WheelAI: left as it is, so that one gets it back whole.
+    Newer,
+}
+/// What a file of `version` or older holds, or `None` when there's no file yet. One that can't be
+/// used is left exactly as it is.
+pub(crate) fn read_versioned<T: DeserializeOwned>(
+    path: &Path,
+    version: u8,
+) -> Result<Option<T>, Unread> {
+    let Some(data) = read_capped(path).map_err(|_| Unread::Damaged)? else {
+        return Ok(None);
+    };
+    // The version first, so a newer file is told apart from a damaged one.
+    #[derive(Deserialize)]
+    struct Probe {
+        version: u8,
+    }
+    let probe: Probe = serde_json::from_slice(&data).map_err(|_| Unread::Damaged)?;
+    if probe.version > version {
+        return Err(Unread::Newer);
+    }
+    serde_json::from_slice(&data)
+        .map(Some)
+        .map_err(|_| Unread::Damaged)
 }
 
 /// Which step of a write failed.

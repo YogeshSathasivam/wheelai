@@ -96,6 +96,33 @@ fn window_of(w: &Worker, element: &IUIAutomationElement) -> Option<HWND> {
     }
     None
 }
+/// Whether the web page `element` is on, or one that page is in, has an address that passes.
+/// Browsers give a page's address as the value of its document.
+pub(super) fn in_page(
+    w: &Worker,
+    element: &IUIAutomationElement,
+    test: impl Fn(&str) -> bool,
+) -> bool {
+    let Ok(walker) = (unsafe { w.uia.ControlViewWalker() }) else {
+        return false;
+    };
+    let mut at = element.clone();
+    for _ in 0..64 {
+        let page = unsafe { at.CurrentControlType() } == Ok(UIA_DocumentControlTypeId);
+        let address = || unsafe {
+            at.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .and_then(|v| v.CurrentValue())
+        };
+        if page && address().is_ok_and(|a| test(&String::from_utf16_lossy(&a))) {
+            return true;
+        }
+        let Ok(up) = (unsafe { walker.GetParentElement(&at) }) else {
+            return false;
+        };
+        at = up
+    }
+    false
+}
 pub(super) fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
     let Ok(sa) = (unsafe { element.GetRuntimeId() }) else {
         return vec![];
@@ -197,6 +224,33 @@ fn nothing(classes: &str, label: &str, pattern: &IUIAutomationTextPattern) -> &'
     }
 }
 
+/// The one passage selected in the field.
+fn selected(
+    classes: &str,
+    label: &str,
+    pattern: &IUIAutomationTextPattern,
+) -> Check<IUIAutomationTextRange> {
+    let ranges = unsafe { pattern.GetSelection() }.map_err(|_| nothing(classes, label, pattern))?;
+    match unsafe { ranges.Length() }.unwrap_or(0) {
+        0 => return Err(nothing(classes, label, pattern)),
+        1 => {}
+        _ => return Err("Select one passage"),
+    }
+    let range = unsafe { ranges.GetElement(0) }.map_err(|_| nothing(classes, label, pattern))?;
+    let empty = unsafe {
+        range.CompareEndpoints(
+            TextPatternRangeEndpoint_Start,
+            &range,
+            TextPatternRangeEndpoint_End,
+        )
+    }
+    .map_err(|_| nothing(classes, label, pattern))?
+        == 0;
+    if empty {
+        return Err(nothing(classes, label, pattern));
+    }
+    Ok(range)
+}
 /// Every check, in order, up to the selected text.
 pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Found> {
     let src = unsafe { GetForegroundWindow() };
@@ -244,26 +298,7 @@ pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Foun
     if !unsafe { element.CurrentIsEnabled() }.is_ok_and(|e| e.as_bool()) {
         return Err(NOT_EDITABLE);
     }
-    let ranges =
-        unsafe { pattern.GetSelection() }.map_err(|_| nothing(&classes, &label, &pattern))?;
-    match unsafe { ranges.Length() }.unwrap_or(0) {
-        0 => return Err(nothing(&classes, &label, &pattern)),
-        1 => {}
-        _ => return Err("Select one passage"),
-    }
-    let range = unsafe { ranges.GetElement(0) }.map_err(|_| nothing(&classes, &label, &pattern))?;
-    let empty = unsafe {
-        range.CompareEndpoints(
-            TextPatternRangeEndpoint_Start,
-            &range,
-            TextPatternRangeEndpoint_End,
-        )
-    }
-    .map_err(|_| nothing(&classes, &label, &pattern))?
-        == 0;
-    if empty {
-        return Err(nothing(&classes, &label, &pattern));
-    }
+    let range = selected(&classes, &label, &pattern)?;
     let writable = writable(&element, &range);
     if !writable && unsafe { element.CurrentControlType() } == Ok(UIA_DocumentControlTypeId) {
         // A page or document that can't be edited, as opposed to a read-only field.
@@ -357,6 +392,7 @@ pub(super) fn capture(w: &mut Worker, excluded: &[String]) -> Check<Captured> {
         rung,
         before,
         after,
+        copied: None,
     });
     Ok((id, content, f.writable, src, f.app))
 }

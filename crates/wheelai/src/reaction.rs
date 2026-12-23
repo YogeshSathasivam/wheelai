@@ -1,6 +1,6 @@
 //! What each action means to the person using it: a line on the wheel, the words while it
 //! runs, what changed once it's done, and how Orbit celebrates. Worked out on this Mac from the
-//! text before and after, which is never kept or logged.
+//! text before and after, which isn't kept for this or logged.
 use crate::mascot::{Cheer, Mood};
 
 /// A line under an action's name on the wheel, so new users learn what it does. An `instruction`
@@ -132,9 +132,8 @@ pub fn mood(msg: &str) -> Mood {
     match msg {
         "WheelAI paused" => Mood::Sleepy,
         "WheelAI resumed" | "WheelAI is up to date" => Mood::Happy,
-        "Checking for updates…" => Mood::Thinking,
         _ if msg.ends_with(crate::update::RESTART) => Mood::Happy,
-        _ if msg.starts_with("Already looks good") => Mood::Happy,
+        wheelai_core::UNCHANGED => Mood::Happy,
         // Nothing went wrong: there was nothing to work on, or the text moved underneath.
         _ if msg.starts_with("Select")
             || msg.starts_with("Text changed")

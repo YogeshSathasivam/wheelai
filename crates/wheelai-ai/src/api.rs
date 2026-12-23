@@ -11,7 +11,7 @@
 mod catalog;
 
 use crate::place::{self, Place};
-use crate::{Account, Check, Kind, Model, RULES, Usage, ant, cost, keys, net, reply};
+use crate::{Account, Check, Fault, Kind, Model, Usage, Why, ant, cost, keys, net, reply};
 use catalog::{models, strict};
 use serde_json::{Value, json};
 use std::sync::{Mutex, atomic::AtomicBool};
@@ -23,31 +23,32 @@ static FREE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// What the user reads when this AI can't run an action. Fixed per AI, so no provider text is
 /// ever shown.
 struct Words {
-    missing: &'static str,
-    refused: &'static str,
-    limit: &'static str,
-    credit: &'static str,
-    offline: &'static str,
-    busy: &'static str,
-    failed: &'static str,
+    missing: Fault,
+    refused: Fault,
+    limit: Fault,
+    credit: Fault,
+    offline: Fault,
+    busy: Fault,
+    failed: Fault,
 }
 macro_rules! words {
     ($name:literal, $missing:expr, $refused:expr) => {
         Words {
             missing: $missing,
             refused: $refused,
-            limit: concat!($name, " limit reached. Try again later."),
-            credit: concat!($name, " is out of credit"),
-            offline: concat!($name, " is unreachable. Check your connection."),
-            busy: concat!($name, " is busy. Try again soon."),
-            failed: concat!($name, " could not finish. Try again."),
+            limit: Why::Limit.say(concat!($name, " limit reached. Try again later.")),
+            credit: Why::NoCredit.say(concat!($name, " is out of credit")),
+            offline: Why::Unreachable
+                .say(concat!($name, " is unreachable. Check your connection.")),
+            busy: Why::Busy.say(concat!($name, " is busy. Try again soon.")),
+            failed: Why::Unfinished.say(concat!($name, " could not finish. Try again.")),
         }
     };
     ($name:literal) => {
         words!(
             $name,
-            concat!("Add your ", $name, " key"),
-            concat!("Your ", $name, " key was refused")
+            Why::NoKey.say(concat!("Add your ", $name, " key")),
+            Why::KeyRefused.say(concat!("Your ", $name, " key was refused"))
         )
     };
 }
@@ -55,30 +56,34 @@ fn words(kind: Kind) -> Words {
     match kind {
         Kind::OpenRouter => words!(
             "OpenRouter",
-            "Sign in to OpenRouter",
-            "Sign in to OpenRouter again"
+            Why::SignedOut.say("Sign in to OpenRouter"),
+            Why::SignedOut.say("Sign in to OpenRouter again")
         ),
         Kind::Groq => words!("Groq"),
         Kind::Gemini => words!("Gemini"),
         Kind::Anthropic => words!("Anthropic"),
-        Kind::AnthropicSignIn => words!("Anthropic", ant::SIGNED_OUT, "Sign in to Anthropic again"),
+        Kind::AnthropicSignIn => words!(
+            "Anthropic",
+            ant::SIGNED_OUT,
+            Why::SignedOut.say("Sign in to Anthropic again")
+        ),
         Kind::Mistral => words!("Mistral"),
         Kind::DeepSeek => words!("DeepSeek"),
         Kind::Xai => words!("xAI"),
         Kind::Azure => words!(
             "Azure OpenAI",
-            "Add your Azure OpenAI details",
-            "Your Azure OpenAI key was refused"
+            Why::NoKey.say("Add your Azure OpenAI details"),
+            Why::KeyRefused.say("Your Azure OpenAI key was refused")
         ),
         Kind::Cloudflare => words!(
             "Cloudflare",
-            "Add your Cloudflare details",
-            "Your Cloudflare key was refused"
+            Why::NoKey.say("Add your Cloudflare details"),
+            Why::KeyRefused.say("Your Cloudflare key was refused")
         ),
         Kind::Compatible => words!(
             "Your service",
-            "Add your service's details",
-            "Your service's key was refused"
+            Why::NoKey.say("Add your service's details"),
+            Why::KeyRefused.say("Your service's key was refused")
         ),
         _ => words!("OpenAI"),
     }
@@ -217,7 +222,7 @@ fn send(
     let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let url = format!("{}{path}", c.base);
     match net::request(&url, &h, body, seconds, limit, cancel) {
-        Err(net::OFFLINE) => Err(words(c.kind).offline),
+        Err(e) if e == net::OFFLINE => Err(words(c.kind).offline),
         r => r,
     }
 }
@@ -235,7 +240,7 @@ fn judge(c: &Client, r: net::Response) -> Check<Value> {
     }
 }
 /// A refusal is a bad key, or a good one on an account with no credit left, as xAI says.
-fn refusal(body: &[u8], w: &Words) -> &'static str {
+fn refusal(body: &[u8], w: &Words) -> Fault {
     let text = String::from_utf8_lossy(body).to_ascii_lowercase();
     if ["credits", "balance", "billing"]
         .iter()
@@ -248,7 +253,7 @@ fn refusal(body: &[u8], w: &Words) -> &'static str {
 }
 /// A 429 is a daily quota or used-up credit, which lasts, or a per-minute limit, which passes.
 /// The reply is only searched for these words; it's never shown or logged.
-fn rate(body: &[u8], w: &Words) -> &'static str {
+fn rate(body: &[u8], w: &Words) -> Fault {
     let text = String::from_utf8_lossy(body).to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|x| text.contains(x));
     if has(&["per-day", "per day", "per_day", "perday", "daily"]) {
@@ -320,6 +325,7 @@ fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
             detail: String::new(),
             cost: cost(id),
             efforts: vec![],
+            fast: false,
         }],
         None => models(wire(kind), &list),
     };
@@ -357,7 +363,7 @@ pub fn add_key(
 ) -> Check<Account> {
     let key = key.trim();
     if !keys::valid(key) {
-        return Err("That doesn't look like a key");
+        return Err("That doesn't look like a key".into());
     }
     let place = match kind.ask() {
         Some(_) => Some(place::parse(kind, address, model)?),
@@ -366,16 +372,33 @@ pub fn add_key(
     let named = place.as_ref().is_some_and(|p| p.model.is_some());
     let w = words(kind);
     let account = read(&Client::new(kind, key, place), cancel).map_err(|e| match kind {
-        Kind::Cloudflare if e == w.missing => "Check the account ID",
-        Kind::Compatible if e == w.failed && !named => "Check the address, or enter a model",
-        _ if e == w.missing => "Check the address",
+        Kind::Cloudflare if e == w.missing => "Check the account ID".into(),
+        Kind::Compatible if e == w.failed && !named => "Check the address, or enter a model".into(),
+        _ if e == w.missing => "Check the address".into(),
         _ => e,
     })?;
+    let save = || keys::save(kind.id(), key);
     if kind.ask().is_some() {
-        place::save(kind, address, model)?;
+        replace(
+            || place::forget(kind),
+            save,
+            || place::save(kind, address, model),
+        )?
+    } else {
+        save()?
     }
-    keys::save(kind.id(), key)?;
     Ok(account)
+}
+/// Replaces a key and its address. The old address goes first and the new one comes last, so a
+/// step that fails leaves the AI asking for its details, never an old key next to a new address.
+fn replace(
+    forget_address: impl FnOnce() -> Check<()>,
+    save_key: impl FnOnce() -> Check<()>,
+    save_address: impl FnOnce() -> Check<()>,
+) -> Check<()> {
+    forget_address()?;
+    save_key()?;
+    save_address()
 }
 /// The JSON Schema every answer must match.
 fn schema() -> Value {
@@ -398,13 +421,13 @@ fn fallbacks(model: &str, free: &[String]) -> Vec<String> {
         .collect()
 }
 /// The request body for this AI.
-fn body(kind: Kind, model: &str, task: &str) -> Value {
+fn body(kind: Kind, model: &str, rules: &str, task: &str) -> Value {
     let kind = wire(kind);
     if kind == Kind::Anthropic {
         return json!({
             "model": model,
             "max_tokens": 8192,
-            "system": RULES,
+            "system": rules,
             "messages": [{"role": "user", "content": task}],
             "output_config": {"format": {"type": "json_schema", "schema": schema()}}
         });
@@ -414,7 +437,7 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
     if kind == Kind::Xai {
         return json!({
             "model": model,
-            "instructions": RULES,
+            "instructions": rules,
             "input": task,
             "store": false,
             "text": {"format": {"type": "json_schema", "name": "rewrite", "strict": true, "schema": schema()}}
@@ -428,7 +451,7 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
     let mut b = json!({
         "model": model,
         "messages": [
-            {"role": "system", "content": RULES},
+            {"role": "system", "content": rules},
             {"role": "user", "content": task}
         ],
         "response_format": format
@@ -496,6 +519,7 @@ fn model_for(c: &Client, model: &str) -> String {
 pub fn rewrite(
     kind: Kind,
     model: &str,
+    rules: &str,
     instruction: &str,
     text: &str,
     cancel: &AtomicBool,
@@ -503,7 +527,7 @@ pub fn rewrite(
     let w = words(kind);
     let c = Client::saved(kind, cancel)?;
     let task = json!({"instruction": instruction, "text": text}).to_string();
-    let body = body(kind, &model_for(&c, model), &task);
+    let body = body(kind, &model_for(&c, model), rules, &task);
     let mut tries = if kind == Kind::DeepSeek { 2 } else { 1 };
     loop {
         tries -= 1;
@@ -519,6 +543,31 @@ pub fn rewrite(
 mod tests {
     use super::catalog::WORKERS;
     use super::*;
+    use crate::RULES;
+    #[test]
+    fn an_old_key_never_meets_a_new_address() {
+        use std::cell::Cell;
+        for failing in 0..=3 {
+            let (key, address, step) = (Cell::new("old"), Cell::new("old"), Cell::new(0));
+            let set = |what: &Cell<&'static str>, to| {
+                step.set(step.get() + 1);
+                if step.get() == failing {
+                    return Err("denied".into());
+                }
+                what.set(to);
+                Ok(())
+            };
+            let done = replace(
+                || set(&address, "none"),
+                || set(&key, "new"),
+                || set(&address, "new"),
+            );
+            assert_eq!(done.is_err(), failing > 0);
+            let (key, address) = (key.get(), address.get());
+            assert!(address == "none" || address == key, "{key} at {address}");
+            assert!(failing > 0 || address == "new");
+        }
+    }
     #[test]
     fn fixed_messages_hand_over() {
         for kind in Kind::ALL
@@ -527,14 +576,17 @@ mod tests {
         {
             let w = words(kind);
             for e in [w.missing, w.refused, w.limit, w.credit, w.offline, w.busy] {
-                assert!(crate::handover(e), "{e}");
+                assert!(e.why.handover(), "{e}");
             }
-            assert!(!crate::handover(w.failed));
+            assert!(!w.failed.why.handover());
         }
-        assert_eq!(words(Kind::Groq).refused, "Your Groq key was refused");
-        assert!(words(Kind::OpenRouter).missing.starts_with("Sign in"));
-        assert_eq!(words(Kind::AnthropicSignIn).missing, "Sign in to Anthropic");
-        assert_eq!(words(Kind::Anthropic).missing, "Add your Anthropic key");
+        assert_eq!(words(Kind::Groq).refused.words, "Your Groq key was refused");
+        assert!(words(Kind::OpenRouter).missing.words.starts_with("Sign in"));
+        assert_eq!(words(Kind::AnthropicSignIn).missing, ant::SIGNED_OUT);
+        assert_eq!(
+            words(Kind::Anthropic).missing.words,
+            "Add your Anthropic key"
+        );
     }
     #[test]
     fn the_sign_in_sends_anthropics_request_with_a_token_not_a_key() {
@@ -542,8 +594,8 @@ mod tests {
         assert_eq!(base(signed_in), base(Kind::Anthropic));
         assert_eq!(path(signed_in), "/messages");
         assert_eq!(
-            body(signed_in, "claude-haiku-5-5", "{}"),
-            body(Kind::Anthropic, "claude-haiku-5-5", "{}")
+            body(signed_in, "claude-haiku-5-5", RULES, "{}"),
+            body(Kind::Anthropic, "claude-haiku-5-5", RULES, "{}")
         );
         let r = json!({"content": [{"type": "text", "text": "no"}], "stop_reason": "refusal"});
         assert_eq!(answer(signed_in, &r), None);
@@ -564,21 +616,21 @@ mod tests {
     }
     #[test]
     fn requests_ask_for_strict_json_only() {
-        let b = body(Kind::OpenAi, "gpt-6-luna", "{}");
+        let b = body(Kind::OpenAi, "gpt-6-luna", RULES, "{}");
         assert_eq!(b["store"], false);
         assert_eq!(b["response_format"]["json_schema"]["strict"], true);
         assert!(b.get("tools").is_none());
-        let b = body(Kind::Groq, "llama-4-scout", "{}");
+        let b = body(Kind::Groq, "llama-4-scout", RULES, "{}");
         assert_eq!(b["response_format"]["type"], "json_object");
-        let b = body(Kind::OpenRouter, "a/b:free", "{}");
+        let b = body(Kind::OpenRouter, "a/b:free", RULES, "{}");
         assert_eq!(b["provider"]["require_parameters"], true);
-        let b = body(Kind::Anthropic, "claude-haiku-5-5", "{}");
+        let b = body(Kind::Anthropic, "claude-haiku-5-5", RULES, "{}");
         assert_eq!(b["output_config"]["format"]["type"], "json_schema");
         assert_eq!(b["system"], RULES);
-        let b = body(Kind::DeepSeek, "deepseek-flash", "{}");
+        let b = body(Kind::DeepSeek, "deepseek-flash", RULES, "{}");
         assert_eq!(b["response_format"]["type"], "json_object");
         assert_eq!(b["thinking"]["type"], "disabled");
-        let b = body(Kind::Xai, "grok-4.7", "{}");
+        let b = body(Kind::Xai, "grok-4.7", RULES, "{}");
         assert_eq!(
             (b["store"].clone(), b["instructions"].clone()),
             (json!(false), json!(RULES))
@@ -652,13 +704,13 @@ mod tests {
         );
         assert_eq!(model_for(&c, "stale"), "Rewriter-Prod");
         assert_eq!(
-            body(Kind::Azure, "Rewriter-Prod", "{}")["response_format"]["json_schema"]["strict"],
+            body(Kind::Azure, "Rewriter-Prod", RULES, "{}")["response_format"]["json_schema"]["strict"],
             true
         );
         let cf = Client::new(Kind::Cloudflare, "key-0123456789", None);
         assert_eq!(model_for(&cf, WORKERS[0].0), format!("@{}", WORKERS[0].0));
         assert_eq!(
-            body(Kind::Cloudflare, "@x", "{}")["response_format"]["type"],
+            body(Kind::Cloudflare, "@x", RULES, "{}")["response_format"]["type"],
             "json_object"
         );
     }

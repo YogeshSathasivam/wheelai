@@ -56,10 +56,7 @@ fn ms(d: Duration) -> u64 {
 impl Tally {
     /// Reads the counts kept in `folder`; a preview reads nothing and never writes.
     pub fn load(folder: Option<PathBuf>) -> Self {
-        // Previews and tests never read or write the real counts.
-        let path = folder
-            .filter(|_| !snapshot() && !cfg!(test))
-            .map(|f| f.join("usage.json"));
+        let path = folder.filter(|_| !snapshot()).map(|f| f.join("usage.json"));
         let today = today();
         let (stats, unread) = match path.as_deref().map(|p| Stats::load(p, &today)) {
             Some(Ok(s)) => (s, None),
@@ -162,15 +159,13 @@ impl State {
         }
     }
     /// Why every AI failed, as an outcome.
-    pub fn count_failed(&mut self, e: &str) {
-        let outcome = if e == "Cancelled" {
-            Outcome::Cancelled
-        } else if ai::handover(e) || e == "Choose a model" {
-            Outcome::Failed
-        } else if e.starts_with("Already looks good") {
-            Outcome::NoChange
-        } else {
-            Outcome::Refused
+    pub fn count_failed(&mut self, why: ai::Why) {
+        let outcome = match why {
+            ai::Why::Cancelled => Outcome::Cancelled,
+            ai::Why::NoModel => Outcome::Failed,
+            ai::Why::Unchanged => Outcome::NoChange,
+            _ if why.handover() => Outcome::Failed,
+            _ => Outcome::Refused,
         };
         self.count_end(outcome, None)
     }
@@ -181,7 +176,7 @@ impl State {
     }
     /// Each AI's part in a run: answered and how long it took, couldn't, or was turned down. A
     /// cancelled try counts for no AI.
-    pub fn count_ais(&mut self, tries: &[(ai::Kind, Result<(), &'static str>, u64)]) {
+    pub fn count_ais(&mut self, tries: &[(ai::Kind, Result<(), ai::Why>, u64)]) {
         if !self.counting() {
             return;
         }
@@ -189,16 +184,12 @@ impl State {
         let first = self.preferred();
         for &(kind, result, ms) in tries {
             let attempt = match result {
-                Err("Cancelled") => continue,
-                Ok(()) => Attempt::Answered {
+                Err(ai::Why::Cancelled) => continue,
+                Ok(()) | Err(ai::Why::Unchanged) => Attempt::Answered {
                     ms,
                     stood_in: first != Some(kind),
                 },
-                Err(e) if e.starts_with("Already looks good") => Attempt::Answered {
-                    ms,
-                    stood_in: first != Some(kind),
-                },
-                Err(e) if ai::handover(e) => Attempt::Unavailable,
+                Err(why) if why.handover() => Attempt::Unavailable,
                 Err(_) => Attempt::Refused,
             };
             self.tally.stats.ai(&day, kind.id(), attempt);
@@ -216,14 +207,15 @@ impl State {
         }
     }
     /// Empties the counts, starting again today.
-    pub fn clear_usage(&mut self) {
+    pub fn clear_usage(&mut self) -> Result<(), &'static str> {
         self.tally.stats = Stats::new(&today());
         self.tally.last = None;
         self.tally.dirty = true;
         self.tally.save(true);
         if self.tally.dirty {
-            self.status = "Couldn't clear insights. Try again.".into()
+            return Err("Couldn't clear insights. Try again.");
         }
+        Ok(())
     }
     /// Sets the damaged file aside as `usage.json.bad`, replacing an older one, and starts again.
     pub fn start_usage_over(&mut self) {
@@ -240,7 +232,9 @@ impl State {
             }
         }
         self.tally.unread = None;
-        self.clear_usage()
+        if let Err(e) = self.clear_usage() {
+            self.status = e.into()
+        }
     }
     /// Saves counts that are due; called every tick.
     pub fn save_usage(&mut self, now: bool) {

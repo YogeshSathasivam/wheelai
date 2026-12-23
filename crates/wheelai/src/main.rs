@@ -1,12 +1,20 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod about;
 mod action_form;
+mod add_ai;
 mod ai_page;
+#[cfg(test)]
+mod ai_tests;
 mod apps;
 mod beat;
+mod bubble;
 mod glyph;
+mod history;
+mod history_page;
 mod icons;
 mod insights_apps;
 mod insights_page;
+mod insights_streak;
 mod install;
 mod login;
 mod logos;
@@ -22,6 +30,7 @@ mod prompts;
 mod providers;
 mod reaction;
 mod reorder;
+mod scenes;
 #[cfg(windows)]
 mod setup;
 mod shortcuts;
@@ -53,6 +62,7 @@ use wheelai_platform::{Marker, Snapshot};
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
     Home,
+    History,
     Actions,
     Ai,
     Insights,
@@ -65,7 +75,8 @@ const SAMPLE: &str = "hey, i looked at the new designs and they mostly look fine
 
 struct State {
     app: Option<AppHandle<State>>,
-    overlay: Option<OverlayHandle<Panel>>,
+    /// The wheel's window, the bubble's and the places it can go.
+    overlays: bubble::Overlays,
     settings: Preferences,
     location: Option<PathBuf>,
     tab: Tab,
@@ -74,8 +85,14 @@ struct State {
     /// Until when each AI rests after a limit or a busy reply, so the others go first.
     resting: [Option<Instant>; ai::Kind::ALL.len()],
     key: providers::KeyEntry,
+    /// The AIs still being looked for on this computer.
+    finding: Vec<ai::Kind>,
+    /// What's typed in the AI page's search.
+    ai_search: TextEdit,
     /// The AI being dragged to a new place on the list.
     reorder: Option<reorder::Reorder>,
+    /// How tall each AI's row on the AI page is, for dragging one past another.
+    row_heights: [f32; ai::Kind::ALL.len()],
     /// The action whose row in Your wheel the pointer is over.
     wheel_at: Option<String>,
     login: login::Login,
@@ -84,6 +101,16 @@ struct State {
     update: update::Update,
     /// Who asked for the latest update check.
     update_ask: update::Ask,
+    /// Whether Orbit's message has yet to say how the update stands.
+    update_due: bool,
+    /// Whether the update's progress was hidden, until someone asks again.
+    update_hidden: bool,
+    /// The update WheelAI has restarted for already, so it does so by itself only once.
+    restarted_for: Option<String>,
+    /// Whether an update went in and Home has yet to say so.
+    updated: bool,
+    /// The update's progress in Orbit's message, while it shows.
+    update_words: Option<rune::LiveText>,
     /// The icon beside the clock, unless it's hidden. Dropping it takes it away.
     tray: Option<Tray>,
     paused: bool,
@@ -152,6 +179,8 @@ struct State {
     heard_shortcut: bool,
     /// Usage counted on this computer, for the Insights page.
     tally: tally::Tally,
+    /// Results kept on this computer, for the History page.
+    history: history::Past,
     /// Which period the Insights page shows: an index into `insights_page::SPANS`.
     insights_span: usize,
     /// The kind of text whose Try › tip is open on the Insights page.
@@ -159,10 +188,20 @@ struct State {
     /// Whether the Insights page lists every app.
     insights_all_apps: bool,
 }
+/// Where the settings are kept. Tests have none, so they never read or write the real ones.
+fn settings_folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    directories::ProjectDirs::from("app", "WheelAI", "WheelAI")
+        .map(|p| p.config_dir().to_path_buf())
+}
 impl State {
     fn new() -> Self {
-        let folder = directories::ProjectDirs::from("app", "WheelAI", "WheelAI")
-            .map(|p| p.config_dir().to_path_buf());
+        Self::open(settings_folder())
+    }
+    /// The state WheelAI starts in, with the settings and counts kept in `folder`.
+    fn open(folder: Option<PathBuf>) -> Self {
         let mut path = folder.as_ref().map(|f| f.join("preferences.json"));
         let mut status = String::new();
         let settings = path
@@ -175,6 +214,8 @@ impl State {
                 Preferences::default()
             });
         mascot::set_personality(&settings.personality);
+        // Unreadable settings can't say whether history is wanted, so it's left alone.
+        let history = history::Past::load(path.as_ref().map(|_| &settings));
         // A preview reads the real preferences but never writes them: a newer build's file
         // would stop an older installed WheelAI from loading its settings.
         if snapshot() {
@@ -182,18 +223,26 @@ impl State {
         }
         Self {
             app: None,
-            overlay: None,
+            overlays: Default::default(),
             location: path,
             tab: Tab::Home,
             status,
             links: std::array::from_fn(|_| providers::Link::Checking),
             resting: [None; ai::Kind::ALL.len()],
             reorder: None,
+            row_heights: [0.; ai::Kind::ALL.len()],
             wheel_at: None,
             key: providers::KeyEntry::default(),
+            finding: vec![],
+            ai_search: TextEdit::new(""),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
             update_ask: Default::default(),
+            update_due: false,
+            update_hidden: false,
+            restarted_for: None,
+            updated: false,
+            update_words: None,
             update: if update::RELEASED {
                 update::Update::Idle
             } else {
@@ -242,6 +291,7 @@ impl State {
             cheered: mascot::Cheer::Spin,
             glyph: glyph::Glyph::Idle,
             tally: tally::Tally::load(folder),
+            history,
             insights_span: 1,
             insights_tip: None,
             insights_all_apps: false,
@@ -255,6 +305,8 @@ impl State {
     fn wind_down(&mut self) {
         self.cancel();
         self.save_usage(true);
+        self.save_history();
+        update::stop();
         ai::shutdown();
         self.finish_update()
     }
@@ -315,6 +367,9 @@ impl State {
         if tab == Tab::Insights && self.apps.list.is_empty() && self.tally.stats.has_apps() {
             self.load_apps()
         }
+        if tab == Tab::History {
+            self.history_seen()
+        }
         self.status.clear()
     }
     fn change(&mut self, f: impl FnOnce(&mut Preferences)) {
@@ -365,6 +420,30 @@ impl State {
         self.settings = p;
         Ok(())
     }
+    /// Puts every setting back and deletes the saved AI keys, insights and history. Nothing is
+    /// deleted unless the settings went back first; after that one failure doesn't stop the rest,
+    /// and the first is returned.
+    fn reset(&mut self) -> Result<(), &'static str> {
+        let done = self.reset_with(|| ai::forget_all().map_err(|e| e.words));
+        if self.settings.find_ais {
+            self.finding.clear();
+            self.links = std::array::from_fn(|_| providers::Link::Checking)
+        }
+        self.read_ais();
+        done
+    }
+    fn reset_with(
+        &mut self,
+        forget_keys: impl FnOnce() -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        self.cancel();
+        self.close_prompt();
+        self.commit(Preferences::default())?;
+        self.key = Default::default();
+        let insights = self.clear_usage();
+        let history = self.clear_history();
+        forget_keys().and(history).and(insights)
+    }
 }
 
 /// Whether this run only renders a preview (`--snap`).
@@ -394,223 +473,11 @@ fn first_window(work: Option<(f32, f32)>) -> (f32, f32) {
 fn min_window(work: Option<(f32, f32)>) -> (f32, f32) {
     fit(SMALLEST, work)
 }
-/// Headless previews of each page: `wheelai --snap out.png --scene actions`.
-type Scene = (&'static str, fn(&mut State));
-const SCENES: &[Scene] = &[
-    ("home", |s| s.tab = Tab::Home),
-    ("actions", |s| s.tab = Tab::Actions),
-    ("ai", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["codex", "openrouter", "copilot"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        #[cfg(debug_assertions)]
-        providers::preview(s)
-    }),
-    // Codex dragged partway down past OpenRouter.
-    ("drag", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["codex", "openrouter", "copilot"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        #[cfg(debug_assertions)]
-        providers::preview(s);
-        s.reorder = Some(reorder::Reorder {
-            list: reorder::List::Ais,
-            from: 0,
-            to: 1,
-            dy: 70.,
-        })
-    }),
-    // Codex out of uses until later, with OpenRouter standing in.
-    ("spent", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["codex", "openrouter"].map(wheelai_core::Ai::new).into();
-        #[cfg(debug_assertions)]
-        providers::preview(s);
-        if let providers::Link::Ready(a) = &mut s.links[ai::Kind::Codex.index()] {
-            a.usage = Some(ai::Usage {
-                used: 100,
-                resets_at: Some(ai::now() + 12_000),
-            })
-        }
-    }),
-    // The first run on a computer with no AI app: the free way in comes first.
-    ("start", |s| {
-        s.tab = Tab::Home;
-        s.settings.onboarding_done = false;
-        s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
-        for k in [ai::Kind::Codex, ai::Kind::Copilot] {
-            s.links[k.index()] = providers::Link::Failed("Install Codex")
-        }
-    }),
-    // The Anthropic sign-in, signed out, with an Anthropic key below it as its backup.
-    ("anthropic-signin", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["anthropic-signin", "anthropic"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        let model = ai::Model {
-            id: "claude-haiku-5-5".into(),
-            name: "Claude Haiku 5.5".into(),
-            detail: String::new(),
-            cost: 0,
-            efforts: vec![],
-        };
-        s.links[ai::Kind::AnthropicSignIn.index()] =
-            providers::Link::Failed("Sign in to Anthropic");
-        s.links[ai::Kind::Anthropic.index()] = providers::Link::Ready(ai::Account {
-            label: "Key ending 1234".into(),
-            models: vec![model],
-            usage: None,
-        });
-        #[cfg(debug_assertions)]
-        providers::preview(s)
-    }),
-    // The Anthropic sign-in with no `ant` app installed yet.
-    ("anthropic-install", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["codex", "anthropic-signin"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        s.links[ai::Kind::AnthropicSignIn.index()] = providers::Link::Failed("Install the ant app");
-        #[cfg(debug_assertions)]
-        providers::preview(s)
-    }),
-    // A free OpenRouter account first, with a Groq key being pasted as its backup.
-    ("keys", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["openrouter", "codex", "groq"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        #[cfg(debug_assertions)]
-        providers::preview(s);
-        s.ask_key(ai::Kind::Groq)
-    }),
-    // Actions ▸ Library with Friendly's prompt rewritten and open; render it tall to reach it.
-    ("prompt", |s| {
-        s.tab = Tab::Actions;
-        let _ = s
-            .settings
-            .set_prompt("friendly", "Make this warm, and keep my sign-off.");
-        s.open_prompt("friendly")
-    }),
-    // A wheel action dragged two places down, mid-drag, with room for one more.
-    ("wheel-drag", |s| {
-        s.tab = Tab::Actions;
-        s.settings.wheel.truncate(6);
-        s.reorder = Some(reorder::Reorder {
-            list: reorder::List::Wheel,
-            from: 0,
-            to: 2,
-            dy: 86.,
-        });
-    }),
-    // The Create action dialog as the wheel's Add opens it, partly filled in.
-    ("create", |s| {
-        s.tab = Tab::Actions;
-        s.settings.wheel.truncate(5);
-        s.create_action(action_form::Origin::Wheel);
-        s.name = TextEdit::new("Say yes");
-        s.icon = "rocket-launch".into();
-    }),
-    // A full wheel, and a name that's taken.
-    ("create-full", |s| {
-        s.tab = Tab::Actions;
-        s.create_action(action_form::Origin::Library);
-        s.name = TextEdit::new("Shorten");
-        s.instruction = TextEdit::new("Cut it to one line.");
-        s.save_action();
-    }),
-    ("prompt-translate", |s| {
-        s.tab = Tab::Actions;
-        s.open_prompt("translate")
-    }),
-    // The Insights page with a month of sample use, with nothing counted, and switched off.
-    ("insights", |s| {
-        s.tab = Tab::Insights;
-        #[cfg(debug_assertions)]
-        insights_page::preview(s)
-    }),
-    ("insights-empty", |s| s.tab = Tab::Insights),
-    ("insights-off", |s| {
-        s.tab = Tab::Insights;
-        s.settings.keep_usage = false;
-        #[cfg(debug_assertions)]
-        insights_page::preview(s)
-    }),
-    // Its apps and kinds of text: a Try › tip open and every app listed, then apps not counted.
-    ("insights-apps", |s| {
-        s.tab = Tab::Insights;
-        s.insights_tip = Some(wheelai_core::Kind::Code);
-        s.insights_all_apps = true;
-        #[cfg(debug_assertions)]
-        insights_page::preview(s);
-        // No code yet, so Code offers its tip.
-        let st = &mut s.tally.stats;
-        for d in st.days.values_mut().chain([&mut st.total]) {
-            d.kinds.remove("code");
-        }
-    }),
-    ("insights-no-apps", |s| {
-        s.tab = Tab::Insights;
-        s.settings.count_apps = false;
-        #[cfg(debug_assertions)]
-        insights_page::preview(s)
-    }),
-    ("shortcuts", |s| s.tab = Tab::Shortcuts),
-    ("settings", |s| s.tab = Tab::Settings),
-    ("about", |s| s.tab = Tab::About),
-    // Home once setup is done, and About at Orbit's tenth tap; neither is saved.
-    ("ready", |s| {
-        s.tab = Tab::Home;
-        s.settings.onboarding_done = true
-    }),
-    // Home after an update that macOS wants Accessibility for again, Settings opened once.
-    ("access", |s| {
-        s.tab = Tab::Home;
-        s.settings.onboarding_done = true;
-        s.trusted = false;
-        s.asked_access = true
-    }),
-    ("boop", |s| {
-        s.tab = Tab::About;
-        s.boops = 10;
-        s.boop_at = Some(Instant::now())
-    }),
-    ("apps", |s| {
-        // Settings ▸ Never use in with the picker open, apps read here so the frame has them.
-        s.tab = Tab::Settings;
-        s.preview_apps();
-        s.apps.open = true
-    }),
-    ("skipped", |s| {
-        s.tab = Tab::Settings;
-        s.preview_apps()
-    }),
-];
-fn main() {
-    // Setup and uninstall end here; Settings ▸ Apps runs `wheelai.exe --uninstall`.
-    #[cfg(windows)]
-    if !snapshot() {
-        setup::run()
-    }
-    // A second launch brings the running WheelAI forward instead (`on_reopen`). macOS keeps
-    // its one copy through Launch Services.
-    #[cfg(windows)]
-    if !snapshot() && !rune::single_instance(setup::APP_ID) {
-        return;
-    }
-    // The window, the taskbar and Alt+Tab show the icon build.rs embeds (resource 1).
-    #[cfg(windows)]
-    rune::set_app_icon_resource(1);
-    let state = State::new();
-    // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again, as it
-    // does after every update: then the window opens with the steps.
-    let quiet = state.settings.onboarding_done && !state.needs_access();
+/// The main window, and what closing it, quitting and opening WheelAI again do.
+fn window() -> App<State> {
     let work = wheelai_platform::work_area();
-    let mut app = App::new(AppSpec {
-        scenes: SCENES,
+    App::new(AppSpec {
+        scenes: scenes::SCENES,
         min_size: Some(min_window(work)),
         ..AppSpec::new("WheelAI", first_window(work), State::new, views::view)
     })
@@ -621,6 +488,8 @@ fn main() {
     .on_key_capture(shortcuts::record_key)
     .on_close(|s, _| {
         s.end_recording();
+        s.leave_history();
+        s.forget_update();
         if s.local.is_some() || s.local_undo.is_some() {
             s.cancel()
         }
@@ -642,28 +511,33 @@ fn main() {
             s.show()
         }
         true
-    });
+    })
+}
+fn main() {
+    // Setup and uninstall end here; Settings ▸ Apps runs `wheelai.exe --uninstall`.
+    #[cfg(windows)]
+    if !snapshot() {
+        setup::run()
+    }
+    // A second launch brings the running WheelAI forward instead (`on_reopen`). macOS keeps
+    // its one copy through Launch Services.
+    #[cfg(windows)]
+    if !snapshot() && !rune::single_instance(setup::APP_ID) {
+        return;
+    }
+    // The window, the taskbar and Alt+Tab show the icon build.rs embeds (resource 1).
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
+    let mut state = State::new();
+    // After a restart WheelAI is as it was: still paused, its window still closed.
+    let closed = !snapshot() && state.read_note();
+    // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again: then
+    // the window opens with the steps.
+    let quiet = state.settings.onboarding_done && !state.needs_access();
+    let mut app = window();
     let h = app.handle();
     h.set_color_scheme(ui::scheme(&state.settings.appearance));
-    let overlay = app.overlay(
-        OverlaySpec::new("WheelAI actions", (440., 440.), panel::view)
-            .options(OverlayOptions {
-                display: DisplayTarget::UnderPointer,
-                placement: Some(OverlayPlacement::AtPointer {
-                    offset: (-220., -220.),
-                }),
-                input: OverlayInput::Regions,
-                keys: KeyPolicy::OnDemand,
-                // Debug builds may opt in to screen recording for visual testing.
-                exclude_from_capture: !cfg!(debug_assertions)
-                    || std::env::var_os("WHEELAI_CAPTURE").is_none(),
-                prewarm: true,
-                ..Default::default()
-            })
-            .animate_reveal()
-            .on_key(panel::key),
-        Panel::new(h.clone()),
-    );
+    let overlays = bubble::overlays(&mut app, &h);
     let tray = if snapshot() || !state.settings.menu_icon {
         None
     } else {
@@ -679,38 +553,42 @@ fn main() {
     let init = h.clone();
     let app = app.init(move || {
         // Staying out of sight is for people who hid the icon, not for one that wouldn't show.
-        let unseen = !state.settings.menu_icon && login::at_login();
+        let unseen = !state.settings.menu_icon && (closed || login::at_login());
         let opens = tray::opens_window(quiet, tray.is_some(), unseen);
         if quiet && opens && !snapshot() {
             init.update(|s, _| s.show())
         }
         State {
             app: Some(init),
-            overlay: Some(overlay),
+            overlays,
             tray,
             ..state
         }
     });
     h.update(|s, _| {
-        s.refresh_all();
+        s.read_ais();
         s.check_login();
         if let Err(e) = s.install(&s.settings.clone()) {
             s.status = e.into();
             s.show()
         }
     });
-    let trust = h.clone();
-    let updates = h.clone();
     #[cfg(windows)]
     if !snapshot() {
         shortcuts::keep_armed(h.clone())
     }
-    // Look for a new release shortly after launch, then every few hours.
+    keep_updated(h.clone());
+    keep_ticking(h.clone());
+    watch_access(h);
+    app.run();
+}
+/// Looks for a new release shortly after launch, then every few hours.
+fn keep_updated(h: AppHandle<State>) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));
         update::tidy();
         loop {
-            updates.update(|s, _| {
+            h.update(|s, _| {
                 if s.settings.auto_update {
                     s.check_update(update::Ask::Timer)
                 }
@@ -718,6 +596,9 @@ fn main() {
             std::thread::sleep(update::EVERY);
         }
     });
+}
+/// Runs `State::tick` eight times a second for as long as WheelAI is open.
+fn keep_ticking(h: AppHandle<State>) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_millis(125));
@@ -731,12 +612,14 @@ fn main() {
             });
         }
     });
-    // Accessibility can be granted or revoked at any time in System Settings.
+}
+/// Accessibility can be granted or revoked at any time in System Settings.
+fn watch_access(h: AppHandle<State>) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let now = wheelai_platform::trusted();
-            trust.update_if(move |s, tx| {
+            h.update_if(move |s, tx| {
                 let changed = std::mem::replace(&mut s.trusted, now) != now;
                 if changed {
                     tx.animated()
@@ -745,5 +628,4 @@ fn main() {
             });
         }
     });
-    app.run();
 }

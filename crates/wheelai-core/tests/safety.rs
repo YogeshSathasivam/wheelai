@@ -12,13 +12,13 @@ impl Selection for Draft {
     fn text(&self) -> &str {
         &self.text
     }
-    fn replace(&self, value: &str) -> Check<Self> {
+    fn replace(&self, value: &Edit) -> Check<Self> {
         assert!(self.current());
         self.revision.set(self.at + 1);
         Ok(Self {
             revision: self.revision.clone(),
             at: self.at + 1,
-            text: value.into(),
+            text: value.text.clone(),
         })
     }
 }
@@ -34,8 +34,8 @@ fn start() -> (Transaction<Draft>, Rc<Cell<usize>>) {
 #[test]
 fn verified_undo() {
     let (tx, r) = start();
-    let undo = tx.apply("Hi Paul 👋", 8).unwrap();
-    assert_eq!(undo.recovery(), Some("வணக்கம் Paul 👋"));
+    let undo = tx.apply(&"Hi Paul 👋".into(), 8).unwrap();
+    assert!(!undo.expired());
     undo.restore().unwrap();
     assert_eq!(r.get(), 2)
 }
@@ -43,13 +43,13 @@ fn verified_undo() {
 fn late_result() {
     let (tx, r) = start();
     r.set(2);
-    assert!(tx.apply("Hi Paul", 8).is_err());
+    assert!(tx.apply(&"Hi Paul".into(), 8).is_err());
     assert_eq!(r.get(), 2)
 }
 #[test]
 fn stale_undo() {
     let (tx, r) = start();
-    let undo = tx.apply("Hi Paul", 8).unwrap();
+    let undo = tx.apply(&"Hi Paul".into(), 8).unwrap();
     r.set(3);
     assert!(undo.restore().is_err());
     assert_eq!(r.get(), 3)
@@ -57,8 +57,8 @@ fn stale_undo() {
 #[test]
 fn expiry() {
     let (tx, r) = start();
-    let undo = tx.apply("Hi Paul", 0).unwrap();
-    assert_eq!(undo.recovery(), None);
+    let undo = tx.apply(&"Hi Paul".into(), 0).unwrap();
+    assert!(undo.expired());
     assert!(undo.restore().is_err());
     assert_eq!(r.get(), 1)
 }
@@ -209,7 +209,13 @@ fn ai_list() {
     assert_eq!(ids, ["codex", "copilot"]);
     write(serde_json::json!({"provider": "gemini"}));
     assert!(Preferences::load(&file).is_err());
-    // Router-style model ids are allowed; duplicates, odd ids and an empty list aren't.
+    // Someone new has no AI and is looked for once; an emptied list stays empty.
+    assert!(p.ais.is_empty() && p.find_ais);
+    p.find_ais = false;
+    p.save(&file).unwrap();
+    assert_eq!(Preferences::load(&file).unwrap(), p);
+    // Router-style model ids are allowed; duplicates and odd ids aren't.
+    p.ais = vec![Ai::new("codex")];
     p.ais[0].model = "meta-llama/llama-4-scout:free".into();
     p.validate().unwrap();
     for bad in ["Bad Model", "a\"b"] {
@@ -221,10 +227,23 @@ fn ai_list() {
     assert!(p.validate().is_err());
     p.ais = vec![Ai::new("../x")];
     assert!(p.validate().is_err());
-    p.ais.clear();
-    assert!(p.validate().is_err());
-    p.ais.push(Ai::new("future-ai"));
+    p.ais = vec![Ai::new("future-ai")];
     p.validate().unwrap();
+}
+/// A new version of WheelAI keeps the AIs, their order and their models, and never looks for more.
+#[test]
+fn an_update_keeps_the_ais() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("prefs");
+    let mut p = Preferences::default();
+    p.find_ais = false;
+    p.ais = vec![Ai::new("groq"), Ai::new("codex")];
+    p.ais[1].model = "gpt-6-luna".into();
+    p.save(&file).unwrap();
+    // As written by the versions before: nothing about looking for AIs.
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("find_ais"));
+    let back = Preferences::load(&file).unwrap();
+    assert_eq!((back.ais, back.find_ais), (p.ais, false));
 }
 #[test]
 fn personality() {
@@ -241,6 +260,35 @@ fn personality() {
     assert!(json.contains(r#""personality":"Calm""#));
     p.personality = "Wild".into();
     assert!(p.validate().is_err());
+}
+#[test]
+fn the_bubbles_side() {
+    let mut p = Preferences::default();
+    assert_eq!(p.bubble, "Bottom");
+    // The bottom is left out of the file, so older files load and are written unchanged.
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(!json.contains("bubble"));
+    let back: Preferences = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.bubble, "Bottom");
+    for side in ["Bottom", "Top"] {
+        p.bubble = side.into();
+        assert!(p.validate().is_ok(), "{side}")
+    }
+    assert!(
+        serde_json::to_string(&p)
+            .unwrap()
+            .contains(r#""bubble":"Top""#)
+    );
+    p.bubble = "Middle".into();
+    assert!(p.validate().is_err());
+    // A file from when it could go to the sides still loads, with the bubble at the bottom.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("preferences.json");
+    for side in ["Left", "Right"] {
+        p.bubble = side.into();
+        std::fs::write(&file, serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(Preferences::load(&file).unwrap().bubble, "Bottom", "{side}")
+    }
 }
 #[test]
 fn edited_prompts() {
@@ -483,4 +531,67 @@ fn an_eight_action_wheel_and_custom_are_upgraded_on_load() {
     // Only an old file's eight are cut short; anything else is judged as it is.
     let nine = [&eight[..], &["rephrase"]].concat();
     assert!(load(&nine, None).is_err());
+}
+
+#[test]
+fn a_picture_that_cannot_be_copied_is_never_written_over() {
+    let (mut tx, r) = start();
+    assert!(tx.rich().is_none() && tx.writable());
+    drop(tx);
+    let mut tx = Transaction::begin(Draft {
+        revision: r.clone(),
+        at: 0,
+        text: "See \u{fffc} here".into(),
+    })
+    .unwrap();
+    assert!(tx.rich().is_none() && !tx.writable());
+    assert!(tx.apply(&"Look here".into(), 8).is_err());
+    assert_eq!(r.get(), 0)
+}
+
+#[test]
+fn a_message_may_open_with_heres_but_an_ai_remark_may_not() {
+    let source = "this is where we are with the campaign";
+    let check = |out: &str| validate_output(source, out, false);
+    check("Here's a quick update on our campaign.").unwrap();
+    assert!(check("Here's the rewritten text:\nWe are on track.").is_err());
+    assert!(check("Sure, this is where we are.").is_err());
+    // What someone wrote themself isn't a remark.
+    validate_output("sure, heres the plan", "Sure, this is the plan.", false).unwrap();
+}
+#[test]
+fn only_shorten_and_own_actions_may_leave_details_out() {
+    for (id, _) in DEFAULTS {
+        assert_eq!(condenses(id), id == "shorten", "{id}");
+    }
+    assert!(condenses("my-own"));
+}
+
+#[test]
+fn a_number_range_may_be_written_another_way_but_not_changed() {
+    let check = |a: &str, b: &str| validate_output(a, b, false).is_ok();
+    for same in [
+        "Closed 24\u{2013}26 Dec.",
+        "Closed from 24 to 26 Dec.",
+        "Closed 24-26 Dec.",
+    ] {
+        assert!(check("closed 24-26 Dec", same), "{same}");
+    }
+    assert!(!check("closed 24-26 Dec", "Closed 24-27 Dec."));
+    assert!(!check("closed 24-26 Dec", "Closed from 24 Dec."));
+    // Dates, scores and codes keep their form.
+    assert!(!check("due 2026-12-23", "Due 23-12-2026"));
+    assert!(!check("we won 4-3", "We won 3 to 4"));
+}
+/// A link to nowhere isn't a missing file: settings behind it may come back, so it's left alone.
+#[cfg(unix)]
+#[test]
+fn a_broken_link_is_refused_and_kept() {
+    let d = tempfile::tempdir().unwrap();
+    let link = d.path().join("prefs");
+    std::os::unix::fs::symlink(d.path().join("gone"), &link).unwrap();
+    assert_eq!(read_capped(&link), Err(ReadError::Unsafe));
+    assert!(Preferences::load(&link).is_err());
+    assert!(link.is_symlink());
+    assert_eq!(read_capped(&d.path().join("nothing")), Ok(None));
 }

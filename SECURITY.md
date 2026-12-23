@@ -19,13 +19,27 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
 
 ## What WheelAI does to stay safe
 
-- **Text:** read only when you run an action, sent only to the AI running it, never logged or
-  stored. Password fields are never read.
+- **Text:** read only when you run an action, sent only to the AI running it, and never logged.
+  The text you select is never stored. Password fields are never read.
+- **History:** the results WheelAI writes are kept in `history.json` on your computer for 30 days
+  (or 1 or 7), 200 at most, with the action, the app and the time. The file is readable only by
+  your account but isn't encrypted, so a program running as you can read it, and backups include
+  it. It's never sent anywhere. Turning History off deletes the file, and nothing is kept while
+  it's off or if WheelAI can't read your settings. Apps in **Never use in** are never read, so
+  nothing from them is kept. Copying a result puts it on the clipboard, where a clipboard manager
+  may record it.
 - **Insights:** the Insights page's numbers stay on your computer, in `usage.json`: counts, word
   totals and the names of the apps you used WheelAI in, never your text. You can switch them off.
 - **Edits:** WheelAI replaces text only after checking that the field still holds what you
   selected, and fails closed on anything unexpected. It never sends messages or presses Enter,
   and never edits terminals, where a line break would run a command.
+- **Formatting:** to keep it, WheelAI has the app copy the checked selection, then pastes the result
+  over it. On macOS it presses the app's own Copy and Paste menu items; on Windows it sends
+  Ctrl+C and Ctrl+V, and no other keys. Your clipboard is saved first and put back afterwards.
+  What WheelAI puts there is marked private, so clipboard managers skip it, but the first copy is
+  the app's own and a clipboard manager may record it. The AI gets the words with plain tags; link
+  addresses, mention details and styles stay on your computer, and its answer is rebuilt from the
+  original's formatting, so it can't add links, scripts or anything else of its own.
 - **Windows:** WheelAI can't reach apps running as administrator and never runs elevated. When
   an app needs a paste, your clipboard is saved first and put back afterwards; if it holds
   something that can't be put back exactly, WheelAI pastes nothing and offers the result to copy.

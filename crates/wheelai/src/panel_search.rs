@@ -1,21 +1,31 @@
 //! Search on the wheel: find any action by name and run it, or create one when none fits. It's
 //! the language picker's field, highlight and keys, listing actions instead of languages.
-use crate::panel::{Mode, Panel, SHOWN, glass, guide, hint, picker_key};
+use crate::panel::{Mode, Panel, glass, hint, picker};
 use crate::ui::*;
-use rune::{El, Tx, col, el, icon, row, text, text_input};
+use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
 /// An action Search can find: its id, its name and the short line under its name.
 pub type Entry = (String, String, String);
 
+/// A row, the gap between rows, and how many rows fit before the list scrolls.
+const ROW: f32 = 40.;
+const GAP: f32 = 2.;
+const ROWS: f32 = 7.;
+/// How far the list fades where more is hidden. The highlight stops short of it.
+const FADE: f32 = 16.;
+
 /// The actions matching `query`, as places in `library`, best first: names that start with it,
 /// then names with a word that does, then names holding it anywhere, then short lines holding
-/// it. With nothing typed, the actions that aren't on the wheel, in the library's order.
+/// it. With nothing typed, every action: the ones that aren't on the wheel in the library's
+/// order, as Search is the only way to them here, then the wheel's own in its order.
 pub fn rank(query: &str, library: &[Entry], wheel: &[(String, String)]) -> Vec<usize> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
-        return (0..library.len())
-            .filter(|&i| !wheel.iter().any(|w| w.0 == library[i].0))
-            .collect();
+        let on_wheel = |i: &usize| wheel.iter().position(|w| w.0 == library[*i].0);
+        let mut all: Vec<usize> = (0..library.len()).collect();
+        // `None`, off the wheel, sorts first, and the sort keeps the library's order among them.
+        all.sort_by_key(on_wheel);
+        return all;
     }
     let mut found: Vec<(u8, usize)> = library
         .iter()
@@ -47,109 +57,100 @@ impl Panel {
     pub(crate) fn results(&self) -> Vec<usize> {
         rank(&self.input.text, &self.library, &self.actions)
     }
+    /// Scrolls the list to the highlighted action, when it's out of view.
+    pub(crate) fn show_pick(&self, tx: &mut Tx) {
+        if let Some(&i) = self.results().get(self.picked()) {
+            tx.scroll_into_view(row_key(&self.library[i].0))
+        }
+    }
     /// Turns the wheel into Search, with `typed` already in the field.
     pub(crate) fn open_search(&mut self, typed: &str, tx: &mut Tx) {
         self.mode = Mode::Search;
-        self.input = rune::TextEdit::new(typed);
+        self.search_for(typed);
         tx.focus("search", true)
     }
 }
+fn row_key(id: &str) -> String {
+    format!("found-{id}")
+}
+/// Action `i` of the library, as Search lists it.
+fn found_row(panel: &Panel, p: Paint, i: usize) -> El {
+    let (id, name, blurb) = &panel.library[i];
+    let on_wheel = panel.actions.iter().position(|a| a.0 == *id);
+    let run = id.clone();
+    let mut r = row()
+        .key(row_key(id))
+        .role("button")
+        .label(name.clone())
+        .focusable(true)
+        .h(ROW)
+        .px(10.)
+        .gap(10.)
+        .radius(8.)
+        .center_y()
+        .hover_fill(p.t.control_track)
+        .press_scale(0.98)
+        .on_press(move |p: &mut Panel| p.run(run.clone(), String::new()))
+        .child(icon(action_icon(id, &panel.own), 15.).color(p.t.text))
+        .child(
+            col()
+                .grow(1.)
+                .shrink()
+                .child(text(name.clone()).font(MEDIUM).color(p.t.text).truncate())
+                .child(
+                    text(blurb.clone())
+                        .font(SMALL)
+                        .color(p.t.text_secondary)
+                        .truncate(),
+                )
+                .a11y_hidden(),
+        );
+    // An action on the wheel shows its number there, so the next time takes one key.
+    if let Some(n) = on_wheel {
+        r = r.child(hint(p, &(n + 1).to_string()))
+    }
+    r
+}
+/// Offered when nothing has the name that was typed.
+fn create_row(p: Paint) -> El {
+    row()
+        .key("create")
+        .role("button")
+        .label("Create an action")
+        .focusable(true)
+        .h(32.)
+        .px(10.)
+        .gap(10.)
+        .radius(8.)
+        .center_y()
+        .hover_fill(p.t.control_track)
+        .press_scale(0.98)
+        .on_press(|p: &mut Panel| p.add())
+        .child(icon(&PLUS, 15.).color(p.t.text))
+        .child(
+            text("Create an action")
+                .font(MEDIUM)
+                .color(p.t.text)
+                .a11y_hidden(),
+        )
+        .child(el().grow(1.))
+}
 /// The search field and what it finds.
 pub fn view(panel: &Panel, p: Paint) -> El {
-    let field = row()
-        .h(36.)
-        .px(10.)
-        .gap(8.)
-        .center_y()
-        .child(guide(26., std::f32::consts::PI))
-        .child(
-            text_input(&panel.input, BODY)
-                .key("search")
-                .label("Search actions")
-                .placeholder("Search actions…", p.t.text_secondary)
-                .color(p.t.text)
-                .grow(1.)
-                .single_line()
-                .on_edit(|p: &mut Panel| &mut p.input)
-                .on_physical_input(picker_key)
-                .on_submit(|p: &mut Panel, _: &mut Tx| p.submit()),
-        );
+    let field = picker(panel, p, "search", "Search actions");
     let found = panel.results();
     let at = panel.picked().min(found.len().saturating_sub(1));
-    let first = at.saturating_sub(SHOWN - 1);
-    let mut rows = col().gap(2.);
-    for (k, &i) in found.iter().enumerate().skip(first).take(SHOWN) {
-        let (id, name, blurb) = &panel.library[i];
-        let on_wheel = panel.actions.iter().position(|a| a.0 == *id);
-        let run = id.clone();
-        let mut r = row()
-            .key(format!("found-{id}"))
-            .role("button")
-            .label(name.clone())
-            .focusable(true)
-            .h(40.)
-            .px(10.)
-            .gap(10.)
-            .radius(8.)
-            .center_y()
-            .hover_fill(p.t.control_track)
-            .press_scale(0.98)
-            .on_press(move |p: &mut Panel| p.run(run.clone(), String::new()))
-            .child(icon(action_icon(id, &panel.own), 15.).color(p.t.text))
-            .child(
-                col()
-                    .grow(1.)
-                    .shrink()
-                    .child(text(name.clone()).font(MEDIUM).color(p.t.text).truncate())
-                    .child(
-                        text(blurb.clone())
-                            .font(SMALL)
-                            .color(p.t.text_secondary)
-                            .truncate(),
-                    )
-                    .a11y_hidden(),
-            );
-        // An action on the wheel shows its number there, so the next time takes one key.
-        if let Some(n) = on_wheel {
-            r = r.child(hint(p, &(n + 1).to_string()))
-        }
-        if k == at {
-            r = r.fill(p.t.control_track)
-        }
-        rows = rows.child(r)
+    let mut rows = col().gap(GAP);
+    for (k, &i) in found.iter().enumerate() {
+        let row = found_row(panel, p, i);
+        rows = rows.child(p.at_row(row, k == at))
     }
     if found.is_empty() {
         let typed = panel.input.text.trim();
-        let none = if typed.is_empty() {
-            "Every action is on the wheel".to_string()
-        } else {
-            format!("No action called “{typed}”")
-        };
+        let none = format!("No action called “{typed}”");
         rows = rows
             .child(row().h(32.).px(10.).center_y().child(hint(p, &none)))
-            .child(
-                row()
-                    .key("create")
-                    .role("button")
-                    .label("Create an action")
-                    .focusable(true)
-                    .h(32.)
-                    .px(10.)
-                    .gap(10.)
-                    .radius(8.)
-                    .center_y()
-                    .hover_fill(p.t.control_track)
-                    .press_scale(0.98)
-                    .on_press(|p: &mut Panel| p.add())
-                    .child(icon(&PLUS, 15.).color(p.t.text))
-                    .child(
-                        text("Create an action")
-                            .font(MEDIUM)
-                            .color(p.t.text)
-                            .a11y_hidden(),
-                    )
-                    .child(el().grow(1.)),
-            )
+            .child(create_row(p))
     }
     glass(p, col())
         .key("finder")
@@ -159,7 +160,14 @@ pub fn view(panel: &Panel, p: Paint) -> El {
         .radius(14.)
         .transition(pop())
         .child(field)
-        .child(rows)
+        .child(
+            // A new search starts at the top of a new list.
+            rows.key(format!("results-{}", panel.input.text))
+                .max_h(ROWS * (ROW + GAP) - GAP)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(FADE)
+                .scroll_margin(FADE),
+        )
         .child(
             row()
                 .px(10.)
@@ -184,7 +192,8 @@ mod tests {
             entry("expand", "Expand", "Add clarity and detail"),
             entry("user-1", "Be friendly", "Answer in a line"),
         ];
-        let wheel = [("grammar".to_string(), "Fix grammar".to_string())];
+        let wheel = [("grammar", "Fix grammar"), ("friendly", "Friendly")]
+            .map(|(id, name)| (id.to_string(), name.to_string()));
         let ids = |q: &str| {
             rank(q, &library, &wheel)
                 .into_iter()
@@ -197,9 +206,12 @@ mod tests {
         assert_eq!(ids("PROFESSIONAL"), ["professional"]);
         assert_eq!(ids("ammar"), ["grammar"]);
         assert_eq!(ids("detail"), ["expand"]);
-        // Typed searches find actions on the wheel too; nothing typed lists only the others.
         assert_eq!(ids("fix"), ["grammar"]);
-        assert_eq!(ids("  "), ["friendly", "professional", "expand", "user-1"]);
+        // Nothing typed lists them all: the ones off the wheel, then the wheel's in its order.
+        assert_eq!(
+            ids("  "),
+            ["professional", "expand", "user-1", "grammar", "friendly"]
+        );
         assert!(ids("zebra").is_empty());
     }
 }

@@ -1,35 +1,61 @@
 //! App flow tests. The ignored one edits a real document and needs a foreground TextEdit window.
 use super::*;
+use crate::ai_tests::ready;
 
+/// What someone gets: the selection in the frontmost app goes to a signed-in AI, the answer goes in
+/// and Undo takes it back. `WHEELAI_TEST_HOLDS` is a phrase the selection must hold, so nothing else
+/// is ever touched. `WHEELAI_PROBE` picks the AI, `WHEELAI_TEST_ACTION` the action, and
+/// `WHEELAI_TEST_PAUSE` the seconds to look at the edit before it is undone.
 #[test]
-#[ignore = "Rewrites the selected text in the frontmost TextEdit document, then undoes it"]
-fn textedit_round_trip() {
-    let tx = Transaction::begin(wheelai_platform::capture(&[]).unwrap()).unwrap();
-    let original = tx.text().to_string();
-    let start = Instant::now();
-    let model = ai::Model {
-        id: "gpt-6-luna".into(),
-        name: String::new(),
-        detail: String::new(),
-        cost: 0,
-        efforts: vec![],
-    };
-    let answer = ai::rewrite(
-        ai::Kind::Copilot,
-        &model,
-        "Improve clarity and natural wording.",
-        &original,
-        false,
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    let inference = start.elapsed();
-    let undo = tx.apply(&answer, 8).unwrap();
-    undo.restore().unwrap();
+#[ignore = "Rewrites the selected text in the frontmost app, then undoes it"]
+fn frontmost_round_trip() {
+    let var = |k: &str, or: &str| std::env::var(k).unwrap_or(or.into());
+    let holds = std::env::var("WHEELAI_TEST_HOLDS").expect("WHEELAI_TEST_HOLDS");
+    let mut tx = Transaction::begin(wheelai_platform::capture(&[]).unwrap()).unwrap();
+    assert!(tx.text().contains(&holds), "another text is selected");
+    let rich = tx.rich();
+    let marked = |r: &wheelai_core::Rich| r.marked().to_string();
     eprintln!(
-        "Rewrite {inference:?}, apply and undo {:?}",
-        start.elapsed() - inference
+        "Read:\n{}",
+        rich.as_ref().map_or("as plain text".into(), marked)
     );
+    let cancel = AtomicBool::new(false);
+    let ai = var("WHEELAI_PROBE", "codex");
+    let kind = ai::Kind::ALL.into_iter().find(|k| k.id() == ai).unwrap();
+    let account = ai::account(kind, &cancel).unwrap();
+    let action = var("WHEELAI_TEST_ACTION", "rephrase");
+    let instruction = Preferences::default()
+        .instruction(&action, "French")
+        .unwrap();
+    let start = Instant::now();
+    let answer = ai::rewrite(
+        kind,
+        ai::cheapest(&account.models).unwrap(),
+        &instruction,
+        tx.text(),
+        rich.as_ref(),
+        wheelai_core::condenses(&action),
+        &cancel,
+    );
+    let answer = answer.unwrap();
+    eprintln!("Answered in {:?}:\n{}", start.elapsed(), answer.text);
+    assert_eq!(
+        answer.html.is_some(),
+        rich.is_some(),
+        "its formatting is gone"
+    );
+    assert!(tx.writable(), "offered to copy instead");
+    let start = Instant::now();
+    let undo = tx.apply(&answer, 60).unwrap();
+    eprintln!("Placed in {:?}", start.elapsed());
+    std::thread::sleep(Duration::from_secs(
+        var("WHEELAI_TEST_PAUSE", "0").parse().unwrap(),
+    ));
+    let start = Instant::now();
+    let back = undo.restore();
+    eprintln!("Undone in {:?}: {back:?}", start.elapsed());
+    ai::shutdown();
+    back.unwrap();
 }
 
 fn local(s: &mut State, text: &str, from: usize, to: usize) {
@@ -39,13 +65,13 @@ fn local(s: &mut State, text: &str, from: usize, to: usize) {
 }
 #[test]
 fn nothing_selected_starts_nothing() {
-    let mut s = State::new();
+    let (mut s, _dir) = scratch_state();
     s.run("rephrase", "");
     assert!(s.job.is_none());
 }
 #[test]
 fn pause_supersedes_an_inflight_request() {
-    let mut s = State::new();
+    let (mut s, _dir) = scratch_state();
     let token = Arc::new(AtomicBool::new(false));
     s.job = Some(token.clone());
     s.toggle_pause();
@@ -54,7 +80,7 @@ fn pause_supersedes_an_inflight_request() {
 }
 #[test]
 fn local_rewrite_replaces_only_the_selection_and_undoes() {
-    let mut s = State::new();
+    let (mut s, _dir) = scratch_state();
     local(&mut s, "keep this. fix me. keep that.", 11, 18);
     let (start, end) = s.scratch.range();
     assert_eq!(&s.scratch.text[start..end], "fix me.");
@@ -66,7 +92,7 @@ fn local_rewrite_replaces_only_the_selection_and_undoes() {
 }
 #[test]
 fn newer_edits_survive_undo() {
-    let mut s = State::new();
+    let (mut s, _dir) = scratch_state();
     local(&mut s, "one two", 4, 7);
     s.local = Some(workflow::Local::new(4, "two"));
     s.finish_for_test("2!");
@@ -96,128 +122,18 @@ fn window_opens_larger_than_its_floor_and_both_fit_the_screen() {
     assert_eq!(min_window(Some((300., 200.))), (420., 400.));
 }
 
-fn ready(model: &str, usage: Option<ai::Usage>) -> providers::Link {
-    providers::Link::Ready(ai::Account {
-        label: String::new(),
-        models: vec![ai::Model {
-            id: model.into(),
-            name: model.into(),
-            detail: String::new(),
-            cost: 0,
-            efforts: vec![],
-        }],
-        usage,
-    })
-}
-#[test]
-fn tired_ais_wait_while_another_can_run() {
-    use ai::Kind::{Codex, OpenRouter};
-    let mut s = State::new();
-    s.settings.ais = vec![
-        wheelai_core::Ai::new(Codex.id()),
-        wheelai_core::Ai::new(OpenRouter.id()),
-    ];
-    s.settings.free_first = false;
-    let spent = ai::Usage {
-        used: 100,
-        resets_at: Some(ai::now() + 3600),
-    };
-    s.links[Codex.index()] = ready("gpt-6-luna", Some(spent));
-    s.links[OpenRouter.index()] = ready("a/b:free", None);
-    let kinds = |s: &State| {
-        s.route()
-            .unwrap()
-            .into_iter()
-            .map(|r| r.0)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(kinds(&s), [OpenRouter]);
-    // When every AI is tired, all are tried in the list's order.
-    s.rest(OpenRouter, "OpenRouter is busy. Try again soon.");
-    assert_eq!(kinds(&s), [Codex, OpenRouter]);
-    // A window that has reset is usable again.
-    let reset = ai::Usage {
-        resets_at: Some(1),
-        ..spent
-    };
-    s.links[Codex.index()] = ready("gpt-6-luna", Some(reset));
-    assert_eq!(kinds(&s), [Codex]);
-}
-#[test]
-fn the_anthropic_sign_in_stands_beside_the_key_and_leaves_it_alone() {
-    use ai::Kind::{Anthropic, AnthropicSignIn};
-    let (mut s, _dir) = scratch_state();
-    s.settings.free_first = false;
-    // `ant` isn't asked for anything until the sign-in is on the list.
-    s.settings.ais = vec![wheelai_core::Ai::new(Anthropic.id())];
-    assert!(s.looked_at(Anthropic) && !s.looked_at(AnthropicSignIn));
-    s.settings.ais = vec![
-        wheelai_core::Ai::new(AnthropicSignIn.id()),
-        wheelai_core::Ai::new(Anthropic.id()),
-    ];
-    assert_eq!(s.looked_at(AnthropicSignIn), AnthropicSignIn.offered());
-    let kinds = |s: &State| {
-        s.route()
-            .unwrap()
-            .into_iter()
-            .map(|r| r.0)
-            .collect::<Vec<_>>()
-    };
-    // Signed out, it hands actions to the key below it.
-    s.links[AnthropicSignIn.index()] = providers::Link::Failed("Sign in to Anthropic");
-    s.links[Anthropic.index()] = ready("claude-haiku-5-5", None);
-    assert_eq!(kinds(&s), [Anthropic]);
-    s.links[AnthropicSignIn.index()] = ready("claude-haiku-5-5", None);
-    if AnthropicSignIn.offered() {
-        assert_eq!(kinds(&s), [AnthropicSignIn, Anthropic]);
-    } else {
-        assert_eq!(s.listed(), [Anthropic]);
-    }
-    // Taking it off the list keeps the key entry as it was.
-    s.remove_ai(AnthropicSignIn);
-    assert_eq!(s.listed(), [Anthropic]);
-    assert!(matches!(s.link(Anthropic), providers::Link::Ready(_)));
-}
-#[test]
-fn an_ai_app_is_looked_at_only_once_its_on_the_list() {
-    use ai::{Door, Kind};
-    let (mut s, _dir) = scratch_state();
-    s.settings.ais = vec![wheelai_core::Ai::new(Kind::OpenRouter.id())];
-    for kind in Kind::ALL {
-        assert_eq!(s.looked_at(kind), kind.door() != Door::App, "{kind:?}");
-    }
-    for kind in [Kind::Codex, Kind::Copilot, Kind::Antigravity] {
-        s.settings.ais.push(wheelai_core::Ai::new(kind.id()));
-        assert!(s.looked_at(kind), "{kind:?}");
-    }
-}
-#[test]
-fn a_reset_reads_in_hours_and_minutes() {
-    use crate::ai_page::wait;
-    let now = ai::now();
-    assert_eq!(wait(now + 12_000), "3 h 20 min");
-    assert_eq!(wait(now + 90), "2 min");
-    assert_eq!(wait(now.saturating_sub(5)), "1 min");
-}
-#[test]
-fn the_clearest_failure_is_shown() {
-    use ai::Kind::{Codex, OpenRouter};
-    use providers::last_word;
-    let busy = "OpenRouter is busy. Try again soon.";
-    let limit = "Codex usage limit reached. Try again later.";
-    assert_eq!(last_word(&[(Codex, limit), (OpenRouter, busy)]), busy);
-    let sign = "Sign in to OpenRouter";
-    assert_eq!(last_word(&[(OpenRouter, sign), (Codex, limit)]), sign);
-    let kept = "Important details changed. Original kept.";
-    assert_eq!(last_word(&[(OpenRouter, busy), (Codex, kept)]), kept);
-}
-/// A state whose preferences go to a throwaway folder, never the real file.
-fn scratch_state() -> (State, tempfile::TempDir) {
+/// A state that starts fresh and keeps its settings and counts in a throwaway folder.
+pub(crate) fn scratch_state() -> (State, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let mut s = State::new();
-    s.settings = Preferences::default();
-    s.location = Some(dir.path().join("preferences.json"));
+    let s = State::open(Some(dir.path().to_path_buf()));
     (s, dir)
+}
+#[test]
+fn tests_never_open_the_real_settings() {
+    let s = State::new();
+    assert!(s.location.is_none() && s.settings == Preferences::default());
+    let (s, dir) = scratch_state();
+    assert!(s.location.unwrap().starts_with(dir.path()));
 }
 #[test]
 fn a_rewritten_prompt_is_saved_runs_and_restores() {
@@ -285,13 +201,13 @@ fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
     s.cancel();
     assert_eq!(s.tally.stats.total.actions["shorten"].cancelled, 1);
     // Why every AI failed.
-    for (e, id) in [
-        ("Already looks good. Nothing to change.", "grammar"),
-        ("Sign in to Copilot to continue", "friendly"),
-        ("Important details changed. Original kept.", "expand"),
+    for (why, id) in [
+        (ai::Why::Unchanged, "grammar"),
+        (ai::Why::SignedOut, "friendly"),
+        (ai::Why::Other, "expand"),
     ] {
         counted_try(&mut s, id);
-        s.count_failed(e);
+        s.count_failed(why);
     }
     let t = &s.tally.stats.total.actions;
     assert_eq!(
@@ -305,13 +221,9 @@ fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
     // Each AI's part, except a cancelled try.
     s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
     s.count_ais(&[
-        (
-            ai::Kind::Codex,
-            Err("Codex limit reached. Try again later."),
-            10,
-        ),
+        (ai::Kind::Codex, Err(ai::Why::Limit), 10),
         (ai::Kind::Copilot, Ok(()), 1200),
-        (ai::Kind::Groq, Err("Cancelled"), 5),
+        (ai::Kind::Groq, Err(ai::Why::Cancelled), 5),
     ]);
     let ais = &s.tally.stats.total.ais;
     assert_eq!(ais["codex"].unavailable, 1);
@@ -324,7 +236,7 @@ fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
     assert!(!s.tally.stats.total.actions.contains_key("professional"));
     assert_eq!(s.tally.stats.total.actions["rephrase"].replaced, 1);
     // Clear empties it.
-    s.clear_usage();
+    s.clear_usage().unwrap();
     assert!(s.tally.stats.total.actions.is_empty());
 }
 #[test]
@@ -422,6 +334,7 @@ fn every_page_comes_to_rest() {
     use ai::Kind;
     for tab in [
         Tab::Home,
+        Tab::History,
         Tab::Actions,
         Tab::Ai,
         Tab::Insights,
@@ -462,6 +375,61 @@ fn hiding_the_icon_is_kept_and_a_reset_brings_it_back() {
     // Left out while it shows, so files from before it read, and are written, unchanged.
     assert!(!saved().contains("menu_icon"));
 }
+/// A state with something of each kind Reset deletes, and whether the keys were.
+fn lived_in() -> (State, tempfile::TempDir) {
+    let (mut s, dir) = scratch_state();
+    s.settings.personality = "Calm".into();
+    s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
+    counted_try(&mut s, "rephrase");
+    s.finish_for_test("Fixed it now.");
+    s.keep_result(&"Kept".into(), None, true);
+    s.history.ask = Some(history::Ask::Reset);
+    (s, dir)
+}
+#[test]
+fn a_reset_that_fails_deletes_nothing() {
+    let (mut s, _dir) = lived_in();
+    s.location = None;
+    let done = s.reset_with(|| panic!("the keys went"));
+    assert!(done.is_err());
+    assert_eq!(s.settings.personality, "Calm");
+    assert_eq!(s.tally.stats.total.actions["rephrase"].replaced, 1);
+    assert_eq!(s.history.kept.items().len(), 1);
+    // Removing an AI that way leaves it on the list too.
+    s.remove_ai(ai::Kind::Copilot);
+    assert_eq!(s.settings.ais.len(), 2);
+    assert!(s.status.starts_with("Settings unavailable"));
+}
+#[test]
+fn a_reset_deletes_all_it_can_and_says_what_stayed() {
+    let (mut s, dir) = lived_in();
+    let done = s.reset_with(|| Err("Couldn't remove the key"));
+    assert_eq!(done, Err("Couldn't remove the key"));
+    assert!(s.settings == Preferences::default());
+    assert!(s.tally.stats.total.actions.is_empty() && s.history.kept.items().is_empty());
+    let saved = Preferences::load(&dir.path().join("preferences.json")).unwrap();
+    assert!(saved == Preferences::default());
+    assert_eq!(s.reset_with(|| Ok(())), Ok(()));
+}
+#[test]
+fn opening_at_login_is_on_until_someone_says_otherwise() {
+    use login::Login;
+    let (mut s, _dir) = scratch_state();
+    s.settings = Preferences::default();
+    // A new install isn't a login item yet; that's no one's choice.
+    s.login_seen(Login::Off);
+    assert_eq!(s.login, Login::Off);
+    assert!(s.settings.login);
+    // Switched off by hand during the first run, it stays off at the end.
+    s.login_set(Login::Off);
+    assert!(!s.settings.login);
+    // Afterwards the preference follows the system, both ways.
+    s.settings.onboarding_done = true;
+    s.login_seen(Login::On);
+    assert!(s.settings.login);
+    s.login_seen(Login::Off);
+    assert!(!s.settings.login);
+}
 #[test]
 fn the_wheel_turns_to_the_row_under_the_pointer() {
     let (mut s, _dir) = scratch_state();
@@ -495,4 +463,113 @@ fn orbit_rests_while_another_app_is_in_front() {
         assert!(!s.beat());
         assert!(s.beaten.elapsed() < Duration::from_secs(1));
     });
+}
+/// A state whose update was asked for from the menu and is downloading.
+fn downloading() -> (State, tempfile::TempDir) {
+    let (mut s, dir) = scratch_state();
+    s.settings.floating = false;
+    s.update = update::Update::Checking;
+    s.check_update(update::Ask::Menu);
+    assert_eq!(s.stage, workflow::Stage::Updating);
+    s.update_step(update::Update::Downloading("9.9.9".into(), Some(0)));
+    (s, dir)
+}
+#[test]
+fn an_update_shows_its_progress_until_it_is_ready() {
+    use update::Update;
+    use workflow::Stage;
+    let (mut s, _dir) = downloading();
+    s.update_step(Update::Downloading("9.9.9".into(), Some(45)));
+    let words = s.update_words.as_ref().unwrap().get();
+    assert_eq!(&*words, "Downloading WheelAI 9.9.9… 45%");
+    // It outlasts the seconds a message gets.
+    s.since = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+    s.tick();
+    assert_eq!(s.stage, Stage::Updating);
+    s.update_step(Update::Installing("9.9.9".into()));
+    assert_eq!(s.stage, Stage::Updating);
+    s.update_step(Update::Ready("9.9.9".into()));
+    assert_eq!(s.stage, Stage::Fix);
+}
+#[test]
+fn hidden_progress_stays_away_until_the_result_or_another_click() {
+    use update::Update;
+    use workflow::Stage;
+    let (mut s, _dir) = downloading();
+    s.hide_update();
+    s.tick();
+    s.update_step(Update::Installing("9.9.9".into()));
+    s.tick();
+    assert_eq!(s.stage, Stage::Hidden);
+    s.check_update(update::Ask::Menu);
+    assert_eq!(s.stage, Stage::Updating);
+    s.hide_update();
+    s.update_step(Update::Failed("No luck"));
+    assert_eq!(s.stage, Stage::Note);
+}
+#[test]
+fn an_update_waits_for_an_action_to_finish() {
+    use update::Update;
+    use workflow::Stage;
+    let (mut s, _dir) = downloading();
+    for busy in [Stage::Picking, Stage::Busy, Stage::Done, Stage::Result] {
+        s.stage = busy;
+        s.since = Instant::now();
+        s.update_step(Update::Downloading("9.9.9".into(), Some(50)));
+        s.update_step(Update::Installing("9.9.9".into()));
+        s.check_update(update::Ask::Menu);
+        s.tick();
+        assert_eq!(s.stage, busy);
+        s.hide();
+        s.tick();
+        assert_eq!(s.stage, Stage::Updating, "after {busy:?}");
+        s.update_step(Update::Downloading("9.9.9".into(), Some(50)));
+    }
+    // One that finished meanwhile says so afterwards, once.
+    s.stage = Stage::Busy;
+    s.update_step(Update::Ready("9.9.9".into()));
+    assert_eq!(s.stage, Stage::Busy);
+    s.hide();
+    s.tick();
+    assert_eq!(s.stage, Stage::Fix);
+    s.hide();
+    s.tick();
+    assert_eq!(s.stage, Stage::Hidden);
+}
+#[test]
+fn an_update_nobody_asked_for_stays_quiet() {
+    use update::{Ask, Update};
+    use workflow::Stage;
+    let (mut s, _dir) = scratch_state();
+    s.settings.floating = false;
+    for ask in [Ask::Timer, Ask::Settings] {
+        s.update = Update::Checking;
+        s.update_ask = ask;
+        s.stage = Stage::Note;
+        s.check_update(ask);
+        assert_eq!(s.stage, Stage::Note, "took a message's place");
+        s.stage = Stage::Hidden;
+        s.update_step(Update::Downloading("9.9.9".into(), None));
+        s.tick();
+        s.update_step(Update::Ready("9.9.9".into()));
+        s.tick();
+        assert_eq!(s.stage, Stage::Hidden);
+    }
+}
+/// Nothing tells anyone to press a shortcut that isn't there.
+#[test]
+fn words_about_the_wheel_follow_its_shortcut() {
+    let (mut s, _dir) = scratch_state();
+    assert_eq!(views::opener(&s, true).0, "press");
+    assert!(views::opener(&s, true).1.is_some());
+    s.settings.bindings.clear();
+    s.settings.floating = true;
+    assert_eq!(
+        views::opener(&s, true),
+        ("click the button beside it", None)
+    );
+    let (words, keys) = views::opener(&s, false);
+    assert!(words.starts_with("open the wheel") && keys.is_none());
+    s.settings.floating = false;
+    assert_eq!(views::opener(&s, true).0, words);
 }

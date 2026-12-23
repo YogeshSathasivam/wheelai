@@ -1,10 +1,9 @@
 //! The wheel and its list form: the actions, then Add and Search, round Orbit or down a menu.
-use crate::mascot::{Mood, angle, orbit};
+use crate::mascot::{Mood, angle, ink, orbit};
 use crate::panel::{Panel, glass, guide, hint};
 use crate::ui::*;
 use rune::{
-    Color, El, Spring, SpringPair, SystemMaterial, Transition, col, el, icon, oklch, oklcha, row,
-    text,
+    Color, El, Spring, SpringPair, SystemMaterial, Transition, col, el, icon, oklcha, row, text,
 };
 
 const DISC: f32 = 300.;
@@ -50,7 +49,7 @@ pub(crate) fn radial(panel: &Panel, p: Paint) -> El {
         .radius(c)
         .hit()
         .system_material(SystemMaterial::Popover)
-        .fill(oklch(0.29, 0.042, 224.).alpha(if p.solid { 1. } else { 0.97 }))
+        .fill(ink().alpha(if p.solid { 1. } else { 0.97 }))
         .border(
             1.,
             if p.solid {
@@ -78,57 +77,68 @@ pub(crate) fn radial(panel: &Panel, p: Paint) -> El {
                 .absolute(c - ART / 2., c - ART / 2.)
                 .a11y_hidden(),
         );
-    let ink = oklch(0.29, 0.042, 224.);
     for i in 0..n {
-        let (x, y) = slot(i, n);
-        let on = panel.at == i;
-        let (name, _) = panel.place(i);
-        // An action's icon flies into the busy capsule's badge once chosen.
-        let glyph = match panel.actions.get(i) {
-            Some((id, _)) => icon(action_icon(id, &panel.own), 21.)
-                .key("icon")
-                .matched(format!("act-{id}")),
-            None => icon(tool_icon(i, panel), 21.).key("icon"),
-        };
-        disc = disc.child(
-            el().key(place_key(i, panel))
-                .role("menuitem")
-                .label(name)
-                .focusable(true)
-                .absolute(c + x * RADIUS - SLOT / 2., c + y * RADIUS - SLOT / 2.)
-                .size(SLOT, SLOT)
-                .radius(SLOT / 2.)
-                .center()
-                .press_scale(0.88)
-                .on_hover_handler(Panel::hover(i))
-                .on_press(Panel::press(i))
-                .transition(
-                    Transition::offset(-x * 30., -y * 30.)
-                        .combined(Transition::opacity())
-                        .combined(Transition::scale(0.4))
-                        .springs(SpringPair::new(ARRIVE, LEAVE)),
-                )
-                .enter_delay(0.06 + 0.022 * i as f32)
-                .child(
-                    glyph
-                        .color(ink)
-                        .scale(if on { 1.16 } else { 1. })
-                        .scale_motion(Spring::new(0.3, 0.3)),
-                )
-                .child(
-                    // Its number, beside the icon, so a pick by key needs no pointer.
-                    text((i + 1).to_string())
-                        .key("num")
-                        .font(KEY)
-                        .color(ink.alpha(0.75))
-                        .absolute(SLOT / 2. + 13., SLOT / 2. - 7.)
-                        .a11y_hidden(),
-                ),
-        );
+        disc = disc.child(place(panel, i, n))
     }
+    el().size(DISC, DISC).child(disc).child(
+        row()
+            .absolute(0., DISC + 12.)
+            .w(DISC)
+            .justify_center()
+            .child(tag(panel, p)),
+    )
+}
+/// Place `i` of `n` on the wheel: its icon and number, over its wedge.
+fn place(panel: &Panel, i: usize, n: usize) -> El {
+    let (c, ink) = (DISC / 2., ink());
+    let (x, y) = slot(i, n);
+    let on = panel.at == i;
+    let (name, _) = panel.place(i);
+    // An action's icon flies into the busy capsule's badge once chosen.
+    let glyph = match panel.actions.get(i) {
+        Some((id, _)) => icon(action_icon(id, &panel.own), 21.)
+            .key("icon")
+            .matched(format!("act-{id}")),
+        None => icon(tool_icon(i, panel), 21.).key("icon"),
+    };
+    el().key(place_key(i, panel))
+        .role("menuitem")
+        .label(name)
+        .focusable(true)
+        .absolute(c + x * RADIUS - SLOT / 2., c + y * RADIUS - SLOT / 2.)
+        .size(SLOT, SLOT)
+        .radius(SLOT / 2.)
+        .center()
+        .press_scale(0.88)
+        .on_hover_handler(Panel::hover(i))
+        .on_press(Panel::press(i))
+        .transition(
+            Transition::offset(-x * 30., -y * 30.)
+                .combined(Transition::opacity())
+                .combined(Transition::scale(0.4))
+                .springs(SpringPair::new(ARRIVE, LEAVE)),
+        )
+        .enter_delay(0.06 + 0.022 * i as f32)
+        .child(
+            glyph
+                .color(ink)
+                .scale(if on { 1.16 } else { 1. })
+                .scale_motion(Spring::new(0.3, 0.3)),
+        )
+        .child(
+            // Its number, beside the icon, so a pick by key needs no pointer.
+            text((i + 1).to_string())
+                .key("num")
+                .font(KEY)
+                .color(ink.alpha(0.75))
+                .absolute(SLOT / 2. + 13., SLOT / 2. - 7.)
+                .a11y_hidden(),
+        )
+}
+/// The picked action's name and what it does, under the wheel, so the pointer stays at its
+/// centre.
+fn tag(panel: &Panel, p: Paint) -> El {
     let (name, blurb) = panel.place(panel.at);
-    // The picked action's name and what it does, on a tag under the wheel, so the pointer stays
-    // at its centre.
     let tag = glass(p, col())
         .key("tag")
         .px(16.)
@@ -155,30 +165,22 @@ pub(crate) fn radial(panel: &Panel, p: Paint) -> El {
                         .springs(SpringPair::new(ARRIVE, LEAVE)),
                 ),
         );
-    let tag = if blurb.is_empty() {
-        tag
-    } else {
-        tag.child(
-            text(blurb.clone())
-                .key(format!("blurb-{name}"))
-                .font(SMALL)
-                .color(p.t.text_secondary)
-                .max_w(240.)
-                .truncate()
-                .transition(
-                    Transition::offset(0., 4.)
-                        .combined(Transition::opacity())
-                        .springs(SpringPair::new(ARRIVE, LEAVE)),
-                )
-                .enter_delay(0.03),
-        )
-    };
-    el().size(DISC, DISC).child(disc).child(
-        row()
-            .absolute(0., DISC + 12.)
-            .w(DISC)
-            .justify_center()
-            .child(tag),
+    if blurb.is_empty() {
+        return tag;
+    }
+    tag.child(
+        text(blurb.clone())
+            .key(format!("blurb-{name}"))
+            .font(SMALL)
+            .color(p.t.text_secondary)
+            .max_w(240.)
+            .truncate()
+            .transition(
+                Transition::offset(0., 4.)
+                    .combined(Transition::opacity())
+                    .springs(SpringPair::new(ARRIVE, LEAVE)),
+            )
+            .enter_delay(0.03),
     )
 }
 pub(crate) fn list(panel: &Panel, p: Paint) -> El {
