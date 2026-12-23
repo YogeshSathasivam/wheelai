@@ -135,6 +135,30 @@ pub fn hero(s: &State, p: Paint) -> El {
         )
 }
 
+/// Whether an AI's answer is still on its way.
+fn checking(s: &State) -> bool {
+    !s.finding.is_empty()
+        || s.listed()
+            .into_iter()
+            .any(|k| matches!(s.link(k), Link::Checking | Link::SigningIn))
+}
+/// Where connecting an AI stands. Only one that's in use or was found here is named: with none,
+/// nothing is suggested.
+fn ai_words(s: &State) -> String {
+    if let Some((kind, m)) = s.route().ok().and_then(|r| r.into_iter().next()) {
+        return format!("Using {} with {}.", kind.name(), m.name);
+    }
+    if checking(s) {
+        return "Checking this computer for your AIs…".into();
+    }
+    match s.found().first() {
+        Some(k) if s.signed_out(*k) => {
+            format!("{} is on this computer, but signed out.", k.name())
+        }
+        Some(k) => format!("{} is ready to add. It's charged per use.", k.name()),
+        None => "Add the AI you want to use.".into(),
+    }
+}
 /// The three steps, the next one leading with the primary button.
 pub fn steps(s: &State, p: Paint) -> El {
     let done = done(s);
@@ -146,47 +170,11 @@ pub fn steps(s: &State, p: Paint) -> El {
             button(p, name, f)
         }
     };
-    let checking = |s: &State| {
-        !s.finding.is_empty()
-            || s.listed()
-                .into_iter()
-                .any(|k| matches!(s.link(k), Link::Checking | Link::SigningIn))
-    };
-    let found = s.found().first().copied();
-    let ai_detail = match s.route().ok().and_then(|r| r.into_iter().next()) {
-        Some((kind, m)) => format!("Using {} with {}.", kind.name(), m.name),
-        None if checking(s) => "Checking this computer for your AIs…".to_string(),
-        None => match found {
-            Some(kind) if s.signed_out(kind) => {
-                format!("{} is on this computer. Sign in to use it.", kind.name())
-            }
-            Some(kind) => format!("{} is ready to use. It's charged per use.", kind.name()),
-            None => {
-                "Pick the one you like. Several are free, and OpenRouter's needs nothing installed."
-                    .to_string()
-            }
-        },
-    };
-    let choose = |s: &mut State| s.go(Tab::Ai);
-    let ai_action = line().gap(8.);
-    let ai_action = if !done[1] && checking(s) {
-        ai_action
-            .child(spinner(p, 14.))
-            .child(button(p, "Choose an AI…", choose))
-    } else if let Some(kind) = found {
-        let add = if s.signed_out(kind) {
-            "Sign in…"
-        } else {
-            "Add"
-        };
-        ai_action
-            .child(button(p, "Choose another…", choose))
-            .child(ask(1, add, State::add_found))
-    } else {
-        ai_action
-            .child(button(p, "Sign in free…", State::start_free))
-            .child(ask(1, "Choose an AI…", choose))
-    };
+    // Signing in and choosing happen on the AI page, so this is the step's one button.
+    let ai_action = line()
+        .gap(8.)
+        .children((!done[1] && checking(s)).then(|| spinner(p, 14.)))
+        .child(ask(1, "Add AI", |s| s.go(Tab::Ai)).key("add-ai"));
     let first = if cfg!(windows) {
         shortcut_step(s, p, done[0], next == Some(0))
     } else {
@@ -207,7 +195,7 @@ pub fn steps(s: &State, p: Paint) -> El {
     let (verb, keys) = crate::views::opener(s, false);
     let rows = [
         first,
-        ("Connect an AI", ai_detail, ai_action),
+        ("Connect an AI", ai_words(s), ai_action),
         (
             "Try your first rewrite",
             if done[2] {
@@ -246,17 +234,6 @@ fn cjk() -> bool {
     false
 }
 impl State {
-    /// The first run's way in for someone with no AI app: a free OpenRouter account, added
-    /// first on the list so it runs actions straight away.
-    fn start_free(&mut self) {
-        use ai::Kind::OpenRouter;
-        if !self.listed().contains(&OpenRouter) {
-            self.change(|p| p.ais.insert(0, wheelai_core::Ai::new(OpenRouter.id())));
-        }
-        if !matches!(self.link(OpenRouter), Link::Ready(_) | Link::SigningIn) {
-            self.sign_in(OpenRouter)
-        }
-    }
     /// Opens the shortcut tester, which says what it heard without running it. Hearing the
     /// shortcut there ticks the step.
     fn listen_for_shortcut(&mut self) {
@@ -453,4 +430,24 @@ fn tray_tip(p: Paint, footer: El) -> El {
                     }),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_tests::scratch_state;
+    use ai::Kind;
+    #[test]
+    fn an_ai_is_named_only_when_it_was_found() {
+        let (mut s, _dir) = scratch_state();
+        for kind in Kind::ALL {
+            s.links[kind.index()] = Link::Failed("Add your key")
+        }
+        let words = ai_words(&s);
+        assert!(Kind::ALL.iter().all(|k| !words.contains(k.name())));
+        s.links[Kind::Codex.index()] = Link::Failed("Sign in to Codex");
+        assert_eq!(ai_words(&s), "Codex is on this computer, but signed out.");
+        s.finding = vec![Kind::Copilot];
+        assert!(ai_words(&s).starts_with("Checking"));
+    }
 }

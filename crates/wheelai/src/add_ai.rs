@@ -85,12 +85,6 @@ impl State {
             .filter(|k| matches!(self.link(*k), Link::Ready(_)) || self.signed_out(*k))
             .collect()
     }
-    /// Adds the first of the AIs found, for the first run.
-    pub fn add_found(&mut self) {
-        if let Some(kind) = self.found().first() {
-            self.add_ai(*kind)
-        }
-    }
 }
 /// Whether an AI fits what's typed: each word is in its name, its company, its group or its note.
 fn fits(kind: Kind, typed: &str) -> bool {

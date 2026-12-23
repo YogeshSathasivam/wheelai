@@ -171,7 +171,7 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   Insights, and deletes every `WheelAI` key in Keychain Access or Credential Manager.
 - **A new start.** With no `preferences.json`, open WheelAI: Home says it's checking this computer,
   then the AIs you're signed in to are on the AI page, free ones first, and one that's signed out
-  shows **Sign in…**. Remove them all and restart: the list stays empty. **Check this computer**
+  shows **Sign in…** there. Home's setup offers only **Add AI**, and with none found names no AI. Remove them all and restart: the list stays empty. **Check this computer**
   finds them again. Update or reinstall with AIs on the list: they, their order and models stay.
 - **Quitting is quick.** Open the wheel, which starts Copilot or Antigravity, and quit from the menu
   within a second: WheelAI is gone within about a second, and so is the AI app soon after.

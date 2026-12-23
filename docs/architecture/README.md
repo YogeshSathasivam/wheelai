@@ -339,6 +339,8 @@ connect an AI (`State::route` succeeds), and a first rewrite (`State::tried`, se
 shows Done). Each step reads live state, so a step done in System Settings or on the AI page
 ticks here too; `track_first_run` notices it on the next tick and Orbit cheers for a few
 seconds. **Skip for now** or **Done** ends it.
+The AI step has one button, **Add AI**, which opens the AI page: signing in happens there, and an AI
+is named only when it's in use or was found on this computer.
 
 Someone new has an empty list, and `Preferences::find_ais` is on. At launch `State::find_ais`
 then asks every AI for its account once: the signed AI apps, and the keys WheelAI saved. No
