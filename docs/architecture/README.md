@@ -436,8 +436,9 @@ icons existed load unchanged; an icon outside the list fails validation.
 
 **Rewritten prompts.** The seven built-in actions in `wheelai_core::DEFAULTS` can have their
 prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each action's shipped prompt, which says only what to do with the text: `RULES` already says how to
-answer. Each asks for one distinct result (Shorten about two thirds of the words, Expand about one
-and a half times, Fix grammar the smallest change), and shows short before-and-after examples,
+answer. Each asks for one distinct result (Shorten about two thirds of the words, Fix grammar
+the smallest change, Expand the same content said in full, with no length target since one makes the
+AI repeat and assume), and shows short before-and-after examples,
 since a small model at low effort follows those far better than a description. Keep the examples
 unlike the text you test with. Rephrase's is a list of editing rules, kept from a text-improver prompt a WheelAI user
 shared. Translate's is a template with `{language}`, and a rewritten one must keep `{language}`

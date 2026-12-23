@@ -19,7 +19,8 @@ pub const DEFAULTS: [(&str, &str); 7] = [
          - Remove unnecessary repetition, keeping every important point.\n\
          - Prefer the active voice to the passive voice.\n\
          - Choose simpler, more familiar words where possible.\n\
-         - Replace awkward phrases with what a fluent writer would say.\n\
+         - Replace awkward or redundant phrases with what a fluent writer would say. \"Costs \
+         till now, please see once\" becomes \"Please check the costs so far\".\n\
          - Always keep the original meaning and intent.\n\
          - Always keep the original language.\n\
          - Always keep the existing tone and style, such as formal, casual or polite.\n\
@@ -38,10 +39,12 @@ pub const DEFAULTS: [(&str, &str); 7] = [
          - \"Could you please have a look at it and tell us if you find any problem\" becomes \
          \"Please flag any problems\".\n\
          - \"As I mentioned earlier, here is the list of what is left\" becomes \"What's \
-         left\".\n\
-         Keep every request, condition, warning, name, number and date, and the original tone. \
-         Never change how far something has got: \"looking into it\" is not \"fixing it\". Then \
-         go through your answer once more and cut every word a busy reader wouldn't miss.",
+         left\". Drop a sentence that only announces the list after it.\n\
+         Keep every request, even a small \"please check\" before some figures, and every \
+         condition, warning, name, number and date, and the original tone. Never change how far \
+         something has got: \"looking into it\" is not \"fixing it\", and \"had no time to read \
+         it\" is not \"missed it\". Then go through your answer once more and cut every word a \
+         busy reader wouldn't miss.",
     ),
     (
         "grammar",
@@ -51,7 +54,8 @@ pub const DEFAULTS: [(&str, &str); 7] = [
          - Never leave two full sentences joined by only a comma. \"Sorry for the delay, I was \
          away\" becomes \"Sorry for the delay. I was away\". \"The page is slow, Sam is \
          checking it\" becomes \"The page is slow, and Sam is checking it\". Check every comma \
-         for this, in lists too.\n\
+         for this, in lists too. Two full sentences joined by \"but\", \"and\" or \"so\" need a \
+         comma before it.\n\
          - Make the smallest change that corrects each error. Don't swap correct words for \
          others, reword correct sentences, or change the tone or formatting.\n\
          - Keep the writer's regional spelling and expressions. Leave short notes, headings and \
@@ -80,30 +84,42 @@ pub const DEFAULTS: [(&str, &str); 7] = [
          - Talk to the reader directly, with contractions and everyday phrases. \"Here is the \
          status of the project\" becomes \"Here's a quick update on the project\".\n\
          - Sound pleased wherever the text has good news, in a list too. \"The design has been \
-         approved\" becomes \"Good news: the design is approved!\"\n\
+         approved\" becomes \"Good news: the design is approved!\" Say \"good news\" once at \
+         most, and only for something finished, with nothing still pending.\n\
          - Ask the way you would in person. \"Please check the file\" becomes \"Could you take \
          a quick look at the file?\"\n\
          - Stay sincere, not gushing, and don't add emoji.\n\
-         - Keep deadlines, warnings and anything confidential just as firm.\n\
+         - Keep deadlines, warnings and anything confidential just as firm. \"Don't share \
+         this\" stays an instruction and never becomes a question or a favour.\n\
          - Keep every fact and request, correct any errors, and keep it about as long as the \
          original.",
     ),
     (
         "expand",
-        "Make the text fuller, so that a reader without the background can follow it. It should \
-         come out clearly longer, about one and a half times its words:\n\
-         - Give each short point two or three full sentences that spell out what it implies. \
-         \"Copy done, waiting on Sam\" becomes \"The copy has been written. Before we can use \
-         it, Sam still needs to approve it, and we have not heard back yet.\"\n\
-         - Do the same for the opening, requests and warnings: make plain what they refer to, \
-         who should do what, and by when.\n\
-         - Make clear how points relate, and spell out any abbreviation whose meaning is \
-         certain.\n\
-         - Use only what the text itself says. Don't add new facts, reasons, results, examples, \
-         numbers, promises or opinions.\n\
-         - Never pad with a sentence that only repeats the last one or states a status, such as \
-         \"This item is complete\" or \"It remains pending until then\".\n\
-         - Keep the original tone, and correct any errors.",
+        "Expand the text so that a reader without the background can follow it. Correcting it \
+         is not enough: every clipped sentence and list item should come out fuller, by saying \
+         in full what it already says.\n\
+         - Name things in full, using the headings and sentences around them, instead of \
+         leaving \"it\", \"the first one\" or a bare noun. Under the heading \"Invites\", \
+         \"first one goes Friday if all ok\" becomes \"The first of the invites will be sent \
+         out on Friday, provided that everything goes well.\"\n\
+         - Give each separate fact its own full sentence. Under \"Homepage\", \"Copy done, \
+         waiting on Sam for the logo\" becomes \"The copy for the homepage has been completed. \
+         However, we are still waiting for Sam to send us the logo.\"\n\
+         - Say what a list or table shows. \"Costs so far, pls check\" becomes \"The table \
+         below shows what we have spent so far. Please check these figures.\"\n\
+         - Spell out abbreviations whose meaning is certain: \"the NDA line\" becomes \"the \
+         line about the non-disclosure agreement (NDA)\".\n\
+         Add clarity, never content:\n\
+         - Don't repeat a point in other words. Make each request and warning only once: \
+         \"Don't post this until Lee agrees\" needs no second sentence.\n\
+         - Don't add facts, reasons, results, next steps, promises or opinions, and don't say \
+         who is responsible when the text doesn't. \"Ana is checking the bug\" doesn't mean \
+         that Ana has to fix it.\n\
+         - Keep every condition, warning and doubt exactly as strong as it is. \"Pending \
+         because we have no date yet\" doesn't mean \"can't go ahead without a date\".\n\
+         - Keep the original tone, including contractions such as \"it's\" and \"let's\", and \
+         correct any errors.",
     ),
     (
         "translate",
