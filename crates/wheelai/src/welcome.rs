@@ -441,11 +441,11 @@ mod tests {
     fn an_ai_is_named_only_when_it_was_found() {
         let (mut s, _dir) = scratch_state();
         for kind in Kind::ALL {
-            s.links[kind.index()] = Link::Failed("Add your key")
+            s.links[kind.index()] = Link::Failed(ai::Why::NoKey.say("Add your key"))
         }
         let words = ai_words(&s);
         assert!(Kind::ALL.iter().all(|k| !words.contains(k.name())));
-        s.links[Kind::Codex.index()] = Link::Failed("Sign in to Codex");
+        s.links[Kind::Codex.index()] = Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"));
         assert_eq!(ai_words(&s), "Codex is on this computer, but signed out.");
         s.finding = vec![Kind::Copilot];
         assert!(ai_words(&s).starts_with("Checking"));

@@ -2,7 +2,7 @@
 use super::*;
 use crate::reorder::{self, List};
 use crate::ui::*;
-use ai::{Account, Billing, Door, Kind, Model};
+use ai::{Account, Billing, Door, Fault, Kind, Model, Why};
 use rune::{El, PopupItem, PopupMenu, SecretInput, TextEdit, Tx};
 use wheelai_core::Ai;
 
@@ -11,7 +11,7 @@ pub enum Link {
     Checking,
     SigningIn,
     Ready(Account),
-    Failed(&'static str),
+    Failed(Fault),
 }
 /// A key being pasted on the AI page. The field is masked, never copied and wiped when dropped.
 /// An AI without a fixed address also takes its address and, for some, a model.
@@ -84,7 +84,7 @@ impl State {
             h.update(move |s, tx| {
                 tx.animated();
                 if let Err(e) = result {
-                    s.status = e.into()
+                    s.status = e.words.into()
                 }
                 s.refresh(kind)
             });
@@ -136,10 +136,10 @@ impl State {
     }
     /// Who runs an action, in order: the list's order, free ones first when asked. Tired AIs
     /// are skipped while another can run it, and tried last when none can.
-    pub fn route(&self) -> Result<Vec<(Kind, Model)>, &'static str> {
+    pub fn route(&self) -> ai::Check<Vec<(Kind, Model)>> {
         let mut kinds = self.listed();
         let Some(&first) = kinds.first() else {
-            return Err("Add an AI on the AI page");
+            return Err(Why::NoModel.say("Add an AI on the AI page"));
         };
         if self.settings.free_first {
             kinds.sort_by_key(|k| self.billing(*k).rank());
@@ -154,8 +154,8 @@ impl State {
         }
         if route.is_empty() {
             return Err(match self.link(first) {
-                Link::Failed(e) => e,
-                _ => "Still connecting to the AI. Try again in a moment.",
+                Link::Failed(e) => *e,
+                _ => Why::Broken.say("Still connecting to the AI. Try again in a moment."),
             });
         }
         Ok(route)
@@ -172,19 +172,16 @@ impl State {
     /// After an AI didn't take an action: a limit or empty credit rests it ten minutes, and a
     /// busy or unreachable one a minute, so the others go first. Unless it was only busy, its
     /// row is read again quietly, to show its usage or what to fix.
-    pub fn rest(&mut self, kind: Kind, e: &str) {
-        let passing = e.contains("is busy") || e.contains("unreachable");
-        let rest = if e.contains("limit reached") || e.contains("out of credit") {
-            600
-        } else if passing {
-            60
-        } else {
-            0
+    pub fn rest(&mut self, kind: Kind, why: Why) {
+        let rest = match why {
+            Why::Limit | Why::NoCredit => 600,
+            _ if why.brief() => 60,
+            _ => 0,
         };
         if rest > 0 {
             self.resting[kind.index()] = Some(Instant::now() + Duration::from_secs(rest))
         }
-        if !passing {
+        if !why.brief() {
             self.refresh(kind)
         }
     }
@@ -245,7 +242,7 @@ impl State {
         self.status = "Saved".into();
         if kind.door() != Door::App {
             if let Err(e) = ai::forget(kind) {
-                self.status = e.into()
+                self.status = e.words.into()
             }
             self.links[kind.index()] = Link::Checking;
             if self.key.kind == Some(kind) {
@@ -295,12 +292,7 @@ impl State {
     }
     /// The provider has answered about `kind`'s key. The box is only touched if it's still the
     /// one this check began in: another AI's may be open by now.
-    pub(crate) fn key_checked(
-        &mut self,
-        kind: Kind,
-        mine: &Arc<()>,
-        result: Result<Account, &'static str>,
-    ) {
+    pub(crate) fn key_checked(&mut self, kind: Kind, mine: &Arc<()>, result: ai::Check<Account>) {
         let open = self
             .key
             .check
@@ -310,7 +302,7 @@ impl State {
             // Taken off the list meanwhile, it keeps no key.
             Ok(_) if !self.listed().contains(&kind) => {
                 if let Err(e) = ai::forget(kind) {
-                    self.status = e.into()
+                    self.status = e.words.into()
                 }
             }
             Ok(a) => {
@@ -321,7 +313,7 @@ impl State {
             }
             Err(e) if open => {
                 self.key.check = None;
-                self.key.error = Some(e)
+                self.key.error = Some(e.words)
             }
             Err(_) => {}
         }
@@ -383,17 +375,17 @@ pub fn cost_word(cost: u8) -> &'static str {
 }
 /// What to say when no AI took the action. A refused answer is final; otherwise a passing
 /// problem, since trying again soon may work, or else the first AI's.
-pub fn last_word(errors: &[(Kind, &'static str)]) -> &'static str {
+pub fn last_word(errors: &[(Kind, Fault)]) -> Fault {
     let Some(&(_, last)) = errors.last() else {
-        return "Choose a model";
+        return Why::NoModel.say("Choose a model");
     };
-    if !ai::handover(last) {
+    if !last.why.handover() {
         return last;
     }
     errors
         .iter()
         .map(|(_, e)| *e)
-        .find(|e| e.contains("is busy") || e.contains("unreachable"))
+        .find(|e| e.why.brief())
         .unwrap_or(errors[0].1)
 }
 
@@ -431,8 +423,8 @@ pub fn preview(s: &mut State) {
                     resets_at: None,
                 }),
             }),
-            Kind::Copilot => Link::Failed("Sign in to Copilot"),
-            Kind::Antigravity => Link::Failed("Install the Antigravity CLI"),
+            Kind::Copilot => Link::Failed(Why::SignedOut.say("Sign in to Copilot")),
+            Kind::Antigravity => Link::Failed(Why::Missing.say("Install the Antigravity CLI")),
             Kind::OpenRouter => Link::Ready(Account {
                 label: "42 free uses left today".into(),
                 models: vec![model("openai/gpt-oss-120b:free", "gpt-oss-120b (free)", 0)],
@@ -441,7 +433,7 @@ pub fn preview(s: &mut State) {
                     resets_at: None,
                 }),
             }),
-            _ => Link::Failed("Add your key"),
+            _ => Link::Failed(Why::NoKey.say("Add your key")),
         }
     }
 }
@@ -458,7 +450,7 @@ pub fn summary(s: &State, p: Paint) -> El {
     let (words, c) = match s.link(kind) {
         Link::Ready(_) => (s.model(kind).map(|m| m.name).unwrap_or_default(), p.good),
         Link::Checking | Link::SigningIn => ("Connecting…".into(), p.t.text_secondary),
-        Link::Failed(e) => ((*e).into(), p.warn),
+        Link::Failed(e) => (e.words.into(), p.warn),
     };
     status(p, words, c)
 }

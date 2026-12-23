@@ -133,7 +133,7 @@ pub fn mood(msg: &str) -> Mood {
         "WheelAI paused" => Mood::Sleepy,
         "WheelAI resumed" | "WheelAI is up to date" => Mood::Happy,
         _ if msg.ends_with(crate::update::RESTART) => Mood::Happy,
-        _ if msg.starts_with("Already looks good") => Mood::Happy,
+        wheelai_core::UNCHANGED => Mood::Happy,
         // Nothing went wrong: there was nothing to work on, or the text moved underneath.
         _ if msg.starts_with("Select")
             || msg.starts_with("Text changed")

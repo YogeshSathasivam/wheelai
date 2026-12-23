@@ -39,9 +39,9 @@ pub(crate) struct Recipe {
     /// Finds the signed app and prepares a locked-down start.
     pub launch: fn(&AtomicBool) -> Check<Launch>,
     /// The app's own error message, in WheelAI's words. The raw message is never shown or logged.
-    pub failure: fn(&str) -> &'static str,
+    pub failure: fn(&str) -> Fault,
     /// What to say when a session ends without an answer.
-    pub unfinished: &'static str,
+    pub unfinished: Fault,
     /// A reasoning effort to ask for with a model, when the app takes one: its config option and
     /// value.
     pub effort: fn(&str) -> Option<(&'static str, &'static str)>,
@@ -58,8 +58,8 @@ pub(crate) struct Warm {
     home: TempDir,
     login: String,
     slot: usize,
-    unfinished: &'static str,
-    failure: fn(&str) -> &'static str,
+    unfinished: Fault,
+    failure: fn(&str) -> Fault,
     next: u64,
     used: Instant,
     uses: u32,
@@ -81,7 +81,9 @@ static ENDING: [AtomicBool; SLOTS] = [const { AtomicBool::new(false) }; SLOTS];
 const LAST_CALL: Duration = Duration::from_secs(1);
 
 fn lock(slot: usize) -> Check<MutexGuard<'static, Option<Warm>>> {
-    WARM[slot].lock().map_err(|_| "Provider unavailable")
+    WARM[slot]
+        .lock()
+        .map_err(|_| Why::Broken.say("Provider unavailable"))
 }
 /// A session id the app made; it may name a folder, so anything unusual is refused.
 fn session_id(v: &Value) -> Option<String> {
@@ -117,7 +119,7 @@ impl Warm {
             login,
         } = (r.launch)(cancel)?;
         if ENDING[r.slot].load(Ordering::Acquire) {
-            return Err("Cancelled");
+            return Err(CANCELLED);
         }
         let mut session = Session::new(&path, 30, cancel)?;
         for (k, v) in env {
@@ -127,7 +129,7 @@ impl Warm {
         let mut child = session.spawn(home.path(), &args)?;
         let (Some(out), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
             stop(&mut child);
-            return Err("Cannot reach the AI");
+            return Err(UNREACHED);
         };
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
@@ -208,7 +210,7 @@ impl Warm {
         self.stdin
             .write_all(format!("{body}\n").as_bytes())
             .and_then(|_| self.stdin.flush())
-            .map_err(|_| "Cannot reach the AI")?;
+            .map_err(|_| UNREACHED)?;
         loop {
             if cancel.load(Ordering::Acquire) {
                 if let Some((sid, _)) = &answer {
@@ -216,24 +218,24 @@ impl Warm {
                     let _ = self.stdin.write_all(format!("{note}\n").as_bytes());
                     let _ = self.stdin.flush();
                 }
-                return Err("Cancelled");
+                return Err(CANCELLED);
             }
             if ENDING[self.slot].load(Ordering::Acquire) {
-                return Err("Cancelled");
+                return Err(CANCELLED);
             }
             if Instant::now() >= deadline {
-                return Err("The AI took too long. Try again.");
+                return Err(Why::Late.say("The AI took too long. Try again."));
             }
             let line = match self.lines.recv_timeout(Duration::from_millis(20)) {
                 Ok(line) => line,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(_) => return Err("The AI closed unexpectedly"),
+                Err(_) => return Err("The AI closed unexpectedly".into()),
             };
             let m: Value = serde_json::from_str(&line).map_err(|_| "Malformed event")?;
             match (m["id"].as_u64(), m["method"].as_str()) {
                 // The app asking WheelAI for anything (a permission, a file) is refused.
                 (_, Some(m)) if m != "session/update" => {
-                    return Err("Unexpected provider event. Request rejected.");
+                    return Err("Unexpected provider event. Request rejected.".into());
                 }
                 (None, Some(_)) => {
                     let current = answer
@@ -251,7 +253,7 @@ impl Warm {
                 }
                 // A reply to an earlier, cancelled request.
                 (Some(n), None) if n < id => {}
-                _ => return Err("Unexpected provider event. Request rejected."),
+                _ => return Err("Unexpected provider event. Request rejected.".into()),
             }
         }
     }
@@ -264,7 +266,10 @@ impl Warm {
     ) -> Check<String> {
         let deadline = Instant::now() + Duration::from_secs(60);
         self.prepare(deadline, cancel)?;
-        let (sid, made) = self.spare.take().ok_or("Provider unavailable")?;
+        let (sid, made) = self
+            .spare
+            .take()
+            .ok_or(Why::Broken.say("Provider unavailable"))?;
         self.used = Instant::now();
         self.uses += 1;
         match chooser(&made) {
@@ -317,12 +322,12 @@ fn update(u: &Value, current: bool, text: Option<&mut String>) -> Check<()> {
     match u["sessionUpdate"].as_str() {
         Some("agent_message_chunk") if current => {
             if u["content"]["type"] != "text" {
-                return Err("Unexpected provider event. Request rejected.");
+                return Err("Unexpected provider event. Request rejected.".into());
             }
             if let Some(text) = text {
                 text.push_str(u["content"]["text"].as_str().unwrap_or_default());
                 if text.len() > 262_144 {
-                    return Err("Response too long");
+                    return Err("Response too long".into());
                 }
             }
             Ok(())
@@ -337,7 +342,7 @@ fn update(u: &Value, current: bool, text: Option<&mut String>) -> Check<()> {
         ) => Ok(()),
         // Late chatter from a cancelled session is ignored.
         Some("agent_message_chunk") => Ok(()),
-        _ => Err("Unexpected provider event. Request rejected."),
+        _ => Err("Unexpected provider event. Request rejected.".into()),
     }
 }
 
@@ -352,7 +357,7 @@ fn with<T>(
 ) -> Check<T> {
     let mut slot = lock(r.slot)?;
     if ENDING[r.slot].load(Ordering::Acquire) {
-        return Err("Cancelled");
+        return Err(CANCELLED);
     }
     let started = !slot.as_mut().is_some_and(Warm::alive);
     if started {
@@ -360,7 +365,9 @@ fn with<T>(
         *slot = Some(Warm::start(r, cancel)?);
         reaper(r.slot);
     }
-    let warm = slot.as_mut().ok_or("Provider unavailable")?;
+    let warm = slot
+        .as_mut()
+        .ok_or(Why::Broken.say("Provider unavailable"))?;
     let result = f(warm);
     let spare = started && !keep && !WARMING[r.slot].load(Ordering::Acquire);
     if result.is_err() || spare {
@@ -403,7 +410,7 @@ pub(crate) fn catalog(r: &'static Recipe, cancel: &AtomicBool) -> Check<(String,
             .spare
             .as_ref()
             .map(|(_, r)| r.clone())
-            .ok_or("Provider unavailable")?;
+            .ok_or(Why::Broken.say("Provider unavailable"))?;
         Ok((w.login.clone(), reply))
     })
 }
@@ -481,8 +488,8 @@ mod tests {
                 login: "me".into(),
             })
         },
-        failure: |_| "failed",
-        unfinished: "unfinished",
+        failure: |_| "failed".into(),
+        unfinished: Why::Unfinished.say("unfinished"),
         effort: |_| None,
         forget: |_, _| {},
         uses: 5,
@@ -533,7 +540,7 @@ mod tests {
         end(1, start + Duration::from_secs(10));
         assert!(start.elapsed() < Duration::from_secs(3));
         // And nothing starts it again.
-        assert_eq!(catalog(&STUCK, &AtomicBool::new(false)), Err("Cancelled"));
+        assert_eq!(catalog(&STUCK, &AtomicBool::new(false)), Err(CANCELLED));
     }
     #[test]
     fn models_are_chosen_the_way_the_app_offers() {

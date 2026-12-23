@@ -111,11 +111,13 @@ fn commentary(text: &str) -> bool {
     starts(&["sure,", "assistant:", "rephrased:"])
         || starts(&["here is", "here’s", "here's"]) && line.contains(':')
 }
+/// Said of an answer that is the text as it stood.
+pub const UNCHANGED: &str = "Already looks good. Nothing to change.";
 /// Rejects commentary, invented details and, unless `condense`, lost details.
 pub fn validate_output(source: &str, result: &str, condense: bool) -> Result<(), &'static str> {
     validate_text(result).map_err(|_| "Invalid or oversized response")?;
     if result.trim() == source.trim() {
-        return Err("Already looks good. Nothing to change.");
+        return Err(UNCHANGED);
     }
     if result.contains("```") || commentary(result) && !commentary(source) {
         return Err("Unexpected commentary");

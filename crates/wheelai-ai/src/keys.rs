@@ -25,11 +25,12 @@ mod store {
         get_generic_password(SERVICE, id).ok()
     }
     pub fn save(id: &str, key: &str) -> Check<()> {
-        set_generic_password(SERVICE, id, key.as_bytes()).map_err(|_| "Couldn't save the key")
+        set_generic_password(SERVICE, id, key.as_bytes())
+            .map_err(|_| "Couldn't save the key".into())
     }
     pub fn forget(id: &str) -> Check<()> {
         match delete_generic_password(SERVICE, id) {
-            Err(e) if e.code() != NOT_FOUND => Err("Couldn't remove the key"),
+            Err(e) if e.code() != NOT_FOUND => Err("Couldn't remove the key".into()),
             _ => Ok(()),
         }
     }
@@ -86,13 +87,15 @@ mod store {
         // SAFETY: every pointer in `cred` refers to a buffer that outlives the call.
         let saved = unsafe { CredWriteW(&cred, 0) };
         blob.fill(0);
-        saved.map_err(|_| "Couldn't save the key")
+        saved.map_err(|_| "Couldn't save the key".into())
     }
     pub fn forget(id: &str) -> Check<()> {
         let t = target(id);
         // SAFETY: `t` is NUL-terminated and outlives the call.
         match unsafe { CredDeleteW(PCWSTR(t.as_ptr()), CRED_TYPE_GENERIC, None) } {
-            Err(e) if e.code() != ERROR_NOT_FOUND.to_hresult() => Err("Couldn't remove the key"),
+            Err(e) if e.code() != ERROR_NOT_FOUND.to_hresult() => {
+                Err("Couldn't remove the key".into())
+            }
             _ => Ok(()),
         }
     }
@@ -105,7 +108,7 @@ mod store {
         None
     }
     pub fn save(_: &str, _: &str) -> Check<()> {
-        Err("Couldn't save the key")
+        Err("Couldn't save the key".into())
     }
     pub fn forget(_: &str) -> Check<()> {
         Ok(())
@@ -120,7 +123,7 @@ pub fn load(id: &str) -> Option<String> {
 }
 pub fn save(id: &str, key: &str) -> crate::Check<()> {
     if !valid(key) {
-        return Err("That doesn't look like a key");
+        return Err("That doesn't look like a key".into());
     }
     store::save(id, key)
 }

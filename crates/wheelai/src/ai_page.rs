@@ -5,7 +5,7 @@ use crate::logos::logo;
 use crate::providers::{Link, cost_word};
 use crate::reorder::{List, Reorder};
 use crate::ui::*;
-use ai::{Account, Kind};
+use ai::{Account, Kind, Why};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
 
 /// A link that opens a web page.
@@ -150,9 +150,9 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
     let under = if s.key.kind == Some(kind) {
         key_entry(s, p, kind)
     } else if let Link::Failed(e) = s.link(kind) {
-        if let Some(setup) = setup(kind, e) {
+        if let Some(setup) = setup(kind, e.why) {
             instructions(p, kind, setup)
-        } else if let Some(n) = version_note(kind, e).or_else(|| shared_note(kind, e)) {
+        } else if let Some(n) = version_note(kind, e.why).or_else(|| shared_note(kind, e.why)) {
             note(p, n).pl(44.).pr(14.).pb(14.)
         } else {
             return row;
@@ -166,8 +166,8 @@ fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .child(under.ml(if of > 1 { GRIP_W } else { 0. }))
 }
 /// What signing in to Anthropic through `ant` also does, said before the person signs in.
-fn shared_note(kind: Kind, e: &str) -> Option<String> {
-    (kind == Kind::AnthropicSignIn && e.starts_with("Sign in")).then(|| {
+fn shared_note(kind: Kind, why: Why) -> Option<String> {
+    (kind == Kind::AnthropicSignIn && why == Why::SignedOut).then(|| {
         "Signing in here signs in the ant app itself, which Anthropic's other tools on this Mac share. Use is billed to your Claude Console organization.".to_string()
     })
 }
@@ -191,11 +191,11 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
             "Finish signing in in your browser…".to_string(),
             spinner(p, 14.),
         ),
-        Link::Failed(e) if e.starts_with("Sign in") => (
+        Link::Failed(e) if e.why == Why::SignedOut => (
             "Not signed in".to_string(),
             button(p, "Sign in…", move |s: &mut State| s.sign_in(kind)),
         ),
-        Link::Failed(e) if e.starts_with("Add your") || e.ends_with("key was refused") => (
+        Link::Failed(e) if matches!(e.why, Why::NoKey | Why::KeyRefused) => (
             e.to_string(),
             if s.key.kind == Some(kind) {
                 el()

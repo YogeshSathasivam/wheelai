@@ -25,7 +25,7 @@ pub(crate) static RECIPE: acp::Recipe = acp::Recipe {
     slot: 0,
     launch,
     failure,
-    unfinished: "Copilot could not finish. Try again.",
+    unfinished: Why::Unfinished.say("Copilot could not finish. Try again."),
     // GPT models take a low effort; other families keep their default.
     effort: |id| {
         id.starts_with("gpt-")
@@ -84,13 +84,13 @@ fn installed() -> Check<app::Build> {
     };
     #[cfg(not(any(target_os = "macos", windows)))]
     let places: [PathBuf; 0] = [];
-    app::find(places).ok_or("Install the GitHub Copilot CLI")
+    app::find(places).ok_or(Why::Missing.say("Install the GitHub Copilot CLI"))
 }
 /// Checks that a build is GitHub's own.
 fn genuine(path: &Path) -> Check<()> {
     made_by(path, ("VEKTX9H2N7", "copilot"), "GitHub, Inc.")?
         .then_some(())
-        .ok_or("Copilot signature verification failed")
+        .ok_or(Why::Unsigned.say("Copilot signature verification failed"))
 }
 static EXECUTABLE: app::Checked<PathBuf> = app::Checked::new();
 
@@ -100,14 +100,14 @@ fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
 /// Checks a build's signature and version.
 fn check(path: &Path, cancel: &AtomicBool) -> Check<PathBuf> {
     genuine(path)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let (_, version) = session(path, 15, cancel, dir.path())?.invoke(
         dir.path(),
         &["--version", "--no-auto-update"],
         "",
     )?;
     if !version.starts_with(TESTED.as_bytes()) {
-        return Err("Copilot version outside the tested range");
+        return Err(Why::Untested.say("Copilot version outside the tested range"));
     }
     Ok(path.into())
 }
@@ -130,7 +130,8 @@ fn identity(raw: &str) -> Check<(String, String)> {
         .filter(|l| !l.trim_start().starts_with("//"))
         .collect::<Vec<_>>()
         .join("\n");
-    let config: Value = serde_json::from_str(&text).map_err(|_| "Sign in to Copilot")?;
+    let config: Value =
+        serde_json::from_str(&text).map_err(|_| Why::SignedOut.say("Sign in to Copilot"))?;
     let user = |u: &Value, kind: bool| -> Option<Value> {
         let safe = |s: &str| {
             !s.is_empty()
@@ -146,7 +147,8 @@ fn identity(raw: &str) -> Check<(String, String)> {
         }
         Some(v)
     };
-    let last = user(&config["lastLoggedInUser"], false).ok_or("Sign in to Copilot")?;
+    let last =
+        user(&config["lastLoggedInUser"], false).ok_or(Why::SignedOut.say("Sign in to Copilot"))?;
     let users: Vec<Value> = config["loggedInUsers"]
         .as_array()
         .into_iter()
@@ -164,12 +166,12 @@ pub(crate) fn home() -> Check<(TempDir, String)> {
         .join("config.json");
     let mut raw = String::new();
     std::fs::File::open(path)
-        .map_err(|_| "Sign in to Copilot")?
+        .map_err(|_| Why::SignedOut.say("Sign in to Copilot"))?
         .take(1 << 20)
         .read_to_string(&mut raw)
-        .map_err(|_| "Sign in to Copilot")?;
+        .map_err(|_| Why::SignedOut.say("Sign in to Copilot"))?;
     let (config, login) = identity(&raw)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     std::fs::write(dir.path().join("config.json"), config).map_err(|_| "Cannot prepare request")?;
     Ok((dir, login))
 }
@@ -187,7 +189,7 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
         .into_iter()
         .flatten()
         .find(|o| o["id"] == "model")
-        .ok_or("Sign in to Copilot")?;
+        .ok_or(Why::SignedOut.say("Sign in to Copilot"))?;
     let mut models: Vec<Model> = vec![];
     for o in options["options"].as_array().into_iter().flatten() {
         let Some(id) = o["value"].as_str().filter(|id| model_id(id)) else {
@@ -230,7 +232,7 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
         })
     }
     if models.is_empty() {
-        return Err("No Copilot models available");
+        return Err(Why::Broken.say("No Copilot models available"));
     }
     Ok(Account {
         label: login,
@@ -242,30 +244,31 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let path = installed()?.path;
     genuine(&path)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let (ok, _) = Session::new(&path, 300, cancel)?
         .signing_in()
         .env("COPILOT_AUTO_UPDATE", "false")
         .invoke(dir.path(), &["login", "--web-flow"], "")?;
-    ok.then_some(()).ok_or("Copilot sign-in did not finish")
+    ok.then_some(())
+        .ok_or(Why::Broken.say("Copilot sign-in did not finish"))
 }
 
 /// Copilot's own failure, from its lowercased message, in words for the user.
-fn failure(message: &str) -> &'static str {
+fn failure(message: &str) -> Fault {
     if ["rate limit", "quota", "premium", "limit reached"]
         .iter()
         .any(|w| message.contains(w))
     {
-        "Copilot limit reached. Try again later."
+        Why::Limit.say("Copilot limit reached. Try again later.")
     } else if ["auth", "log in", "login", "401", "403"]
         .iter()
         .any(|w| message.contains(w))
     {
-        "Sign in to Copilot to continue"
+        Why::SignedOut.say("Sign in to Copilot to continue")
     } else if message.contains("network") || message.contains("connect") {
-        "Copilot is unreachable. Check your connection."
+        Why::Unreachable.say("Copilot is unreachable. Check your connection.")
     } else {
-        "Copilot could not finish. Try again."
+        Why::Unfinished.say("Copilot could not finish. Try again.")
     }
 }
 pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
@@ -315,7 +318,7 @@ mod tests {
         let signed_out = json!({"result": {"configOptions": [{"id": "mode", "options": []}]}});
         assert_eq!(
             catalog(&signed_out, String::new()),
-            Err("Sign in to Copilot")
+            Err(Why::SignedOut.say("Sign in to Copilot"))
         );
     }
 }

@@ -17,7 +17,8 @@ pub enum Fix {
     Restart,
 }
 impl Fix {
-    /// The step for one of WheelAI's own messages; anything else offers none.
+    /// The step for one of WheelAI's own messages; anything else offers none. An AI's failure
+    /// carries its own (`ai::Why::settings`).
     pub fn of(msg: &str) -> Option<Fix> {
         if msg.starts_with("Allow Accessibility") || msg == "Accessibility unavailable" {
             Some(Fix::Access)
@@ -25,32 +26,6 @@ impl Fix {
             Some(Fix::Resume)
         } else if msg.ends_with(crate::update::RESTART) {
             Some(Fix::Restart)
-        } else if [
-            "Codex",
-            "Copilot",
-            "Antigravity",
-            "OpenRouter",
-            "Groq",
-            "Gemini",
-            "OpenAI",
-            "Anthropic",
-            "the ant app",
-            "ant signature",
-            "ant auth login",
-            "Mistral",
-            "DeepSeek",
-            "xAI",
-            "Cloudflare",
-            "Your service",
-            "your service's",
-            "the AI",
-            "Choose a model",
-            "Provider",
-        ]
-        .iter()
-        .any(|w| msg.contains(w))
-        {
-            Some(Fix::Ai)
         } else {
             None
         }
@@ -255,30 +230,6 @@ mod tests {
     use super::*;
     #[test]
     fn only_known_messages_offer_a_fix() {
-        assert_eq!(Fix::of("Install the Codex CLI"), Some(Fix::Ai));
-        assert_eq!(
-            Fix::of("Codex usage limit reached. Try again later."),
-            Some(Fix::Ai)
-        );
-        assert_eq!(Fix::of("Cannot reach the AI"), Some(Fix::Ai));
-        assert_eq!(Fix::of("Add your Groq key"), Some(Fix::Ai));
-        // Every AI's own messages lead to the AI page, the newer ones included.
-        for msg in [
-            "Sign in to Antigravity",
-            "Add your Mistral key",
-            "DeepSeek is busy. Try again soon.",
-            "xAI limit reached. Try again later.",
-            "Add your Azure OpenAI details",
-            "Your Cloudflare key was refused",
-            "Add your service's details",
-            "Your service is unreachable. Check your connection.",
-            "Sign in to Anthropic",
-            "Install the ant app",
-            "ant signature verification failed",
-            "Finish signing in in Terminal with ant auth login",
-        ] {
-            assert_eq!(Fix::of(msg), Some(Fix::Ai), "{msg}");
-        }
         assert_eq!(
             Fix::of("Allow Accessibility for WheelAI in System Settings"),
             Some(Fix::Access)

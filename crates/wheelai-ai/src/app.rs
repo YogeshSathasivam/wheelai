@@ -1,6 +1,6 @@
 //! Finding an AI app on disk and remembering that it was checked, until the file changes: these
 //! apps update themselves while WheelAI is open, into a new folder or over the old file.
-use crate::Check;
+use crate::{Check, Why};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -36,7 +36,11 @@ impl<T> Checked<T> {
     }
     /// What `check` found for `build`: from memory, or by checking it now when it's new.
     pub fn get(&self, build: Build, check: impl FnOnce(&Path) -> Check<T>) -> Check<Arc<T>> {
-        let kept = || self.0.lock().map_err(|_| "Provider unavailable");
+        let kept = || {
+            self.0
+                .lock()
+                .map_err(|_| Why::Broken.say("Provider unavailable"))
+        };
         if let Some((known, found)) = kept()?.as_ref()
             && *known == build
         {
@@ -99,7 +103,7 @@ mod tests {
             })
         };
         // Not being able to check says nothing about the app.
-        assert_eq!(ask("OpenAI", Err("offline")), Err("offline"));
+        assert_eq!(ask("OpenAI", Err("offline".into())), Err("offline".into()));
         assert_eq!(ask("OpenAI", Ok(false)), Ok(false));
         assert_eq!(ask("OpenAI", Ok(true)), Ok(false));
         assert_eq!(checks.get(), 2);
@@ -123,7 +127,8 @@ mod tests {
         let get = |ok: bool| {
             kept.get(find(places()).unwrap(), |path| {
                 checks.set(checks.get() + 1);
-                ok.then(|| fs::read_to_string(path).unwrap()).ok_or("bad")
+                ok.then(|| fs::read_to_string(path).unwrap())
+                    .ok_or("bad".into())
             })
         };
         assert_eq!(*get(true).unwrap(), "one");
@@ -131,7 +136,7 @@ mod tests {
         assert_eq!(checks.get(), 1);
         // Updated in place: a build that fails its check never runs on the old one's pass.
         fs::write(&app, "two, longer").unwrap();
-        assert_eq!(get(false).err(), Some("bad"));
+        assert_eq!(get(false).err(), Some("bad".into()));
         assert_eq!(*get(true).unwrap(), "two, longer");
         assert_eq!(checks.get(), 3);
     }

@@ -71,8 +71,10 @@ General ▸ Orbit's bubble** sets the same preference, for people who don't drag
 
 A message that has a known way forward offers it as a button and stays up for seven seconds:
 **Open AI settings** when an AI is missing, signed out, out of usage or unreachable, **Allow…**
-for Accessibility, and **Resume** when WheelAI is paused. `status::Fix::of` maps only
-WheelAI's own messages; anything else shows without a button.
+for Accessibility, and **Resume** when WheelAI is paused. An AI's failure (`ai::Fault`)
+carries why it failed next to its words, and every decision goes by that, so a message can be
+reworded freely: the next AI in the list, a rest, the install help, the button and the Insights
+page. `status::Fix::of` maps WheelAI's own other messages; anything else shows without a button.
 
 Any step that sees something unexpected stops without editing and says why.
 

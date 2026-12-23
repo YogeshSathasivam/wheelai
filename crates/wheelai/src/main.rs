@@ -404,7 +404,7 @@ impl State {
     /// deleted unless the settings went back first; after that one failure doesn't stop the rest,
     /// and the first is returned.
     fn reset(&mut self) -> Result<(), &'static str> {
-        let done = self.reset_with(ai::forget_all);
+        let done = self.reset_with(|| ai::forget_all().map_err(|e| e.words));
         if self.settings.find_ais {
             self.finding.clear();
             self.links = std::array::from_fn(|_| providers::Link::Checking)

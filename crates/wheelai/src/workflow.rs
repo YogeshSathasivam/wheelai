@@ -178,6 +178,11 @@ impl State {
     fn refuse(&mut self, msg: &str) {
         self.present(Mode::Message(msg.into(), crate::status::Fix::of(msg)), true)
     }
+    /// Says why no AI took the action.
+    fn failed(&mut self, e: ai::Fault) {
+        let fix = e.why.settings().then_some(crate::status::Fix::Ai);
+        self.display(Mode::Message(e.words.into(), fix))
+    }
     /// Takes the step a message offered.
     pub fn fix(&mut self, fix: crate::status::Fix) {
         self.hide();
@@ -301,7 +306,7 @@ impl State {
             Ok(r) => r,
             Err(e) => {
                 self.cancel();
-                return self.message(e);
+                return self.failed(e);
             }
         };
         self.count_start(&text);
@@ -344,7 +349,7 @@ impl State {
                     &token,
                 );
                 let ms = asked.elapsed().as_millis() as u64;
-                tries.push((*kind, reply.as_ref().map(|_| ()).map_err(|e| *e), ms));
+                tries.push((*kind, reply.as_ref().map(|_| ()).map_err(|e| e.why), ms));
                 match reply {
                     Ok(a) => {
                         answer = Some((a, *kind));
@@ -353,7 +358,7 @@ impl State {
                     Err(e) => {
                         errors.push((*kind, e));
                         // Only an AI that never answered hands over; a rejected answer is final.
-                        if !ai::handover(e) {
+                        if !e.why.handover() {
                             break;
                         }
                     }
@@ -361,8 +366,8 @@ impl State {
             }
             let answer = answer.ok_or_else(|| providers::last_word(&errors));
             h.update(move |s, _| {
-                for (kind, e) in errors.into_iter().filter(|(_, e)| ai::handover(e)) {
-                    s.rest(kind, e)
+                for (kind, e) in errors.into_iter().filter(|(_, e)| e.why.handover()) {
+                    s.rest(kind, e.why)
                 }
                 s.count_ais(&tries);
                 if !s.running(&token) {
@@ -379,10 +384,10 @@ impl State {
                         s.finish(a, via)
                     }
                     Err(e) => {
-                        s.count_failed(e);
+                        s.count_failed(e.why);
                         s.pending = None;
                         s.local = None;
-                        s.message(e)
+                        s.failed(e)
                     }
                 }
             });

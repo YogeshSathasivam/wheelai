@@ -6,7 +6,7 @@
 //! The token stays in memory: never saved, shown or logged. `ant` renews it when it's close to
 //! expiring, so a token is reused for ten minutes at most, and once more after a refusal only if
 //! `ant` hands back a different one.
-use crate::{Check, Session};
+use crate::{Check, Fault, Session, Why, scratch};
 use std::{
     path::PathBuf,
     sync::{Mutex, atomic::AtomicBool},
@@ -14,7 +14,7 @@ use std::{
 };
 
 /// The message that hands the action on and offers the sign-in.
-pub const SIGNED_OUT: &str = "Sign in to Anthropic";
+pub const SIGNED_OUT: Fault = Why::SignedOut.say("Sign in to Anthropic");
 /// Anthropic's Developer ID team, which its install script also requires.
 #[cfg(target_os = "macos")]
 const TEAM: &str = "Q6L2SF6YDW";
@@ -38,15 +38,15 @@ fn binary() -> Check<PathBuf> {
         .filter_map(|p| p.canonicalize().ok())
         .collect();
         if found.is_empty() {
-            return Err("Install the ant app");
+            return Err(Why::Missing.say("Install the ant app"));
         }
         found
             .into_iter()
             .find(|p| crate::signed_by(p, TEAM))
-            .ok_or("ant signature verification failed")
+            .ok_or(Why::Unsigned.say("ant signature verification failed"))
     }
     #[cfg(not(target_os = "macos"))]
-    Err("The Anthropic sign-in isn't available here yet")
+    Err(Why::Broken.say("The Anthropic sign-in isn't available here yet"))
 }
 
 /// The token from `ant`'s output: one line of printable characters, nothing else.
@@ -60,7 +60,7 @@ fn parse(out: &[u8]) -> Option<String> {
 /// Asks `ant` for the signed-in account's token, renewed if it's about to expire.
 fn fetch(cancel: &AtomicBool) -> Check<String> {
     let exe = binary()?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let args = ["auth", "print-credentials", "--access-token"];
     let (ok, out) = Session::new(&exe, 20, cancel)?.invoke_up_to(dir.path(), &args, "", 4096)?;
     if !ok {
@@ -98,14 +98,14 @@ fn forget() {
 /// no way to type a code here, `ant` finishes through the browser alone.
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let exe = binary()?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let (ok, _) =
         Session::new(&exe, 330, cancel)?
             .signing_in()
             .invoke(dir.path(), &["auth", "login"], "")?;
     forget();
     ok.then_some(())
-        .ok_or("Finish signing in in Terminal with ant auth login")
+        .ok_or("Finish signing in in Terminal with ant auth login".into())
 }
 
 #[cfg(test)]

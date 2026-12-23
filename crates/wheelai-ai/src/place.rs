@@ -64,7 +64,7 @@ fn https(address: &str) -> Option<(String, String)> {
 pub fn parse(kind: Kind, address: &str, model: &str) -> Check<Place> {
     let model = model.trim();
     if !wheelai_core::model_id(model) {
-        return Err("Check the model name");
+        return Err("Check the model name".into());
     }
     let model = (!model.is_empty()).then(|| model.to_string());
     match kind {
@@ -73,7 +73,7 @@ pub fn parse(kind: Kind, address: &str, model: &str) -> Check<Place> {
             if !AZURE.iter().any(|s| host.ends_with(s))
                 || !matches!(path.as_str(), "" | "/openai" | "/openai/v1")
             {
-                return Err(WRONG);
+                return Err(WRONG.into());
             }
             Ok(Place {
                 base: format!("https://{host}/openai/v1"),
@@ -83,7 +83,7 @@ pub fn parse(kind: Kind, address: &str, model: &str) -> Check<Place> {
         Kind::Cloudflare => {
             let id = address.trim().to_ascii_lowercase();
             if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err("Check the account ID");
+                return Err("Check the account ID".into());
             }
             Ok(Place {
                 base: format!("https://api.cloudflare.com/client/v4/accounts/{id}/ai/v1"),
@@ -97,7 +97,7 @@ pub fn parse(kind: Kind, address: &str, model: &str) -> Check<Place> {
                 model,
             })
         }
-        _ => Err(WRONG),
+        _ => Err(WRONG.into()),
     }
 }
 /// The safe's name for this AI's address, next to its key.
@@ -116,7 +116,7 @@ pub fn save(kind: Kind, address: &str, model: &str) -> Check<()> {
         &entry(kind),
         &format!("{}|{}", address.trim(), model.trim()),
     )
-    .map_err(|_| "Couldn't save the address")
+    .map_err(|_| "Couldn't save the address".into())
 }
 pub fn forget(kind: Kind) -> Check<()> {
     keys::forget(&entry(kind))
@@ -153,7 +153,7 @@ mod tests {
         }
         assert_eq!(
             parse(Kind::Azure, "https://contoso.openai.azure.com", ""),
-            Err("Enter the deployment name")
+            Err("Enter the deployment name".into())
         );
     }
     #[test]

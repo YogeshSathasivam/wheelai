@@ -6,7 +6,9 @@ fn new_here(s: &mut State, tab: Tab) {
     s.tab = tab;
     s.settings.onboarding_done = false;
     s.settings.ais.clear();
-    s.links = std::array::from_fn(|_| providers::Link::Failed("Install the AI's app"))
+    s.links = std::array::from_fn(|_| {
+        providers::Link::Failed(ai::Why::Missing.say("Install the AI's app"))
+    })
 }
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
@@ -77,12 +79,14 @@ pub const SCENES: &[Scene] = &[
     // The first run with Codex installed but signed out.
     ("start-found", |s| {
         new_here(s, Tab::Home);
-        s.links[ai::Kind::Codex.index()] = providers::Link::Failed("Sign in to Codex")
+        s.links[ai::Kind::Codex.index()] =
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"))
     }),
     // The AI page with nothing on the list, and Codex found signed out.
     ("ai-empty", |s| {
         new_here(s, Tab::Ai);
-        s.links[ai::Kind::Codex.index()] = providers::Link::Failed("Sign in to Codex")
+        s.links[ai::Kind::Codex.index()] =
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"))
     }),
     ("ai-search", |s| {
         new_here(s, Tab::Ai);
@@ -103,7 +107,7 @@ pub const SCENES: &[Scene] = &[
             fast: false,
         };
         s.links[ai::Kind::AnthropicSignIn.index()] =
-            providers::Link::Failed("Sign in to Anthropic");
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Anthropic"));
         s.links[ai::Kind::Anthropic.index()] = providers::Link::Ready(ai::Account {
             label: "Key ending 1234".into(),
             models: vec![model],
@@ -118,7 +122,8 @@ pub const SCENES: &[Scene] = &[
         s.settings.ais = ["codex", "anthropic-signin"]
             .map(wheelai_core::Ai::new)
             .into();
-        s.links[ai::Kind::AnthropicSignIn.index()] = providers::Link::Failed("Install the ant app");
+        s.links[ai::Kind::AnthropicSignIn.index()] =
+            providers::Link::Failed(ai::Why::Missing.say("Install the ant app"));
         #[cfg(debug_assertions)]
         providers::preview(s)
     }),

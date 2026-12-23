@@ -281,22 +281,6 @@ impl Kind {
         }
     }
 }
-/// Whether a failed AI never answered, so the next AI in the list should try: it's signed out,
-/// has no key, is out of allowance or credit, or can't be reached, or its app is gone or was
-/// updated to one that can't be used. A rejected answer is final.
-pub fn handover(e: &str) -> bool {
-    e.starts_with("Sign in")
-        || e.starts_with("Add ")
-        || e.starts_with("Install the")
-        || e.starts_with("Cannot launch")
-        || e.ends_with("signature verification failed")
-        || e.ends_with("outside the tested range")
-        || e.contains("was refused")
-        || e.contains("limit reached")
-        || e.contains("out of credit")
-        || e.contains("unreachable")
-        || e.contains("is busy")
-}
 
 #[cfg(test)]
 mod tests {
@@ -326,26 +310,5 @@ mod tests {
                 .filter(|k| **k != Kind::AnthropicSignIn)
                 .all(|k| k.offered())
         );
-    }
-    #[test]
-    fn handover_only_when_unanswered() {
-        for e in [
-            "Sign in to Copilot to continue",
-            "Copilot limit reached. Try again later.",
-            "Copilot is unreachable. Check your connection.",
-            "Install the GitHub Copilot CLI",
-            "Cannot launch the AI provider",
-            "Codex signature verification failed",
-            "Copilot version outside the tested range",
-        ] {
-            assert!(handover(e), "{e}");
-        }
-        for e in [
-            "Important details changed. Original kept.",
-            "Invalid response format",
-            "Cancelled",
-        ] {
-            assert!(!handover(e), "{e}");
-        }
     }
 }

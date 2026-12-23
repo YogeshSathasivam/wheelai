@@ -32,7 +32,7 @@ fn installed() -> Check<app::Build> {
     #[cfg(windows)]
     let places = {
         if !crate::win::mxc() {
-            return Err("Codex needs Windows 11 24H2 or later");
+            return Err(Why::Broken.say("Codex needs Windows 11 24H2 or later"));
         }
         let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
         // OpenAI's installer, then WinGet's link to its portable package.
@@ -43,7 +43,7 @@ fn installed() -> Check<app::Build> {
     };
     #[cfg(not(any(target_os = "macos", windows)))]
     let places: [PathBuf; 0] = [];
-    app::find(places).ok_or("Install the Codex CLI")
+    app::find(places).ok_or(Why::Missing.say("Install the Codex CLI"))
 }
 
 struct Provider {
@@ -58,9 +58,9 @@ fn provider(cancel: &AtomicBool) -> Check<Arc<Provider>> {
 /// Checks a build's signature and reads the features to switch off in it.
 fn check(executable: &Path, cancel: &AtomicBool) -> Check<Provider> {
     if !made_by(executable, ("2DC432GLL2", "codex"), "OpenAI OpCo, LLC")? {
-        return Err("Codex signature verification failed");
+        return Err(Why::Unsigned.say("Codex signature verification failed"));
     }
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     // Any release runs: what keeps it safe is reading its own feature list and switching off
     // everything enabled, so a feature added later is off too.
     let probe = Session::new(executable, 15, cancel)?;
@@ -71,9 +71,9 @@ fn check(executable: &Path, cancel: &AtomicBool) -> Check<Provider> {
     )?;
     if !ok {
         return Err(if cfg!(windows) {
-            "Update Codex to use its Windows sandbox"
+            Why::Outdated.say("Update Codex to use its Windows sandbox")
         } else {
-            "Cannot read Codex features"
+            Why::Broken.say("Cannot read Codex features")
         });
     }
     Ok(Provider {
@@ -83,7 +83,8 @@ fn check(executable: &Path, cancel: &AtomicBool) -> Check<Provider> {
 }
 /// Names of enabled features to switch off. Fails closed on any line it cannot read.
 fn features(raw: &[u8]) -> Check<Vec<String>> {
-    let text = std::str::from_utf8(raw).map_err(|_| "Unreadable Codex features")?;
+    let text =
+        std::str::from_utf8(raw).map_err(|_| Why::Broken.say("Unreadable Codex features"))?;
     let mut seen = 0;
     let mut off = vec![];
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -96,7 +97,7 @@ fn features(raw: &[u8]) -> Check<Vec<String>> {
                 // Newer releases name sub-features with a dot (`guardianv3.shadow_enabled`).
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.'))
         {
-            return Err("Unexpected Codex features");
+            return Err(Why::Broken.say("Unexpected Codex features"));
         }
         seen += 1;
         if state == "true" && words[1] != "removed" && !KEEP.contains(&name) {
@@ -104,13 +105,13 @@ fn features(raw: &[u8]) -> Check<Vec<String>> {
         }
     }
     if seen < 10 {
-        return Err("Unexpected Codex features");
+        return Err(Why::Broken.say("Unexpected Codex features"));
     }
     Ok(off)
 }
 pub fn account(cancel: &AtomicBool) -> Check<Account> {
     let p = provider(cancel)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let mut args = SANDBOX.to_vec();
     args.push("app-server");
     for f in &p.disabled {
@@ -146,11 +147,11 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
         }
         Some("apiKey") => "API key".into(),
         Some(_) => "Signed in".into(),
-        None => return Err("Sign in to Codex"),
+        None => return Err(Why::SignedOut.say("Sign in to Codex")),
     };
     let models: Vec<Model> = models["result"]["data"]
         .as_array()
-        .ok_or("Cannot read Codex models")?
+        .ok_or(Why::Broken.say("Cannot read Codex models"))?
         .iter()
         .filter(|m| m["hidden"] == false)
         .filter_map(|m| {
@@ -173,7 +174,7 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
         })
         .collect();
     if models.is_empty() {
-        return Err("No Codex models available");
+        return Err(Why::Broken.say("No Codex models available"));
     }
     let rate = &limits["result"]["rateLimits"];
     let window = |w: &Value| {
@@ -196,11 +197,12 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
 
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let p = provider(cancel)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let (ok, _) = Session::new(&p.executable, 300, cancel)?
         .signing_in()
         .invoke(dir.path(), &[&SANDBOX[..], &["login"]].concat(), "")?;
-    ok.then_some(()).ok_or("Codex sign-in did not finish")
+    ok.then_some(())
+        .ok_or(Why::Broken.say("Codex sign-in did not finish"))
 }
 
 /// What Codex says when OpenAI is limiting requests or has no room for one.
@@ -213,22 +215,22 @@ const BUSY: [&str; 6] = [
     "503",
 ];
 /// Codex's own failure, in words for the user. The raw message is never shown or logged.
-fn failure(event: &Value) -> &'static str {
+fn failure(event: &Value) -> Fault {
     let message = event["message"]
         .as_str()
         .or(event["error"]["message"].as_str())
         .unwrap_or_default()
         .to_lowercase();
     if message.contains("usage limit") {
-        "Codex usage limit reached. Try again later."
+        Why::Limit.say("Codex usage limit reached. Try again later.")
     } else if BUSY.iter().any(|b| message.contains(b)) {
-        "Codex is busy. Wait a minute, then try again."
+        Why::Busy.say("Codex is busy. Wait a minute, then try again.")
     } else if message.contains("log in") || message.contains("auth") || message.contains("401") {
-        "Sign in to Codex to continue"
+        Why::SignedOut.say("Sign in to Codex to continue")
     } else if message.contains("network") || message.contains("stream") {
-        "Codex is unreachable. Check your connection."
+        Why::Unreachable.say("Codex is unreachable. Check your connection.")
     } else {
-        "Codex could not finish. Try again."
+        Why::Unfinished.say("Codex could not finish. Try again.")
     }
 }
 fn parse(raw: &[u8]) -> Check<String> {
@@ -236,7 +238,7 @@ fn parse(raw: &[u8]) -> Check<String> {
     let mut phase = 0;
     for line in raw.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
         if phase == 4 {
-            return Err("Trailing provider event");
+            return Err("Trailing provider event".into());
         }
         let event: Value = serde_json::from_slice(line).map_err(|_| "Malformed event")?;
         let item = &event["item"];
@@ -269,18 +271,18 @@ fn parse(raw: &[u8]) -> Check<String> {
                 result = Some(reply(value)?)
             }
             Some("error" | "turn.failed") => return Err(failure(&event)),
-            _ => return Err("Unexpected provider event. Request rejected."),
+            _ => return Err("Unexpected provider event. Request rejected.".into()),
         }
     }
     if phase != 4 {
-        return Err("Incomplete response");
+        return Err("Incomplete response".into());
     }
-    result.ok_or("Missing response")
+    result.ok_or("Missing response".into())
 }
 
 pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
     let p = provider(cancel)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let schema = json!({"type":"object","additionalProperties":false,"properties":{"text":{"type":"string"}},"required":["text"]});
     std::fs::write(dir.path().join("response.json"), schema.to_string())
         .map_err(|_| "Cannot prepare request")?;
@@ -398,7 +400,7 @@ mod tests {
 {"type":"error","message":"You've hit your usage limit."}"#;
         assert_eq!(
             parse(limit.as_bytes()),
-            Err("Codex usage limit reached. Try again later.")
+            Err(Why::Limit.say("Codex usage limit reached. Try again later."))
         );
         let busy = limit.replace(
             "You've hit your usage limit.",
@@ -406,7 +408,7 @@ mod tests {
         );
         assert_eq!(
             parse(busy.as_bytes()),
-            Err("Codex is busy. Wait a minute, then try again.")
+            Err(Why::Busy.say("Codex is busy. Wait a minute, then try again."))
         );
     }
     #[test]
@@ -451,7 +453,10 @@ mod tests {
             })
         );
         let out = json!({"result": {"account": null}});
-        assert_eq!(catalog(&out, &models, &limits), Err("Sign in to Codex"));
+        assert_eq!(
+            catalog(&out, &models, &limits),
+            Err(Why::SignedOut.say("Sign in to Codex"))
+        );
         let weekly = json!({"result": {"rateLimits": {
             "primary": {"usedPercent": 20, "resetsAt": 100},
             "secondary": {"usedPercent": 100, "resetsAt": 900}
@@ -475,7 +480,7 @@ mod tests {
             "Our servers are currently overloaded.",
         ] {
             let words = failure(&json!({"message": said}));
-            assert!(words.contains("is busy") && handover(words), "{said}");
+            assert!(words.why == Why::Busy, "{said}");
         }
     }
 }

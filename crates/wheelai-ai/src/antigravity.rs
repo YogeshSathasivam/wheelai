@@ -19,7 +19,7 @@ pub(crate) static RECIPE: acp::Recipe = acp::Recipe {
     slot: 1,
     launch,
     failure,
-    unfinished: "Antigravity could not finish. Try again.",
+    unfinished: Why::Unfinished.say("Antigravity could not finish. Try again."),
     // Rewriting needs little thought, and less is faster.
     effort: |_| Some(("thought_level", "low")),
     // The whole folder goes when the process does, after its one action.
@@ -45,7 +45,7 @@ fn settings() -> Value {
 }
 fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     let path = executable(cancel)?;
-    let home = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let home = scratch()?;
     let data = home.path().join("antigravity");
     std::fs::create_dir_all(data.join("antigravity-cli"))
         .and_then(|_| {
@@ -80,14 +80,14 @@ fn installed() -> Check<app::Build> {
     let place = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join(r"agy\bin\agy.exe"));
     #[cfg(not(any(target_os = "macos", windows)))]
     let place: Option<PathBuf> = None;
-    app::find(place).ok_or("Install the Antigravity CLI")
+    app::find(place).ok_or(Why::Missing.say("Install the Antigravity CLI"))
 }
 /// Checks that a build is Google's own, by the Apple Developer ID and code-signing identifier
 /// read from Google's builds for Apple silicon and Intel Macs.
 fn genuine(path: &Path) -> Check<()> {
     made_by(path, ("EQHXZ8M8AV", "cli"), "Google LLC")?
         .then_some(())
-        .ok_or("Antigravity signature verification failed")
+        .ok_or(Why::Unsigned.say("Antigravity signature verification failed"))
 }
 static EXECUTABLE: app::Checked<PathBuf> = app::Checked::new();
 
@@ -97,10 +97,10 @@ fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
 /// Checks a build's signature and version.
 fn check(path: &Path, cancel: &AtomicBool) -> Check<PathBuf> {
     genuine(path)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let (_, version) = Session::new(path, 15, cancel)?.invoke(dir.path(), &["--version"], "")?;
     if !version.starts_with(TESTED.as_bytes()) {
-        return Err("Antigravity version outside the tested range");
+        return Err(Why::Untested.say("Antigravity version outside the tested range"));
     }
     Ok(path.into())
 }
@@ -117,7 +117,7 @@ fn catalog(reply: &Value) -> Check<Account> {
         .into_iter()
         .flatten()
         .find(|o| o["id"] == "model")
-        .ok_or("Sign in to Antigravity")?;
+        .ok_or(Why::SignedOut.say("Sign in to Antigravity"))?;
     let current = options["currentValue"].as_str().unwrap_or_default();
     let mut models: Vec<Model> = vec![];
     for o in options["options"].as_array().into_iter().flatten() {
@@ -137,7 +137,7 @@ fn catalog(reply: &Value) -> Check<Account> {
         })
     }
     if models.is_empty() {
-        return Err("No Antigravity models available");
+        return Err(Why::Broken.say("No Antigravity models available"));
     }
     models.sort_by_key(|m| m.cost);
     let plan = reply["result"]["_meta"]["antigravity"]["tier"]["name"]
@@ -159,21 +159,22 @@ fn catalog(reply: &Value) -> Check<Account> {
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let path = installed()?.path;
     genuine(&path)?;
-    let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
+    let dir = scratch()?;
     let (ok, _) =
         Session::new(&path, 300, cancel)?
             .signing_in()
             .invoke(dir.path(), &["login"], "")?;
-    ok.then_some(()).ok_or("Antigravity sign-in did not finish")
+    ok.then_some(())
+        .ok_or(Why::Broken.say("Antigravity sign-in did not finish"))
 }
 
 /// Antigravity's own failure, from its lowercased message, in words for the user.
-fn failure(message: &str) -> &'static str {
+fn failure(message: &str) -> Fault {
     if ["quota", "exhausted", "rate limit", "limit reached", "429"]
         .iter()
         .any(|w| message.contains(w))
     {
-        "Antigravity limit reached. Try again later."
+        Why::Limit.say("Antigravity limit reached. Try again later.")
     } else if [
         "auth",
         "sign in",
@@ -186,11 +187,11 @@ fn failure(message: &str) -> &'static str {
     .iter()
     .any(|w| message.contains(w))
     {
-        "Sign in to Antigravity to continue"
+        Why::SignedOut.say("Sign in to Antigravity to continue")
     } else if message.contains("network") || message.contains("connect") {
-        "Antigravity is unreachable. Check your connection."
+        Why::Unreachable.say("Antigravity is unreachable. Check your connection.")
     } else {
-        "Antigravity could not finish. Try again."
+        Why::Unfinished.say("Antigravity could not finish. Try again.")
     }
 }
 pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
@@ -241,13 +242,16 @@ mod tests {
         assert_eq!(a.models.len(), 2);
         assert_eq!(cheapest(&a.models).unwrap().id, "gemini-helium");
         let signed_out = json!({"result": {"configOptions": []}});
-        assert_eq!(catalog(&signed_out), Err("Sign in to Antigravity"));
+        assert_eq!(
+            catalog(&signed_out),
+            Err(Why::SignedOut.say("Sign in to Antigravity"))
+        );
     }
     #[test]
     fn failures_hand_over_when_unanswered() {
-        assert!(handover(failure("resource exhausted: quota")));
-        assert!(handover(failure("authentication required")));
-        assert!(handover(failure("network error")));
-        assert!(!handover(failure("something odd")));
+        assert!(failure("resource exhausted: quota").why.handover());
+        assert!(failure("authentication required").why.handover());
+        assert!(failure("network error").why.handover());
+        assert!(!failure("something odd").why.handover());
     }
 }

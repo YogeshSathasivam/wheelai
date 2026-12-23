@@ -11,7 +11,7 @@
 mod catalog;
 
 use crate::place::{self, Place};
-use crate::{Account, Check, Kind, Model, Usage, ant, cost, keys, net, reply};
+use crate::{Account, Check, Fault, Kind, Model, Usage, Why, ant, cost, keys, net, reply};
 use catalog::{models, strict};
 use serde_json::{Value, json};
 use std::sync::{Mutex, atomic::AtomicBool};
@@ -23,31 +23,32 @@ static FREE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// What the user reads when this AI can't run an action. Fixed per AI, so no provider text is
 /// ever shown.
 struct Words {
-    missing: &'static str,
-    refused: &'static str,
-    limit: &'static str,
-    credit: &'static str,
-    offline: &'static str,
-    busy: &'static str,
-    failed: &'static str,
+    missing: Fault,
+    refused: Fault,
+    limit: Fault,
+    credit: Fault,
+    offline: Fault,
+    busy: Fault,
+    failed: Fault,
 }
 macro_rules! words {
     ($name:literal, $missing:expr, $refused:expr) => {
         Words {
             missing: $missing,
             refused: $refused,
-            limit: concat!($name, " limit reached. Try again later."),
-            credit: concat!($name, " is out of credit"),
-            offline: concat!($name, " is unreachable. Check your connection."),
-            busy: concat!($name, " is busy. Try again soon."),
-            failed: concat!($name, " could not finish. Try again."),
+            limit: Why::Limit.say(concat!($name, " limit reached. Try again later.")),
+            credit: Why::NoCredit.say(concat!($name, " is out of credit")),
+            offline: Why::Unreachable
+                .say(concat!($name, " is unreachable. Check your connection.")),
+            busy: Why::Busy.say(concat!($name, " is busy. Try again soon.")),
+            failed: Why::Unfinished.say(concat!($name, " could not finish. Try again.")),
         }
     };
     ($name:literal) => {
         words!(
             $name,
-            concat!("Add your ", $name, " key"),
-            concat!("Your ", $name, " key was refused")
+            Why::NoKey.say(concat!("Add your ", $name, " key")),
+            Why::KeyRefused.say(concat!("Your ", $name, " key was refused"))
         )
     };
 }
@@ -55,30 +56,34 @@ fn words(kind: Kind) -> Words {
     match kind {
         Kind::OpenRouter => words!(
             "OpenRouter",
-            "Sign in to OpenRouter",
-            "Sign in to OpenRouter again"
+            Why::SignedOut.say("Sign in to OpenRouter"),
+            Why::SignedOut.say("Sign in to OpenRouter again")
         ),
         Kind::Groq => words!("Groq"),
         Kind::Gemini => words!("Gemini"),
         Kind::Anthropic => words!("Anthropic"),
-        Kind::AnthropicSignIn => words!("Anthropic", ant::SIGNED_OUT, "Sign in to Anthropic again"),
+        Kind::AnthropicSignIn => words!(
+            "Anthropic",
+            ant::SIGNED_OUT,
+            Why::SignedOut.say("Sign in to Anthropic again")
+        ),
         Kind::Mistral => words!("Mistral"),
         Kind::DeepSeek => words!("DeepSeek"),
         Kind::Xai => words!("xAI"),
         Kind::Azure => words!(
             "Azure OpenAI",
-            "Add your Azure OpenAI details",
-            "Your Azure OpenAI key was refused"
+            Why::NoKey.say("Add your Azure OpenAI details"),
+            Why::KeyRefused.say("Your Azure OpenAI key was refused")
         ),
         Kind::Cloudflare => words!(
             "Cloudflare",
-            "Add your Cloudflare details",
-            "Your Cloudflare key was refused"
+            Why::NoKey.say("Add your Cloudflare details"),
+            Why::KeyRefused.say("Your Cloudflare key was refused")
         ),
         Kind::Compatible => words!(
             "Your service",
-            "Add your service's details",
-            "Your service's key was refused"
+            Why::NoKey.say("Add your service's details"),
+            Why::KeyRefused.say("Your service's key was refused")
         ),
         _ => words!("OpenAI"),
     }
@@ -217,7 +222,7 @@ fn send(
     let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let url = format!("{}{path}", c.base);
     match net::request(&url, &h, body, seconds, limit, cancel) {
-        Err(net::OFFLINE) => Err(words(c.kind).offline),
+        Err(e) if e == net::OFFLINE => Err(words(c.kind).offline),
         r => r,
     }
 }
@@ -235,7 +240,7 @@ fn judge(c: &Client, r: net::Response) -> Check<Value> {
     }
 }
 /// A refusal is a bad key, or a good one on an account with no credit left, as xAI says.
-fn refusal(body: &[u8], w: &Words) -> &'static str {
+fn refusal(body: &[u8], w: &Words) -> Fault {
     let text = String::from_utf8_lossy(body).to_ascii_lowercase();
     if ["credits", "balance", "billing"]
         .iter()
@@ -248,7 +253,7 @@ fn refusal(body: &[u8], w: &Words) -> &'static str {
 }
 /// A 429 is a daily quota or used-up credit, which lasts, or a per-minute limit, which passes.
 /// The reply is only searched for these words; it's never shown or logged.
-fn rate(body: &[u8], w: &Words) -> &'static str {
+fn rate(body: &[u8], w: &Words) -> Fault {
     let text = String::from_utf8_lossy(body).to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|x| text.contains(x));
     if has(&["per-day", "per day", "per_day", "perday", "daily"]) {
@@ -358,7 +363,7 @@ pub fn add_key(
 ) -> Check<Account> {
     let key = key.trim();
     if !keys::valid(key) {
-        return Err("That doesn't look like a key");
+        return Err("That doesn't look like a key".into());
     }
     let place = match kind.ask() {
         Some(_) => Some(place::parse(kind, address, model)?),
@@ -367,9 +372,9 @@ pub fn add_key(
     let named = place.as_ref().is_some_and(|p| p.model.is_some());
     let w = words(kind);
     let account = read(&Client::new(kind, key, place), cancel).map_err(|e| match kind {
-        Kind::Cloudflare if e == w.missing => "Check the account ID",
-        Kind::Compatible if e == w.failed && !named => "Check the address, or enter a model",
-        _ if e == w.missing => "Check the address",
+        Kind::Cloudflare if e == w.missing => "Check the account ID".into(),
+        Kind::Compatible if e == w.failed && !named => "Check the address, or enter a model".into(),
+        _ if e == w.missing => "Check the address".into(),
         _ => e,
     })?;
     let save = || keys::save(kind.id(), key);
@@ -547,7 +552,7 @@ mod tests {
             let set = |what: &Cell<&'static str>, to| {
                 step.set(step.get() + 1);
                 if step.get() == failing {
-                    return Err("denied");
+                    return Err("denied".into());
                 }
                 what.set(to);
                 Ok(())
@@ -571,14 +576,17 @@ mod tests {
         {
             let w = words(kind);
             for e in [w.missing, w.refused, w.limit, w.credit, w.offline, w.busy] {
-                assert!(crate::handover(e), "{e}");
+                assert!(e.why.handover(), "{e}");
             }
-            assert!(!crate::handover(w.failed));
+            assert!(!w.failed.why.handover());
         }
-        assert_eq!(words(Kind::Groq).refused, "Your Groq key was refused");
-        assert!(words(Kind::OpenRouter).missing.starts_with("Sign in"));
-        assert_eq!(words(Kind::AnthropicSignIn).missing, "Sign in to Anthropic");
-        assert_eq!(words(Kind::Anthropic).missing, "Add your Anthropic key");
+        assert_eq!(words(Kind::Groq).refused.words, "Your Groq key was refused");
+        assert!(words(Kind::OpenRouter).missing.words.starts_with("Sign in"));
+        assert_eq!(words(Kind::AnthropicSignIn).missing, ant::SIGNED_OUT);
+        assert_eq!(
+            words(Kind::Anthropic).missing.words,
+            "Add your Anthropic key"
+        );
     }
     #[test]
     fn the_sign_in_sends_anthropics_request_with_a_token_not_a_key() {

@@ -87,7 +87,8 @@ some text, run an action and undo it.
    differs per user returns the fields to ask for from `Kind::ask`, and `place.rs` checks what
    the user types: `https://` only, and the provider's own host names where it has them. An app
    that speaks the Agent Client Protocol is a `Recipe` for `acp.rs`, like `copilot.rs` or `antigravity.rs`: find the maker's signed
-   executable, start it with every tool off or denied in a throwaway folder, word its failures,
+   executable, start it with every tool off or denied in a throwaway folder, give each failure its reason and
+   words (`Why::Limit.say("…")`, in `fault.rs`: what happens next goes by the reason),
    and give it a warm slot (raise `SLOTS`). Anything else gets its own module, like `codex.rs`.
    An app that only hands over a sign-in for a provider's API, like `ant.rs`, reuses that API's
    request in `api.rs` (`wire`) with its token in place of a key. Add the app's install commands

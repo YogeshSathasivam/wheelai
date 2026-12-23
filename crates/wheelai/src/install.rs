@@ -2,7 +2,7 @@
 use super::*;
 use crate::providers::Link;
 use crate::ui::*;
-use ai::Kind;
+use ai::{Kind, Why};
 use rune::{El, Tx, col, row, text};
 
 /// How to install a provider WheelAI can't find, from its makers' own instructions. The makers'
@@ -17,11 +17,11 @@ pub struct Setup {
     pub docs: &'static str,
 }
 #[cfg(not(windows))]
-pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
-    let unsigned = e.ends_with("signature verification failed");
-    if !unsigned && !e.starts_with("Install the") {
+pub fn setup(kind: Kind, why: Why) -> Option<Setup> {
+    if !why.installable() {
         return None;
     }
+    let unsigned = why == Why::Unsigned;
     Some(match kind {
         Kind::Codex => Setup {
             app: "Codex",
@@ -88,12 +88,11 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
     })
 }
 #[cfg(windows)]
-pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
-    let unsigned = e.ends_with("signature verification failed");
-    let old = e.starts_with("Update Codex");
-    if !unsigned && !old && !e.starts_with("Install the") {
+pub fn setup(kind: Kind, why: Why) -> Option<Setup> {
+    if !why.installable() {
         return None;
     }
+    let (unsigned, old) = (why == Why::Unsigned, why == Why::Outdated);
     Some(match kind {
         Kind::Codex => Setup {
             app: "Codex",
@@ -141,16 +140,11 @@ pub fn setup(kind: Kind, e: &str) -> Option<Setup> {
 }
 /// Whether this failure clears up once the user installs something, so it's worth looking again.
 pub fn installable(link: &Link) -> bool {
-    matches!(link, Link::Failed(e) if e.starts_with("Install the")
-        || e.ends_with("signature verification failed")
-        || (cfg!(windows) && e.starts_with("Update Codex")))
+    matches!(link, Link::Failed(e) if e.why.installable())
 }
 /// Whether this failure may pass by itself, so it's worth trying again now and then.
 pub fn passing(link: &Link) -> bool {
-    matches!(link, Link::Failed(e) if e.contains("unreachable")
-        || e.contains("is busy")
-        || e.contains("Try again")
-        || e.contains("took too long"))
+    matches!(link, Link::Failed(e) if e.why.passing())
 }
 impl State {
     /// While a provider is missing, looks for it every few seconds, and every half minute tries
@@ -264,8 +258,8 @@ pub fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
     )
 }
 /// An app release outside the tested line; say so plainly. Codex runs any release.
-pub fn version_note(kind: Kind, e: &str) -> Option<String> {
-    e.ends_with("version outside the tested range").then(|| {
+pub fn version_note(kind: Kind, why: Why) -> Option<String> {
+    (why == Why::Untested).then(|| {
         format!(
             "This {} version hasn't been tested with WheelAI yet. An update to WheelAI will support it.",
             kind.name()
@@ -277,43 +271,24 @@ mod tests {
     use super::*;
     #[test]
     fn install_help_only_for_what_installing_fixes() {
-        for (kind, e) in [
-            (Kind::Codex, "Install the Codex CLI"),
-            (Kind::Codex, "Codex signature verification failed"),
-            (Kind::Copilot, "Install the GitHub Copilot CLI"),
-            (Kind::Copilot, "Copilot signature verification failed"),
-            (Kind::Antigravity, "Install the Antigravity CLI"),
-            (
-                Kind::Antigravity,
-                "Antigravity signature verification failed",
-            ),
-            #[cfg(not(windows))]
-            (Kind::AnthropicSignIn, "Install the ant app"),
-            #[cfg(not(windows))]
-            (Kind::AnthropicSignIn, "ant signature verification failed"),
-        ] {
-            assert!(setup(kind, e).is_some(), "{e}");
-            assert!(installable(&Link::Failed(e)));
+        use Why::*;
+        for why in [Missing, Unsigned] {
+            for kind in Kind::ALL {
+                let app = kind.door() == ai::Door::App && kind.offered();
+                assert_eq!(setup(kind, why).is_some(), app, "{kind:?}");
+            }
+            assert!(installable(&Link::Failed(why.say(""))));
         }
-        for e in ["Sign in to Codex", "Cannot reach the AI"] {
-            assert!(setup(Kind::Codex, e).is_none(), "{e}");
-            assert!(!installable(&Link::Failed(e)));
+        for why in [SignedOut, Broken, Untested] {
+            assert!(setup(Kind::Codex, why).is_none(), "{why:?}");
+            assert!(!installable(&Link::Failed(why.say(""))));
         }
-        assert!(setup(Kind::Copilot, "Copilot version outside the tested range").is_none());
-        assert!(version_note(Kind::Copilot, "Copilot version outside the tested range").is_some());
+        assert!(version_note(Kind::Copilot, Untested).is_some());
+        assert!(version_note(Kind::Copilot, Missing).is_none());
         // Only the makers' installers and package managers: never npm, which isn't the signed build.
-        for kind in Kind::ALL {
-            let Some(s) = setup(kind, "Install the CLI") else {
-                assert!(kind.door() != ai::Door::App || !kind.offered(), "{kind:?}");
-                continue;
-            };
+        for s in Kind::ALL.into_iter().filter_map(|k| setup(k, Missing)) {
             assert!(!s.ways.is_empty());
             assert!(s.ways.iter().all(|(_, line)| !line.contains("npm")));
         }
-        // An old Codex is updated the same ways it is installed, on Windows only.
-        assert_eq!(
-            setup(Kind::Codex, "Update Codex to use its Windows sandbox").is_some(),
-            cfg!(windows)
-        );
     }
 }

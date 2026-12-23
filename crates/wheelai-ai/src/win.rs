@@ -1,6 +1,6 @@
 //! Windows: a provider and everything it starts live in one Job Object that dies with WheelAI,
 //! and an executable runs only with a valid Authenticode signature from its maker.
-use super::Check;
+use super::{Check, Fault, Why};
 use std::{
     ffi::c_void,
     os::windows::{ffi::OsStrExt, io::AsRawHandle, process::CommandExt},
@@ -41,7 +41,7 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-const LAUNCH: &str = "Cannot launch the AI provider";
+const LAUNCH: Fault = Why::Launch.say("Cannot launch the AI provider");
 
 /// A kill-on-close Job Object holding one provider's process tree.
 pub(crate) struct Job(HANDLE);
@@ -144,7 +144,9 @@ pub enum Signer {
 /// Fails when revocation can't be checked, which needs the network.
 pub(crate) fn signed(path: &Path, publisher: &str) -> Check<bool> {
     match signer(path) {
-        Signer::Offline => Err("Cannot check the AI's signature. Check your connection."),
+        Signer::Offline => {
+            Err(Why::Broken.say("Cannot check the AI's signature. Check your connection."))
+        }
         Signer::Signed { name, organization } => Ok(name == publisher && organization == publisher),
         Signer::Unsigned | Signer::Invalid => Ok(false),
     }

@@ -162,15 +162,13 @@ impl State {
         }
     }
     /// Why every AI failed, as an outcome.
-    pub fn count_failed(&mut self, e: &str) {
-        let outcome = if e == "Cancelled" {
-            Outcome::Cancelled
-        } else if ai::handover(e) || e == "Choose a model" {
-            Outcome::Failed
-        } else if e.starts_with("Already looks good") {
-            Outcome::NoChange
-        } else {
-            Outcome::Refused
+    pub fn count_failed(&mut self, why: ai::Why) {
+        let outcome = match why {
+            ai::Why::Cancelled => Outcome::Cancelled,
+            ai::Why::NoModel => Outcome::Failed,
+            ai::Why::Unchanged => Outcome::NoChange,
+            _ if why.handover() => Outcome::Failed,
+            _ => Outcome::Refused,
         };
         self.count_end(outcome, None)
     }
@@ -181,7 +179,7 @@ impl State {
     }
     /// Each AI's part in a run: answered and how long it took, couldn't, or was turned down. A
     /// cancelled try counts for no AI.
-    pub fn count_ais(&mut self, tries: &[(ai::Kind, Result<(), &'static str>, u64)]) {
+    pub fn count_ais(&mut self, tries: &[(ai::Kind, Result<(), ai::Why>, u64)]) {
         if !self.counting() {
             return;
         }
@@ -189,16 +187,12 @@ impl State {
         let first = self.preferred();
         for &(kind, result, ms) in tries {
             let attempt = match result {
-                Err("Cancelled") => continue,
-                Ok(()) => Attempt::Answered {
+                Err(ai::Why::Cancelled) => continue,
+                Ok(()) | Err(ai::Why::Unchanged) => Attempt::Answered {
                     ms,
                     stood_in: first != Some(kind),
                 },
-                Err(e) if e.starts_with("Already looks good") => Attempt::Answered {
-                    ms,
-                    stood_in: first != Some(kind),
-                },
-                Err(e) if ai::handover(e) => Attempt::Unavailable,
+                Err(why) if why.handover() => Attempt::Unavailable,
                 Err(_) => Attempt::Refused,
             };
             self.tally.stats.ai(&day, kind.id(), attempt);

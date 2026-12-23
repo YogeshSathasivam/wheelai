@@ -74,7 +74,7 @@ impl State {
     /// Whether this AI's app is here and only needs a sign-in.
     pub fn signed_out(&self, kind: Kind) -> bool {
         kind.door() == Door::App
-            && matches!(self.link(kind), Link::Failed(e) if e.starts_with("Sign in"))
+            && matches!(self.link(kind), Link::Failed(e) if e.why == ai::Why::SignedOut)
     }
     /// The AIs on this computer that aren't on the list.
     pub fn found(&self) -> Vec<Kind> {
@@ -208,7 +208,7 @@ mod tests {
         for (kind, link) in answers {
             s.links[kind.index()] = match link {
                 Link::Ready(a) => Link::Ready(a.clone()),
-                Failed(e) => Failed(e),
+                Failed(e) => Failed(*e),
                 _ => Link::Checking,
             };
             s.looked(*kind)
@@ -220,7 +220,7 @@ mod tests {
         let (mut s, dir) = first_run(&[
             (Codex, ready("gpt-6-luna", None)),
             (Copilot, ready("auto", None)),
-            (Groq, Failed("Add your Groq key")),
+            (Groq, Failed(ai::Why::NoKey.say("Add your Groq key"))),
             (Anthropic, ready("claude-haiku-5-5", None)),
         ]);
         assert_eq!(s.listed(), [Copilot, Codex]);
@@ -238,9 +238,15 @@ mod tests {
     #[test]
     fn an_app_thats_signed_out_is_offered_and_a_missing_one_isnt() {
         let (s, _dir) = first_run(&[
-            (Codex, Failed("Sign in to Codex")),
-            (Copilot, Failed("Install the GitHub Copilot CLI")),
-            (OpenRouter, Failed("Sign in to OpenRouter")),
+            (Codex, Failed(ai::Why::SignedOut.say("Sign in to Codex"))),
+            (
+                Copilot,
+                Failed(ai::Why::Missing.say("Install the GitHub Copilot CLI")),
+            ),
+            (
+                OpenRouter,
+                Failed(ai::Why::SignedOut.say("Sign in to OpenRouter")),
+            ),
         ]);
         assert!(s.listed().is_empty() && !s.settings.find_ais);
         assert_eq!(s.found(), [Codex]);
@@ -251,15 +257,19 @@ mod tests {
         let (mut s, dir) = first_run(&[(Codex, ready("gpt-6-luna", None))]);
         s.remove_ai(Codex);
         assert!(s.listed().is_empty());
-        assert_eq!(s.route().err(), Some("Add an AI on the AI page"));
-        assert!(crate::status::Fix::of("Add an AI on the AI page").is_some());
+        assert_eq!(
+            s.route().err().map(|e| e.words),
+            Some("Add an AI on the AI page")
+        );
+        assert!(s.route().is_err_and(|e| e.why.settings()));
         let saved = Preferences::load(&dir.path().join("preferences.json")).unwrap();
         assert!(saved.ais.is_empty() && !saved.find_ais);
     }
     /// The button stays in place while it looks, so it can be pressed again: that does nothing.
     #[test]
     fn checking_twice_starts_one_search() {
-        let (mut s, _dir) = first_run(&[(Codex, Failed("Sign in to Codex"))]);
+        let (mut s, _dir) =
+            first_run(&[(Codex, Failed(ai::Why::SignedOut.say("Sign in to Codex")))]);
         s.finding = vec![Copilot];
         s.check_computer();
         assert_eq!(s.finding, [Copilot]);

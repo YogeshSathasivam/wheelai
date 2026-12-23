@@ -159,7 +159,7 @@ fn tired_ais_wait_while_another_can_run() {
     };
     assert_eq!(kinds(&s), [OpenRouter]);
     // When every AI is tired, all are tried in the list's order.
-    s.rest(OpenRouter, "OpenRouter is busy. Try again soon.");
+    s.rest(OpenRouter, ai::Why::Busy);
     assert_eq!(kinds(&s), [Codex, OpenRouter]);
     // A window that has reset is usable again.
     let reset = ai::Usage {
@@ -206,7 +206,8 @@ fn the_anthropic_sign_in_stands_beside_the_key_and_leaves_it_alone() {
             .collect::<Vec<_>>()
     };
     // Signed out, it hands actions to the key below it.
-    s.links[AnthropicSignIn.index()] = providers::Link::Failed("Sign in to Anthropic");
+    s.links[AnthropicSignIn.index()] =
+        providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Anthropic"));
     s.links[Anthropic.index()] = ready("claude-haiku-5-5", None);
     assert_eq!(kinds(&s), [Anthropic]);
     s.links[AnthropicSignIn.index()] = ready("claude-haiku-5-5", None);
@@ -245,12 +246,12 @@ fn a_reset_reads_in_hours_and_minutes() {
 fn the_clearest_failure_is_shown() {
     use ai::Kind::{Codex, OpenRouter};
     use providers::last_word;
-    let busy = "OpenRouter is busy. Try again soon.";
-    let limit = "Codex usage limit reached. Try again later.";
+    let busy = ai::Why::Busy.say("OpenRouter is busy. Try again soon.");
+    let limit = ai::Why::Limit.say("Codex usage limit reached. Try again later.");
     assert_eq!(last_word(&[(Codex, limit), (OpenRouter, busy)]), busy);
-    let sign = "Sign in to OpenRouter";
+    let sign = ai::Why::SignedOut.say("Sign in to OpenRouter");
     assert_eq!(last_word(&[(OpenRouter, sign), (Codex, limit)]), sign);
-    let kept = "Important details changed. Original kept.";
+    let kept = "Important details changed. Original kept.".into();
     assert_eq!(last_word(&[(OpenRouter, busy), (Codex, kept)]), kept);
 }
 /// A state whose preferences go to a throwaway folder, never the real file.
@@ -327,13 +328,13 @@ fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
     s.cancel();
     assert_eq!(s.tally.stats.total.actions["shorten"].cancelled, 1);
     // Why every AI failed.
-    for (e, id) in [
-        ("Already looks good. Nothing to change.", "grammar"),
-        ("Sign in to Copilot to continue", "friendly"),
-        ("Important details changed. Original kept.", "expand"),
+    for (why, id) in [
+        (ai::Why::Unchanged, "grammar"),
+        (ai::Why::SignedOut, "friendly"),
+        (ai::Why::Other, "expand"),
     ] {
         counted_try(&mut s, id);
-        s.count_failed(e);
+        s.count_failed(why);
     }
     let t = &s.tally.stats.total.actions;
     assert_eq!(
@@ -347,13 +348,9 @@ fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
     // Each AI's part, except a cancelled try.
     s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
     s.count_ais(&[
-        (
-            ai::Kind::Codex,
-            Err("Codex limit reached. Try again later."),
-            10,
-        ),
+        (ai::Kind::Codex, Err(ai::Why::Limit), 10),
         (ai::Kind::Copilot, Ok(()), 1200),
-        (ai::Kind::Groq, Err("Cancelled"), 5),
+        (ai::Kind::Groq, Err(ai::Why::Cancelled), 5),
     ]);
     let ais = &s.tally.stats.total.ais;
     assert_eq!(ais["codex"].unavailable, 1);
@@ -713,9 +710,17 @@ fn a_key_check_leaves_another_ais_box_alone() {
     assert_eq!(s.key.address.text, "typed");
     // A refusal doesn't show under the wrong AI either, nor end that one's own check.
     let second = begin(&mut s, OpenAi);
-    s.key_checked(Mistral, &first, Err("Mistral's key was refused"));
+    s.key_checked(
+        Mistral,
+        &first,
+        Err(ai::Why::KeyRefused.say("Mistral's key was refused")),
+    );
     assert!(s.key.error.is_none() && s.key.check.is_some());
-    s.key_checked(OpenAi, &second, Err("OpenAI's key was refused"));
+    s.key_checked(
+        OpenAi,
+        &second,
+        Err(ai::Why::KeyRefused.say("OpenAI's key was refused")),
+    );
     assert!(s.key.error.is_some() && s.key.check.is_none());
     let third = begin(&mut s, OpenAi);
     s.key_checked(OpenAi, &third, account());

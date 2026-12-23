@@ -1,7 +1,7 @@
 //! Signing in with OpenRouter: its official OAuth PKCE flow for desktop apps. The browser comes
 //! back to a one-time listener on this computer, and the key it hands over goes straight to the
 //! system's key safe.
-use crate::{Check, Kind, keys, net};
+use crate::{CANCELLED, Check, Fault, Kind, Why, keys, net};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const FAILED: &str = "OpenRouter sign-in didn't finish. Try again.";
+const FAILED: Fault = Why::Unfinished.say("OpenRouter sign-in didn't finish. Try again.");
 
 /// Unpadded base64url, as PKCE wants it.
 fn base64url(bytes: &[u8]) -> String {
@@ -122,7 +122,7 @@ pub fn sign_in(open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
     let deadline = Instant::now() + Duration::from_secs(300);
     let code = 'wait: loop {
         if cancel.load(Ordering::Acquire) {
-            return Err("Cancelled");
+            return Err(CANCELLED);
         }
         if Instant::now() >= deadline {
             return Err(FAILED);
@@ -146,7 +146,9 @@ pub fn sign_in(open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
         64 << 10,
         cancel,
     ) {
-        Err(net::OFFLINE) => return Err("OpenRouter is unreachable. Check your connection."),
+        Err(e) if e == net::OFFLINE => {
+            return Err(Why::Unreachable.say("OpenRouter is unreachable. Check your connection."));
+        }
         r => r?,
     };
     let key = (r.status == 200)
