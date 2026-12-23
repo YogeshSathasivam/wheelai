@@ -89,7 +89,8 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
 
 `input` is Translate's language picker. The other `WHEELAI_PREVIEW` overlay modes are `wheel`,
 `list`, `wheel-few` (one action, then Add and Search), `search` (Search with "pro" typed),
-`search-empty` (Search before typing, with three of the seven actions off the wheel), `busy`,
+`search-empty` (Search before typing, with three of the seven actions off the wheel),
+`search-long` (the same with five saved actions, more than fit, so the list scrolls), `busy`,
 `busy-long` (waiting a while), `done`, `done-fix`, `done-friendly`, `copy`, `failed`, `message`,
 `hint` and `access` (long messages, which wrap onto a second line), `fix` (a message with a
 button) and `update` (an update downloading). Any other name shows the floating button. For

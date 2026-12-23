@@ -255,8 +255,9 @@ follow it. The wedges bloom open one after another, and the picked place's name 
 under the wheel, so the pointer stays at the wheel's centre. → ↓ and Tab step clockwise, ← ↑ and
 Shift-Tab back, and every one keeps going round past the last place to the first, so one key
 reaches every place. Each place shows its number by its icon, so a pick by key needs no pointer,
-and typing a letter opens Search with it. With nothing typed, Search lists the actions that
-aren't on the wheel; once something is typed it ranks every action, names that start with it
+and typing a letter opens Search with it. With nothing typed, Search lists every action,
+those that aren't on the wheel first, then the wheel's own with their numbers, and scrolls past
+seven; once something is typed it ranks them, names that start with it
 first, and offers **Create an action** when nothing matches. The Actions page shows the same
 Orbit as a model of the wheel beside the list that arranges it, and the list form, Search and the
 language picker show a small Orbit looking at them. When the shortcut can't open the wheel (nothing selected, say), the message that says why holds the keyboard until any

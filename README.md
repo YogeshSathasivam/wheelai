@@ -40,7 +40,7 @@ subscription.
 - **Action wheel.** Press <kbd>⌃ Control</kbd> <kbd>Space</kbd> to open the wheel at the pointer.
   It holds one to seven actions you choose (Rephrase, Shorten, Fix grammar, Professional,
   Friendly, Expand and Translate to start), then **Add**, which creates a new action, and
-  **Search**, which finds any other action. Every place has a number.
+  **Search**, which lists every action. Every place has a number.
 - **Quick rephrase.** Double-tap <kbd>Right ⇧ Shift</kbd> to rephrase the selection straight away.
 - **In-place replacement with Undo.** The result replaces your selection. WheelAI checks that the
   text it replaces is still the text you selected, and Undo puts the original back.

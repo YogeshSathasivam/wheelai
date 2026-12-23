@@ -113,7 +113,7 @@ impl Panel {
             .collect();
         self.list = mode == "list";
         // The smallest wheel: one action, then Add and Search. Search before typing lists the
-        // actions off the wheel, so its wheel leaves some off.
+        // actions off the wheel first, so its wheel leaves some off.
         match mode.as_str() {
             "wheel-few" => {
                 self.actions.truncate(1);
@@ -123,6 +123,10 @@ impl Panel {
                 self.actions.truncate(4);
                 self.blurbs.truncate(4)
             }
+            "search-long" => self.library.extend((1..=5).map(|n| {
+                let words = format!("An action of your own, number {n}");
+                (format!("user-{n}"), format!("My action {n}"), words)
+            })),
             _ => {}
         }
         self.recent = vec!["Tamil".into(), "Spanish".into()];
@@ -133,7 +137,7 @@ impl Panel {
                 self.search_for("pro");
                 Mode::Search
             }
-            "search-empty" => Mode::Search,
+            "search-empty" | "search-long" => Mode::Search,
             "input" => Mode::Input("translate".into()),
             "busy" | "busy-long" => {
                 self.phase = if mode == "busy" { 0 } else { 3 };
@@ -283,6 +287,13 @@ impl Panel {
         };
         self.pick = (at, self.input.text.clone())
     }
+    /// Moves the highlight and keeps it in view.
+    fn go(&mut self, down: bool, tx: &mut Tx) {
+        self.step(down);
+        if matches!(self.mode, Mode::Search) {
+            self.show_pick(tx)
+        }
+    }
     pub fn cancel(&self) {
         self.app.update(|s, _| s.cancel())
     }
@@ -333,8 +344,8 @@ pub fn key(p: &mut Panel, e: &KeyEvent, tx: &mut Tx) -> bool {
     match &e.key {
         Key::Escape => p.cancel(),
         Key::Enter if picking => p.submit(),
-        Key::Down if picking => p.step(true),
-        Key::Up if picking => p.step(false),
+        Key::Down if picking => p.go(true, tx),
+        Key::Up if picking => p.go(false, tx),
         Key::Enter if wheel => p.choose(p.at, tx),
         Key::Right | Key::Down | Key::Left | Key::Up | Key::Tab if wheel => {
             p.select(around(e, p.at, n))
@@ -361,7 +372,7 @@ pub fn key(p: &mut Panel, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Return, the arrows and Esc in the language search and Search, taken before the field edits
 /// with them.
-pub(crate) fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
+pub(crate) fn picker_key(p: &mut Panel, e: &PhysicalInput, tx: &mut Tx) -> bool {
     let PhysicalInput::Key { key, pressed, .. } = e else {
         return false;
     };
@@ -372,8 +383,8 @@ pub(crate) fn picker_key(p: &mut Panel, e: &PhysicalInput, _: &mut Tx) -> bool {
                 Code::ArrowUp | Code::ArrowDown | Code::Enter | Code::NumpadEnter | Code::Escape
             );
         }
-        Code::ArrowDown => p.step(true),
-        Code::ArrowUp => p.step(false),
+        Code::ArrowDown => p.go(true, tx),
+        Code::ArrowUp => p.go(false, tx),
         Code::Enter | Code::NumpadEnter => p.submit(),
         Code::Escape => p.cancel(),
         _ => return false,
@@ -431,7 +442,7 @@ pub(crate) fn picker(panel: &Panel, p: Paint, key: &'static str, name: &str) -> 
         .child(input)
 }
 /// How many languages show at once; the list scrolls with the highlight.
-pub(crate) const SHOWN: usize = 6;
+const SHOWN: usize = 6;
 /// Translate: search a language, or take the last one with Return.
 fn languages(panel: &Panel, p: Paint) -> El {
     let search = picker(panel, p, "instruction", "Translate to");
