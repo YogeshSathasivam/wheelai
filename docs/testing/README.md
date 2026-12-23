@@ -9,6 +9,9 @@ cargo test --workspace --locked
 cargo build --workspace --locked
 ```
 
+Tests never read or write your own settings: `scratch_state` in `native_tests.rs` starts WheelAI from a
+throwaway folder, and `State::new` has no folder at all under test.
+
 CI runs these on macOS and Windows for every pull request. The updater's test builds two fake
 signed apps, publishes one as a local release and checks that a damaged download is refused and a
 good one is installed.
