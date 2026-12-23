@@ -449,7 +449,7 @@ fn settings(s: &State, p: Paint) -> Page {
                 item(
                     p,
                     "Orbit's bubble",
-                    "The side of the screen it shows at. You can also drag it there.",
+                    "Where on the screen it shows. You can also drag it there.",
                     segmented(p, "bubble", &wheelai_core::SIDES, side, State::choose_side),
                 ),
                 login::item_view(s, p),

@@ -130,8 +130,6 @@ pub fn mouse_screen() -> Option<Screen> {
         taken: Taken {
             top: points(free.top - all.top),
             bottom: points(all.bottom - free.bottom),
-            left: points(free.left - all.left),
-            right: points(all.right - free.right),
         },
     })
 }

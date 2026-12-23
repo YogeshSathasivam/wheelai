@@ -81,9 +81,8 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
 `busy-long` (waiting a while), `done`, `done-fix`, `done-friendly`, `copy`, `failed`, `message`,
 `hint` and `access` (long messages, which wrap onto a second line), `fix` (a message with a
 button) and `update` (an update downloading). Any other name shows the floating button. For
-the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`, and `WHEELAI_SIDE=Left`
-(or `Right`, `Top`) to see it against another side. `--window "WheelAI place left"` (or `right`,
-`top`, `bottom`) draws the outline of a place it can be dragged to.
+the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`.
+`--window "WheelAI place top"` (or `bottom`) draws the outline of a place it can be dragged to.
 
 ## Testing by hand
 
@@ -153,17 +152,21 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   the window, whether it was running or not. With **Open at login** on, log out and in: WheelAI
   runs and no window opens. Development builds answer **Check for Updates…** by saying they don't
   update themselves.
+- **Open at login by default.** With an installed copy, no preferences and WheelAI not among the login
+  items, finish the first run: **Settings ▸ General ▸ Open at login** is on and the system lists
+  WheelAI. Again, but switch it off before finishing: it stays off. Someone who already set WheelAI
+  up keeps what they had.
 - **The bubble's place.** Run an action with the wheel in a corner: the wheel closes where it is and
   the bubble shows at the bottom centre, just above the Dock or taskbar. Try the Dock at the
   bottom, at a side and hidden, and over a full-screen app. With two screens, ideally at different
   scales, move the mouse to the other one before the result: the result shows there. Undo, Cancel
   and Copy result work, clicks beside the bubble reach the app below, and typing goes on in that
   app afterwards.
-- **Moving the bubble.** Drag it by its face or words: four outlines show, the nearest filled, and it
-  settles there when let go. The next action's bubble shows on that side, also after a restart. Drag
+- **Moving the bubble.** Drag it by its face or words: two outlines show, the nearest filled, and it
+  settles there when let go. The next action's bubble shows there, also after a restart. Drag
   it to another screen, and drag one that's working until it finishes: it says so in your hand. Its
-  buttons still work, and typing goes on in the app below. In Settings, each side shows the bubble
-  there straight away.
+  buttons still work, and typing goes on in the app below. In Settings, **Bottom** and **Top** show the
+  bubble there straight away.
 - **An update's progress.** With a release build older than the latest release, click **Check for
   Updates…** in the menu: the bubble says Checking, then Downloading with a rising percentage, then
   Installing, and ends with **Restart**. **Hide** it, and the menu item brings it back. Run an

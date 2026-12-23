@@ -1,5 +1,5 @@
-//! Dragging the bubble to another side of the screen. It follows the mouse, on to another screen
-//! too, while the four places it can go show; let go, it settles in the nearest and stays there
+//! Dragging the bubble between the bottom of the screen and the top. It follows the mouse, on to another screen
+//! too, while the two places it can go show; let go, it settles in the nearest and stays there
 //! from then on.
 use super::*;
 use crate::mascot::mint;
@@ -14,12 +14,7 @@ const HOP: Duration = Duration::from_millis(90);
 const WIDE: f32 = 220.;
 
 /// The places' windows, in the order of [`Side::ALL`].
-const WINDOWS: [&str; 4] = [
-    "WheelAI place bottom",
-    "WheelAI place top",
-    "WheelAI place left",
-    "WheelAI place right",
-];
+const WINDOWS: [&str; 2] = ["WheelAI place bottom", "WheelAI place top"];
 /// Clear space round a place in its window, for the nearest one to grow into.
 const EASE: f32 = 8.;
 
@@ -52,32 +47,22 @@ impl Carry {
         }
     }
 }
-/// The middle of the bubble's place on `side` of `s`.
-fn spot(side: Side, s: &Screen) -> (f32, f32) {
-    let (w, h) = s.size;
-    let t = &s.taken;
-    // Rune centres in the room the taskbar leaves on Windows, but on the whole screen on macOS.
-    let (x, y) = if cfg!(windows) {
-        ((t.left + w - t.right) / 2., (t.top + h - t.bottom) / 2.)
-    } else {
-        (w / 2., h / 2.)
-    };
-    let inward = side.taken(t) + GAP;
+/// How far down `s` the middle of the bubble's place on `side` is.
+fn spot(side: Side, s: &Screen) -> f32 {
+    let inward = side.taken(&s.taken) + GAP + PILL / 2.;
     match side {
-        Side::Bottom => (x, h - inward - PILL / 2.),
-        Side::Top => (x, inward + PILL / 2.),
-        Side::Left => (inward + WIDE / 2., y),
-        Side::Right => (w - inward - WIDE / 2., y),
+        Side::Bottom => s.size.1 - inward,
+        Side::Top => inward,
     }
 }
 /// The side whose place is nearest the mouse.
 fn nearest(s: &Screen) -> Side {
-    let far = |side: &Side| {
-        let (x, y) = spot(*side, s);
-        (x - s.mouse.0).hypot(y - s.mouse.1)
-    };
-    let near = |a: &Side, b: &Side| far(a).total_cmp(&far(b));
-    Side::ALL.into_iter().min_by(near).unwrap_or_default()
+    let far = |side: Side| (spot(side, s) - s.mouse.1).abs();
+    if far(Side::Top) < far(Side::Bottom) {
+        Side::Top
+    } else {
+        Side::Bottom
+    }
 }
 
 /// The bubble `content`, which can be dragged by anything on it but its button. The drag is held
@@ -202,12 +187,10 @@ impl State {
         if self.carrying() {
             return;
         }
-        let (side, place) = (self.side(), self.bubble_place());
         let Some(o) = &self.overlays.bubble else {
             return;
         };
-        o.set_placement(Some(place));
-        o.update(move |p, _| p.side = side);
+        o.set_placement(Some(self.bubble_place()));
         if on_wheel(self.stage) == Some(false) {
             o.show()
         }
@@ -256,7 +239,6 @@ mod tests {
             taken: Taken {
                 top: 33.,
                 bottom: 84.,
-                ..Default::default()
             },
         }
     }
@@ -265,13 +247,9 @@ mod tests {
         for (at, side) in [
             ((900., 1100.), Side::Bottom),
             ((900., 10.), Side::Top),
-            ((5., 584.), Side::Left),
-            ((1795., 584.), Side::Right),
-            // Away from the middle, the nearest place still wins.
-            ((200., 300.), Side::Left),
-            ((1600., 900.), Side::Right),
-            ((700., 250.), Side::Top),
-            ((1100., 900.), Side::Bottom),
+            // Wherever it is across the screen, and only just past the middle.
+            ((5., 400.), Side::Top),
+            ((1795., 700.), Side::Bottom),
         ] {
             assert_eq!(nearest(&screen(at)), side, "{at:?}")
         }
@@ -288,12 +266,10 @@ mod tests {
             } else {
                 0.
             };
-            let (x, y) = spot(side, &s);
+            let y = spot(side, &s);
             let from_edge = match side {
                 Side::Bottom => s.size.1 - y - PILL / 2.,
                 Side::Top => y - PILL / 2.,
-                Side::Left => x - WIDE / 2.,
-                Side::Right => s.size.0 - x - WIDE / 2.,
             };
             assert_eq!(from_edge, taken + margin + ROOM, "{side:?}")
         }
@@ -305,22 +281,22 @@ mod tests {
         s.stage = Stage::Done;
         s.pick_up([100., 80.]);
         assert!(s.carrying());
-        s.carry_over(screen((5., 584.)));
+        s.carry_over(screen((900., 10.)));
         s.put_down(true);
         assert!(!s.carrying());
-        assert_eq!(s.side(), Side::Left);
-        assert_eq!(Preferences::load(&file).unwrap().bubble, "Left");
+        assert_eq!(s.side(), Side::Top);
+        assert_eq!(Preferences::load(&file).unwrap().bubble, "Top");
         // A cancelled drag, or one the bubble went away under, changes nothing.
         s.pick_up([100., 80.]);
-        s.carry_over(screen((900., 10.)));
+        s.carry_over(screen((900., 1100.)));
         s.put_down(false);
-        assert_eq!(s.side(), Side::Left);
+        assert_eq!(s.side(), Side::Top);
         s.pick_up([100., 80.]);
-        s.carry_over(screen((900., 10.)));
+        s.carry_over(screen((900., 1100.)));
         s.hide();
         assert!(!s.carrying());
         s.put_down(true);
-        assert_eq!(s.side(), Side::Left);
+        assert_eq!(s.side(), Side::Top);
     }
     #[test]
     fn a_held_bubble_waits() {

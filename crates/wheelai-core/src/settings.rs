@@ -55,8 +55,8 @@ pub const ICONS: [&str; 14] = [
     "leaf",
     "hand-waving",
 ];
-/// The sides of the screen Orbit's bubble can show at, in the middle of each.
-pub const SIDES: [&str; 4] = ["Bottom", "Top", "Left", "Right"];
+/// Where Orbit's bubble can show: the middle of the screen's bottom or top.
+pub const SIDES: [&str; 2] = ["Bottom", "Top"];
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Preferences {
@@ -79,6 +79,8 @@ pub struct Preferences {
     pub list: bool,
     pub appearance: String,
     pub diagnostics: bool,
+    /// Whether WheelAI opens at login. The system decides; this follows what it reports, except
+    /// until the first run is over, when it's what to ask the system for then.
     pub login: bool,
     /// How much Orbit moves: `Lively`, `Calm` or `Minimal`. Left out of the file while Lively,
     /// so files from before it load, and are written, unchanged.
@@ -221,7 +223,7 @@ impl Default for Preferences {
             personality: lively(),
             bubble: bottom(),
             diagnostics: false,
-            login: false,
+            login: true,
             ais: vec![Ai::new("codex"), Ai::new("copilot")],
             free_first: false,
             provider: None,
@@ -463,6 +465,10 @@ impl Preferences {
             .map_err(|_| "Invalid preferences. Original file preserved.")?;
         value.upgrade()?;
         value.upgrade_wheel();
+        // Some development builds could also put the bubble at the sides of the screen.
+        if matches!(value.bubble.as_str(), "Left" | "Right") {
+            value.bubble = bottom()
+        }
         value.validate()?;
         Ok(value)
     }

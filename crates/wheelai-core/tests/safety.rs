@@ -251,17 +251,25 @@ fn the_bubbles_side() {
     assert!(!json.contains("bubble"));
     let back: Preferences = serde_json::from_str(&json).unwrap();
     assert_eq!(back.bubble, "Bottom");
-    for side in ["Bottom", "Top", "Left", "Right"] {
+    for side in ["Bottom", "Top"] {
         p.bubble = side.into();
         assert!(p.validate().is_ok(), "{side}")
     }
     assert!(
         serde_json::to_string(&p)
             .unwrap()
-            .contains(r#""bubble":"Right""#)
+            .contains(r#""bubble":"Top""#)
     );
     p.bubble = "Middle".into();
     assert!(p.validate().is_err());
+    // A file from when it could go to the sides still loads, with the bubble at the bottom.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("preferences.json");
+    for side in ["Left", "Right"] {
+        p.bubble = side.into();
+        std::fs::write(&file, serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(Preferences::load(&file).unwrap().bubble, "Bottom", "{side}")
+    }
 }
 #[test]
 fn edited_prompts() {

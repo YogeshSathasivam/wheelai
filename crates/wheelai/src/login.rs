@@ -87,6 +87,22 @@ impl State {
             }
             h.update(move |s, tx| {
                 tx.animated();
+                s.login_seen(now)
+            });
+        });
+    }
+    /// Opens WheelAI at login from now on, at the end of the first run. Someone who turned it off
+    /// in the system's own settings keeps it off.
+    pub fn start_at_login(&mut self) {
+        let h = self.handle();
+        std::thread::spawn(move || {
+            let mut now = checked(login_item::status());
+            if now == Login::Off {
+                let _ = login_item::enable_with(&options());
+                now = checked(login_item::status())
+            }
+            h.update(move |s, tx| {
+                tx.animated();
                 s.login_set(now)
             });
         });
@@ -112,8 +128,17 @@ impl State {
             });
         });
     }
+    /// Shows what a check found. Until the first run is over, the preference stays what to ask the
+    /// system for then.
+    pub(crate) fn login_seen(&mut self, now: Login) {
+        if self.settings.onboarding_done {
+            self.login_set(now)
+        } else {
+            self.login = now
+        }
+    }
     /// Shows what the system reports and keeps the saved preference in step with it.
-    fn login_set(&mut self, now: Login) {
+    pub(crate) fn login_set(&mut self, now: Login) {
         self.login = now;
         let on = matches!(now, Login::On | Login::Approve);
         // Mirrors what the system reports, so it saves quietly rather than announcing "Saved". A

@@ -43,16 +43,16 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
 
 Two overlay windows draw the same `Panel` (`bubble.rs`). The wheel's opens at the pointer for the
 floating button and everything that picks. The bubble's holds the status capsules, in the middle of
-one side of the screen the mouse is on, looked up each time one shows (`State::hand_over`). The
-side is the `bubble` preference, the bottom unless the person moves it. They're apart so the wheel
+the bottom or top of the screen the mouse is on, looked up each time one shows (`State::hand_over`).
+Which is the `bubble` preference, the bottom unless the person moves it. They're apart so the wheel
 fades where it is while the bubble opens in its own place, 24 points clear of the Dock, menu bar or
 taskbar. Rune measures from inside the taskbar on Windows but from the edge of the whole screen on
 macOS, so `wheelai_platform::mouse_screen` says what the Dock and menu bar take. On Windows the
 platform crate finds both windows by title, to keep clicks on them from taking the foreground.
 
 Dragging the bubble (`bubble/carry.rs`) sets Rune's `FollowPointer` placement on its window, across
-screens too, and shows four small click-through windows that mark the places, placed by the same
-code as the bubble. They're four rather than one over the whole screen because Rune makes a new
+screens too, and shows two small click-through windows that mark the places, placed by the same
+code as the bubble. They're small rather than one over the whole screen because Rune makes a new
 window no bigger than the main screen, which cut the marks off on a larger second one. The drag
 handler sits round the capsule, so it carries on when the words change, and nothing times out
 meanwhile. Dropped, the bubble goes for a moment and shows in the nearest place. **Settings ▸
@@ -179,7 +179,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `reorder.rs` | Dragging a row of a list by its handle, or moving it with the arrow keys: shared by the AI list and the wheel's actions |
 | `action_form.rs` | The Create action dialog (a Rune `.modal`), drawn once at the window's root so it opens over any page: from Library's **Create action**, a saved action's pen, or the wheel's Add |
 | `bubble.rs` | The wheel's and the bubble's windows, where each goes and handing over between them |
-| `bubble/carry.rs` | Dragging the bubble to another side of the screen, and the marks for its places |
+| `bubble/carry.rs` | Dragging the bubble between the bottom and top of the screen, and the marks for its places |
 | `panel.rs` | What both windows show: its state, its keys and the language picker |
 | `panel_wheel.rs`, `panel_search.rs` | The overlay's wheel and its list form; Search, which ranks every action by name |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
@@ -196,7 +196,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
 | `beat.rs` | When Orbit blinks and its marks stir, so the window rests in between |
 | `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
-| `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed |
+| `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed. Turned on at the end of the first run (`State::start_at_login`), unless it was switched off by then |
 | `setup.rs` | Installing and uninstalling on Windows, through Rune's per-user installer |
 | `update.rs`, `update/win.rs`, `update/progress.rs` | Automatic updates from GitHub Releases, the Windows half of them, and how far a download has got |
 

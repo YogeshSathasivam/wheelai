@@ -1,7 +1,7 @@
 //! WheelAI's overlay windows. The wheel's opens at the pointer, for picking. The bubble's sits in
-//! the middle of one side of the screen the mouse is on and says how things went. Both draw the
+//! the middle of the bottom or top of the screen the mouse is on and says how things went. Both draw the
 //! same `Panel`; they're apart, so the wheel closes where it is while the bubble opens in its own
-//! place. Four more mark the places the bubble can go while it's dragged (`bubble/carry.rs`).
+//! place. Two more mark the places the bubble can go while it's dragged (`bubble/carry.rs`).
 use super::*;
 use crate::panel::Mode;
 use crate::workflow::Stage;
@@ -14,24 +14,22 @@ pub type Overlay = OverlayHandle<Panel>;
 /// How far the bubble sits from the Dock, the menu bar, the taskbar or the edge of the screen.
 const GAP: f32 = 24.;
 /// Clear space round the bubble in its window, so its shadow isn't cut off.
-pub const ROOM: f32 = 56.;
+const ROOM: f32 = 56.;
 /// The bubble's window: the longest message with a button, and the room round it.
 const SIZE: (f32, f32) = (576., crate::status::PILL + 2. * ROOM);
 /// How long any of the windows takes to fade away.
 const FADE: Duration = Duration::from_millis(140);
 
-/// The side of the screen the bubble shows at.
+/// Whether the bubble shows at the bottom of the screen or the top.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Side {
     #[default]
     Bottom,
     Top,
-    Left,
-    Right,
 }
 impl Side {
     /// In the order of `wheelai_core::SIDES`, which names them.
-    const ALL: [Side; 4] = [Side::Bottom, Side::Top, Side::Left, Side::Right];
+    const ALL: [Side; 2] = [Side::Bottom, Side::Top];
     pub fn named(name: &str) -> Side {
         let at = wheelai_core::SIDES.iter().position(|s| *s == name);
         Side::ALL[at.unwrap_or(0)]
@@ -43,8 +41,6 @@ impl Side {
         match self {
             Side::Bottom => t.bottom,
             Side::Top => t.top,
-            Side::Left => t.left,
-            Side::Right => t.right,
         }
     }
 }
@@ -73,8 +69,6 @@ fn place(side: Side, taken: &Taken, room: f32) -> OverlayPlacement {
         edge: match side {
             Side::Bottom => rune::ScreenEdge::Bottom,
             Side::Top => rune::ScreenEdge::Top,
-            Side::Left => rune::ScreenEdge::Left,
-            Side::Right => rune::ScreenEdge::Right,
         },
         margin: taken + GAP - room,
         align: rune::Align::Center,
@@ -151,7 +145,7 @@ impl State {
     pub fn shown(&self) -> Option<&Overlay> {
         self.overlay_for(self.stage)
     }
-    /// The side of the screen the bubble shows at.
+    /// Where on the screen the bubble shows.
     pub(crate) fn side(&self) -> Side {
         Side::named(&self.settings.bubble)
     }
@@ -229,10 +223,8 @@ mod tests {
         let taken = Taken {
             top: 33.,
             bottom: 81.,
-            left: 4.,
-            right: 0.,
         };
-        for (side, bar) in Side::ALL.into_iter().zip([81., 33., 4., 0.]) {
+        for (side, bar) in Side::ALL.into_iter().zip([81., 33.]) {
             let OverlayPlacement::Edge { margin, .. } = place(side, &taken, ROOM) else {
                 panic!("not on an edge")
             };

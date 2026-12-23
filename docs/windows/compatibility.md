@@ -75,7 +75,8 @@ Checked on Windows 11 build 26300, x64, on 19 December 2026.
 - **Shortcuts:** with a Chinese, Japanese or Korean input method, first run offers to move the
   wheel to Ctrl+Shift+Space. The binding changes only when the user accepts. Shortcuts re-register
   when the keyboard layout changes.
-- **Open at login:** offered only when `wheelai.exe` runs from `%LOCALAPPDATA%\Programs\WheelAI\`.
+- **Open at login:** offered only when `wheelai.exe` runs from `%LOCALAPPDATA%\Programs\WheelAI\`,
+  and turned on there when the first run ends.
 - **Exe resources:** done ahead of W5. `build.rs` embeds the icon, version info and the manifest;
   Rune embeds none of them by itself.
 - **Identifiers:** `app.wheelai.desktop` is the AppUserModelID, the single-instance name and the
@@ -129,8 +130,8 @@ puts that app under Other.
   hiding the tray icon (L21–L23).
 - The bubble in its own window at the bottom of the mouse's screen: above the taskbar, shown and
   auto-hidden, and that Undo, Cancel and Copy result leave typing in the person's app.
-- Dragging the bubble to each side and to another screen, also with the taskbar at a side: the
-  outlines line up with where it lands, and the app below keeps the foreground.
+- Dragging the bubble to the bottom, the top and another screen, also with the taskbar at the top:
+  the outlines line up with where it lands, and the app below keeps the foreground.
 - An update's progress in the bubble, the tray menu and Settings.
 - Each Windows id in the kinds table, on a real install, with the app showing under its kind.
 - Windows 11 arm64, 22H2, and two monitors at different scales.

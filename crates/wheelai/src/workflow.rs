@@ -103,7 +103,6 @@ impl State {
         let undo_left = matches!(mode, Mode::Done(..))
             .then(|| rune::LiveText::new(crate::status::undo_words(undo)));
         self.undo_left = undo_left.clone();
-        let side = self.side();
         let Some(overlay) = self.hand_over(before) else {
             return;
         };
@@ -121,7 +120,6 @@ impl State {
             panel.mode = mode;
             panel.list = list;
             panel.appearance = appearance;
-            panel.side = side;
             panel.recent = recent;
             panel.input = TextEdit::new("");
             panel.undo =

@@ -15,10 +15,7 @@ pub fn mouse_screen() -> Option<Screen> {
     };
     let screen = NSScreen::screens(mtm).iter().find(|s| holds(s))?;
     let (all, free) = (screen.frame(), screen.visibleFrame());
-    let (right, top) = (
-        all.origin.x + all.size.width,
-        all.origin.y + all.size.height,
-    );
+    let top = all.origin.y + all.size.height;
     let reach = |v: f64| v.max(0.) as f32;
     Some(Screen {
         mouse: ((at.x - all.origin.x) as f32, (top - at.y) as f32),
@@ -27,8 +24,6 @@ pub fn mouse_screen() -> Option<Screen> {
         taken: Taken {
             top: reach(top - free.origin.y - free.size.height),
             bottom: reach(free.origin.y - all.origin.y),
-            left: reach(free.origin.x - all.origin.x),
-            right: reach(right - free.origin.x - free.size.width),
         },
     })
 }

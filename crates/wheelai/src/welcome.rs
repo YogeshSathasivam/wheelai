@@ -59,13 +59,17 @@ impl State {
     pub fn needs_access(&self) -> bool {
         cfg!(target_os = "macos") && !self.trusted
     }
-    /// Ends the first run; Home then shows status instead, and the window steps aside.
+    /// Ends the first run; Home then shows status instead, and the window steps aside. WheelAI
+    /// opens at login from here on, unless that was switched off along the way.
     fn finish_first_run(&mut self) {
         self.change(|p| p.onboarding_done = true);
         if self.settings.onboarding_done {
             let h = self.handle();
             h.set_dock_icon(false);
-            h.hide()
+            h.hide();
+            if self.settings.login {
+                self.start_at_login()
+            }
         }
     }
 }

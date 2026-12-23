@@ -395,6 +395,7 @@ macOS keeps a single copy through LaunchServices; Windows does not.
     `login_item::open_settings` isn't supported on Windows, so use `open_url`.
   - The entry passes `--login`, so WheelAI knows the system started it. With the tray icon hidden,
     an entry from before that is rewritten at the next check.
+  - The end of the first run turns it on, unless the person switched it off by then.
   - Never overwrite `StartupApproved`: the person's choice wins.
   - The error text: "macOS didn't change Open at login" → "Windows didn't change Open at login".
 

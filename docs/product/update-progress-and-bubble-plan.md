@@ -11,7 +11,7 @@ in section 6. A record of the plan: for how it works today, see
 > - **Hide** is on the bubble at every step, not only while downloading.
 > - Progress gives way to the floating button when new text is selected, and comes back after it.
 > - The bubble's window is 576 × 166.
-> - The bubble can be moved to the middle of any side of the screen, by dragging it or in Settings,
+> - The bubble can be moved between the bottom and the top of the screen, by dragging it or in Settings,
 >   as asked for once it was built. The bottom is where it starts.
 > - On Windows, the platform crate looked for one overlay window by title; it now knows both.
 >

@@ -178,7 +178,8 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 | **Insights** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
 | **Actions ▸ Library**, the pen on a row | Rewrite that action's prompt. <kbd>⌘ Return</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd> on Windows) saves; **Restore default** puts the original back. Translate's prompt keeps `{language}` where the language goes |
 | **Settings ▸ General ▸ Orbit's animation** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
-| Drag Orbit's bubble, or **Settings ▸ General ▸ Orbit's bubble** | Move the bubble to the middle of any side of the screen: **Bottom**, **Top**, **Left** or **Right**. While you drag, outlines show the four places; let go and it settles in the nearest and stays there from then on |
+| Drag Orbit's bubble, or **Settings ▸ General ▸ Orbit's bubble** | Move the bubble to the **Bottom** or **Top** of the screen. While you drag, outlines show both places; let go and it settles in the nearest and stays there from then on |
+| **Settings ▸ General ▸ Open at login** | On once you finish setting up, so WheelAI is ready when you log in. Switch it off here |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an

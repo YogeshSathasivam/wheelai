@@ -463,6 +463,25 @@ fn hiding_the_icon_is_kept_and_a_reset_brings_it_back() {
     assert!(!saved().contains("menu_icon"));
 }
 #[test]
+fn opening_at_login_is_on_until_someone_says_otherwise() {
+    use login::Login;
+    let (mut s, _dir) = scratch_state();
+    s.settings = Preferences::default();
+    // A new install isn't a login item yet; that's no one's choice.
+    s.login_seen(Login::Off);
+    assert_eq!(s.login, Login::Off);
+    assert!(s.settings.login);
+    // Switched off by hand during the first run, it stays off at the end.
+    s.login_set(Login::Off);
+    assert!(!s.settings.login);
+    // Afterwards the preference follows the system, both ways.
+    s.settings.onboarding_done = true;
+    s.login_seen(Login::On);
+    assert!(s.settings.login);
+    s.login_seen(Login::Off);
+    assert!(!s.settings.login);
+}
+#[test]
 fn the_wheel_turns_to_the_row_under_the_pointer() {
     let (mut s, _dir) = scratch_state();
     s.point_at("shorten", true);
