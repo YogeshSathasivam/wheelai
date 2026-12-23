@@ -62,6 +62,8 @@ subscription.
   streak, which actions and AIs you use most and how you start them, what kind of text you
   rewrite (AI prompts, messages, emails, documents, code) and which apps you use it in, over 7
   days, 30 days or all time. Counted on this computer only: switch it off or clear it on the page.
+- **History.** Open WheelAI and copy something it wrote earlier, with its formatting. Results are
+  kept for 30 days on this computer only; turn it off and they're deleted.
 - **Light on your computer.** With its window closed, WheelAI does next to nothing until you use it.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
 
@@ -177,6 +179,7 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 | Click **Undo** in Orbit's bubble | Put the original text back while the button counts down. The bubble sits at the bottom centre of the screen your mouse is on, unless you move it, and says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
 | **Actions** page | **Your wheel**: drag the wheel's actions into order by their handles (or use ↑ and ↓ on a handle) and remove them; point at one to see its place on the wheel. **Library**: actions off the wheel show an outlined icon and **Add to wheel**, which adds them in one step; **Create action** makes your own, each with its own icon. **Options**: show the wheel as a list and pick a translation language |
+| **History** page | Find a result and **Copy** it again, with its lists, bold and links. Click one to read it all; search looks through the words, actions and apps. **Not placed** marks a result the app didn't take. Keep results for 1, 7 or 30 days (200 at most), delete one, clear them all, or turn History off, which warns you and then deletes everything |
 | **Insights** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
 | **Actions ▸ Library**, the pen on a row | Rewrite that action's prompt. <kbd>⌘ Return</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd> on Windows) saves; **Restore default** puts the original back. Translate's prompt keeps `{language}` where the language goes |
 | **Settings ▸ General ▸ Orbit's animation** | Choose how much Orbit moves: **Lively**, **Calm** (a gentle nod) or **Minimal** (holds still, and pages appear without sliding). Picking one shows it off on the sidebar's Orbit |
@@ -210,7 +213,7 @@ corner on Windows) and on the Home page. Turn this off in **Settings ▸ Updates
 there, or with **Check for Updates…** in the menu: both show the download's progress. **Hide** puts
 the menu's progress away while the download carries on, and clicking the menu item brings it back.
 
-Updates replace only the app: your preferences, edited prompts and insights are kept.
+Updates replace only the app: your preferences, edited prompts, insights and history are kept.
 
 If macOS asks for Accessibility again after an update, WheelAI opens with the steps on Home:
 remove the old WheelAI from the Accessibility list, then click **Allow…** and switch it on.
@@ -221,10 +224,15 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
   instruction to the AI running it.
 - For formatted text it uses the app's own Copy and Paste, then puts your clipboard back. The AI
   sees the words and simple tags such as "list" and "bold"; link addresses stay on your computer.
-- It keeps no history of your text and does no clipboard monitoring, keystroke logging or
-  analytics. The Insights page counts actions and AIs on this computer only, as ids and numbers per
+- **History** keeps the results WheelAI writes for 30 days, on your computer only, with the action,
+  the app and the time. It never keeps the text you selected, and an undone result is removed. The
+  file, `history.json`, isn't encrypted: like your documents, any program running under your
+  account can read it, and backups include it. Turn History off on its page to delete it and keep
+  nothing. Deleting can't reach copies in old backups. Uninstalling on Windows deletes it; on a
+  Mac, turn History off before you move WheelAI to the Trash.
+- It does no clipboard monitoring, keystroke logging or analytics. The Insights page counts actions and AIs on this computer only, as ids and numbers per
   day (`usage.json` beside the preferences), with the name and ID of each app you used WheelAI in.
-  The kind of text comes from the app, never from reading the text. It never keeps your text, the
+  The kind of text comes from the app, never from reading the text. Insights never keeps your text, the
   AI's answers, what you type, window titles, web addresses or the time of day. Switch off
   **Count which apps** to keep app names out (and forget those already counted), or switch
   counting off or clear it on that page.

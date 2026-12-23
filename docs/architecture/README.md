@@ -176,7 +176,10 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | File | Role |
 | --- | --- |
 | `main.rs` | App state, startup and timers |
+| `scenes.rs` | The pages `--snap` can draw, each in a named state |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
+| `history_page.rs` | The History page: results by day with Copy and Delete, search, the switch, how long they're kept, Clear and the warnings, and Home's note about it |
+| `history.rs` | Keeping results as actions end, and loading, saving, expiring and deleting `history.json` |
 | `insights_page.rs` | The Insights page: time saved, actions, words, the streak and its calendar (as many weeks as the window fits), each action and AI, how actions start, the old-way stepper, the switch and Clear |
 | `insights_apps.rs` | The Insights page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
 | `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
@@ -294,7 +297,7 @@ and are written unchanged.
   `State::tick` advances the phase.
 - **Done.** The capsule says what changed instead of "Replaced": "8 words shorter", "3 fixes"
   (a word-level diff), "In Tamil", "Friendlier". It's worked out from the text before
-  and after when the result arrives, and neither is kept or logged.
+  and after when the result arrives, and neither is kept for this or logged.
 
 Under Reduce Motion the moods hold still, except the thinking hop, which shows work is going on.
 Rune holds a repeating loop at its first pose, so the marks' loops (the question mark, the
@@ -533,6 +536,37 @@ WheelAI is left untouched rather than read with fields dropped. `tests/fixtures/
 is what the first release writes; it's never edited, and every build must load it. Action and AI
 ids are checked for form only, so counts for a deleted action or an AI a later build drops stay,
 shown as "Removed action" or "Removed AI".
+
+## History
+
+The History page lists the results WheelAI wrote, to copy again. `wheelai_core::History`
+(`history.rs`) keeps each result's words, its HTML when it has any (up to 64 KB), the action's id
+and name, the app's id and name, the time, and whether it was placed. The selected text, the
+prompt and the window are never passed to it, and neither `History` nor `Item` implements `Debug`,
+so a result can't be printed into a log.
+
+`finish` and `unkept` keep a result once it's written, or as **Not placed** when it's offered to
+copy; `restore` removes the one Undo took back. Try it, and runs that end without a result, keep
+nothing. `State::keeping` is the one gate: History is on, the settings could be read and the file
+is usable. Unreadable settings fall back to defaults, which say on, so they count as off here.
+
+**Limits.** `Preferences::history_days` (30, 7 or 1), 200 results and the 1 MiB file cap, oldest
+first. The tick lets old ones go. Adding an app to Never use in removes its results.
+`Preferences::count_apps` off leaves app names out here too.
+
+**The file** is `history.json`, written by `files.rs` a second after a result, so the write never
+meets the bubble's animation, and on quit. On macOS it's beside `preferences.json`; on Windows it's
+in `%LOCALAPPDATA%\WheelAI\WheelAI\data`, since the preferences' Roaming folder can be copied
+between computers. It isn't encrypted: a key in the macOS Keychain is tied to the exact build that
+made it unless the app has an Apple Team ID, so macOS would ask for the login password after every
+update. A file from a newer WheelAI or a damaged one is left alone and nothing is kept until it's
+dealt with. Deletes are written at once, and an empty history has no file.
+
+**Turning it off** warns, deletes the file, then saves the setting. If the file can't be deleted,
+History stays on and the warning says so, so off always means nothing is stored. Clear and choosing
+fewer days warn the same way. Cancel has the keyboard, so Return never deletes. Closing the window
+leaves the page, so WheelAI never opens on it by itself. The format follows the same rules as
+`usage.json`, with `HISTORY_VERSION` and `tests/fixtures/history-v1.json`.
 
 ## Window motion
 

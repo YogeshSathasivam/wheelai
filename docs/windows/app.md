@@ -110,7 +110,7 @@ lose:
 | Undo available for | Same |
 | Never use in | §13 |
 | Updates | Shown when `update::supported()` (§14.4) |
-| Reset | Same. Resets the preferences file in `%APPDATA%` and deletes WheelAI's saved keys and addresses from Credential Manager |
+| Reset | Same. Resets the preferences file in `%APPDATA%`, deletes the history in `%LOCALAPPDATA%` and deletes WheelAI's saved keys and addresses from Credential Manager |
 | Quit | Same |
 
 ### 11.3 Where preferences live
@@ -344,6 +344,7 @@ existing self-updater:
   - the install folder;
   - the shortcut;
   - the Run value.
+- It deletes the history (`%LOCALAPPDATA%\WheelAI\WheelAI\data\history.json`).
 - It keeps preferences in `%APPDATA%\WheelAI\WheelAI`; `wheelai.exe --uninstall --purge` removes them too.
   Windows forgets the tray icon's settings on its own.
 - **Release assets** (in step with the macOS ones):

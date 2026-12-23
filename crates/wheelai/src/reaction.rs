@@ -1,6 +1,6 @@
 //! What each action means to the person using it: a line on the wheel, the words while it
 //! runs, what changed once it's done, and how Orbit celebrates. Worked out on this Mac from the
-//! text before and after, which is never kept or logged.
+//! text before and after, which isn't kept for this or logged.
 use crate::mascot::{Cheer, Mood};
 
 /// A line under an action's name on the wheel, so new users learn what it does. An `instruction`

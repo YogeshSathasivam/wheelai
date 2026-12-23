@@ -58,11 +58,12 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 ```
 
 `--snap` works in debug builds; a release build ignores it and opens as usual. The scenes are the
-`SCENES` list in `crates/wheelai/src/main.rs`:
+`SCENES` list in `crates/wheelai/src/scenes.rs`:
 
 | Page | Scenes |
 | --- | --- |
 | Home | `home`; `start` (the first run with no AI app); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
+| History | `history` (a few results, one open); `history-warning` (turning it off); `history-empty`; `history-off` |
 | Actions | `actions`; `wheel-drag` (one of the wheel's actions being dragged); `create` (the Create action dialog as the wheel's Add opens it); `create-full` (the dialog over a full wheel, refusing a name that's taken); `prompt` (Friendly's rewritten prompt open in the Library); `prompt-translate` (Translate's prompt open) |
 | AI | `ai`; `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
 | Insights | `insights` (sample use); `insights-empty` (nothing counted yet); `insights-off` (counting switched off); `insights-apps` (every app listed and Code's Try › tip open); `insights-no-apps` (Count which apps off) |
@@ -139,6 +140,13 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   it goes to the next AI and the row offers **Sign in…** again. Remove the entry: `ant auth
   status` still shows you signed in, and the Anthropic key entry is untouched. Each action is
   billed to your Console organization, so keep the test short.
+- **History.** Run an action in TextEdit and one in a field that can't be written: both are on the
+  History page, the second as Not placed. Undo one: it goes. Copy a result with a list, bold and a
+  link into Word or Pages, Teams and a plain field. Quit and reopen: they're still there. Choose
+  1 day with older results: it warns first. Turn History off: it warns, `history.json` is gone, and
+  another action leaves no file. Turn it back on: the page is empty. Add an app to Never use in: its
+  results go and the page says how many. Close the window on History and open it again: it shows
+  Home. Go round the page with only the keyboard, and with VoiceOver or Narrator.
 - **Insights.** Run a few actions in TextEdit across two AIs, with the first signed out once, undo
   one and copy one from a field that can't be written: the Insights page shows each, "Stood in",
   "Couldn't answer" and "Undone once", and time saved drops by the undone one. Quit and reopen:

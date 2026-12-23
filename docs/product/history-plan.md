@@ -3,8 +3,9 @@
 **Open WheelAI and copy something it wrote earlier, on Mac and Windows**
 
 *Written 23 December 2026 from user feedback ("History, so i can open the app and copy any old
-things"), read from `feat/usage-and-prompts` at `e3c9519`. Status: **approved**, with History **on by
-default** and kept in **a plain file**.*
+things"), read from `feat/usage-and-prompts` at `e3c9519`. Status: **built** on 23 December 2026, with
+History **on by default** and kept in **a plain file**. The checks by hand in section 9 and the
+website's wording are still to do.*
 
 ## 1. The short version
 
@@ -58,7 +59,8 @@ Clear history                                                       [Clear…]
 | **Copy** | Copies with lists, bold and links when they were kept, plus plain text for apps that need it. The button says "Copied" |
 | Search | Looks through the results and the action and app names |
 | **Delete** | Removes that item at once |
-| **Clear…** | Click twice to confirm, as on Insights. Removes everything |
+| **Clear…** | Warns first, in the same dialog. Removes everything |
+| Long lists | 20 at a time, with **Show more**, so the switch below stays easy to reach |
 | Switch off | Warns first, then stops keeping **and deletes everything** (below). With nothing saved, it just turns off |
 | Keep for | Choosing fewer days deletes what's older. If that would delete anything, it warns first too |
 | Nothing yet | Orbit and "Results you get from now on show up here." |
@@ -91,7 +93,7 @@ or which field it was. Links inside a formatted result are kept, because they're
 
 **Limits.** 30 days by default, and 200 items or 1 MB, whichever comes first. The oldest go first.
 Formatting over 64 KB, as Word can produce, is left out and that item copies as plain text.
-Expired items go at launch, on every save and hourly. If WheelAI isn't running, they go the next
+Expired items go as soon as they're too old. If WheelAI isn't running, they go the next
 time it starts.
 
 **Apps and sensitive text**
@@ -175,7 +177,7 @@ beside the history adds little. **The owner chose the plain file.**
   and says settings are unavailable, as already happens with a hidden menu bar icon.
 - The history file has its own version number and follows the "saved files only grow" rule.
 - **Reset all settings** deletes the history and leaves History on, as it is by default.
-  Its description will say so.
+  Its description says so.
 - **Uninstalling on Windows** deletes it. Dragging the Mac app to the Trash can't, so the README
   will say to turn History off first.
 

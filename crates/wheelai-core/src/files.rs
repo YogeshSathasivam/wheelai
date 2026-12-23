@@ -1,5 +1,5 @@
-//! Reading and writing WheelAI's own JSON files (preferences, usage and history) safely: never through a
-//! link, never more than 1 MiB, and replaced whole or not at all.
+//! Reading and writing WheelAI's own JSON files (preferences, usage and history) safely: never
+//! through a link, never more than 1 MiB, and replaced whole or not at all.
 use std::{fs, io::Write, path::Path};
 
 /// The largest file WheelAI reads or writes.
