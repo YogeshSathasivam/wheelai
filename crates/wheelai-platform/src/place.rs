@@ -3,8 +3,8 @@
 //! either side untouched, however the app chooses to space, number or quote them.
 use super::paste::{self, Payload, Saved};
 use super::{
-    Focus, IGNORED, PASTING, UNSURE, classes, focus, listed, note, patience, plain, range,
-    range_value, read, read_at, return_keys, set, settable, string, total, unfocused, units,
+    Ask, BUSY, Focus, IGNORED, PASTING, UNSURE, classes, focus, listed, note, patience, plain,
+    range, range_value, read, read_at, return_keys, set, settable, string, total, unfocused, units,
 };
 use core_foundation::{
     base::{CFRange, CFType, TCFType},
@@ -177,14 +177,16 @@ impl Snapshot {
         // their focus until it's back: hand it back first, as Windows does. The keyboard comes
         // back to the app a moment after the overlay lets it go.
         return_keys();
-        let back = (0..20).any(|i| {
-            if i > 0 {
-                pause()
+        let (mut tries, since) = (0, Instant::now());
+        loop {
+            match focus(&[], Ask::Check) {
+                Ok(f) if f == self.source => break,
+                Err(BUSY) if since.elapsed().as_secs() >= 3 => return Err(BUSY),
+                _ if tries == 19 => return Err(CHANGED),
+                _ => {}
             }
-            focus(&[], false).is_ok_and(|f| f == self.source)
-        });
-        if !back {
-            return Err(CHANGED);
+            tries += 1;
+            pause()
         }
         if !(self.select() || self.copies()) || !self.current() {
             return Err(CHANGED);
@@ -281,7 +283,7 @@ impl Snapshot {
             return Ok(());
         }
         // The original goes back if the field is still without it.
-        let still = focus(&[], false).is_ok_and(|f| f == self.source)
+        let still = focus(&[], Ask::Check).is_ok_and(|f| f == self.source)
             && (hint() || caret() && bare.is_some() && read() == bare);
         let back = || {
             let since = Instant::now();
@@ -358,8 +360,9 @@ impl Selection for Snapshot {
     /// same way while the overlay is in front). Clicking another field, switching apps or
     /// editing the text still counts as changed, and `replace` waits for the field itself.
     fn current(&self) -> bool {
-        let placed = match focus(&[], false) {
+        let placed = match focus(&[], Ask::Check) {
             Ok(f) => f == self.source,
+            Err(BUSY) => false,
             Err(_) => unfocused(self.source.pid),
         };
         placed
@@ -379,7 +382,9 @@ impl Selection for Snapshot {
     }
     fn rich(&mut self) -> Option<Rich> {
         // Code editors copy their colours, which are no part of the text.
-        if crate::monaco::editor(&classes(&self.source.field)) || self.ready().is_err() {
+        if classes(&self.source.field).map_or(true, |c| crate::monaco::editor(&c))
+            || self.ready().is_err()
+        {
             return None;
         }
         let copied = paste::copy(self.source.pid)?;
@@ -437,7 +442,9 @@ mod tests {
         // Time to click into the field when it's not in front yet.
         let found = (0..12).find_map(|_| {
             std::thread::sleep(Duration::from_millis(250));
-            let f = focus(&[], true).ok().filter(|f| f.app.name == app)?;
+            let f = focus(&[], Ask::Shortcut)
+                .ok()
+                .filter(|f| f.app.name == app)?;
             let text = super::super::attr(&f.field, "AXValue").and_then(string);
             // Only ever a field holding this test's own text.
             text.is_ok_and(|t| t.contains("QQTEST")).then_some(f)
@@ -466,7 +473,7 @@ mod tests {
             let Some((from, to)) = part.as_deref().and_then(|p| p.split_once('|')) else {
                 return;
             };
-            let field = focus(&[], false).unwrap().field;
+            let field = focus(&[], Ask::Check).unwrap().field;
             // Everything is selected by now.
             let all = read(&field, range(&field).unwrap()).unwrap();
             let start = all.find(from).expect("no such first words");

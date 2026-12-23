@@ -8,8 +8,9 @@ use core_foundation::{
     string::CFString,
     url::CFURL,
 };
-use std::ptr;
+use std::{ptr, sync::Mutex, time::Instant};
 use wheelai_core::{Check, Source, validate_text};
+mod answer;
 #[path = "chromium.rs"]
 mod chromium;
 #[path = "paste.rs"]
@@ -17,6 +18,7 @@ mod paste;
 #[path = "place.rs"]
 mod place;
 mod screen;
+use answer::BUSY;
 use chromium::{unfocused, wake};
 pub use place::Snapshot;
 pub use screen::mouse_screen;
@@ -105,14 +107,21 @@ fn element(v: &CFType) -> Check<AXUIElementRef> {
 }
 fn attr(obj: &CFType, key: &str) -> Check<CFType> {
     let mut value = ptr::null();
-    let name = CFString::new(key);
-    if unsafe {
+    let (name, asked) = (CFString::new(key), Instant::now());
+    match unsafe {
         AXUIElementCopyAttributeValue(element(obj)?, name.as_concrete_TypeRef(), &mut value)
-    } != 0
-    {
-        return Err("Control unavailable");
+    } {
+        0 => owned(value),
+        e if answer::timed_out(e, asked) => Err(BUSY),
+        _ => Err("Control unavailable"),
     }
-    owned(value)
+}
+/// The words under `key`, empty when the control has none. An app that doesn't answer is an error.
+fn words(obj: &CFType, key: &str) -> Check<String> {
+    match attr(obj, key) {
+        Err(BUSY) => Err(BUSY),
+        v => Ok(v.and_then(string).unwrap_or_default()),
+    }
 }
 fn string(value: CFType) -> Check<String> {
     value
@@ -196,12 +205,31 @@ fn exe_path(pid: i32) -> Check<String> {
         .map(String::from)
         .map_err(|_| "Unknown source")
 }
-/// The app bundle that owns `pid`: its folder name and bundle identifier.
+/// The app that owns `pid`: its bundle's folder name and identifier, and its executable's name.
+/// Remembered while the same app is in front, as the floating button asks several times a second.
 fn app(pid: i32) -> Check<(String, String, String)> {
-    let path = &exe_path(pid)?;
+    type Names = (String, String, String);
+    static LAST: Mutex<Option<(String, Names)>> = Mutex::new(None);
+    let path = exe_path(pid)?;
+    if let Ok(last) = LAST.lock()
+        && let Some((known, names)) = last.as_ref()
+        && *known == path
+    {
+        return Ok(names.clone());
+    }
+    let names = names(&path);
+    // One without an identifier may have been read halfway through an update.
+    if !names.1.is_empty()
+        && let Ok(mut last) = LAST.lock()
+    {
+        *last = Some((path, names.clone()))
+    }
+    Ok(names)
+}
+fn names(path: &str) -> (String, String, String) {
     let exe = path.rsplit('/').next().unwrap_or_default().to_string();
     let Some(end) = path.find(".app/") else {
-        return Ok((exe.clone(), String::new(), exe));
+        return (exe.clone(), String::new(), exe);
     };
     let dir = &path[..end + 4];
     let name = dir
@@ -209,7 +237,7 @@ fn app(pid: i32) -> Check<(String, String, String)> {
         .next()
         .unwrap_or_default()
         .trim_end_matches(".app");
-    Ok((name.to_string(), bundle_id(dir), exe))
+    (name.to_string(), bundle_id(dir), exe)
 }
 /// The `CFBundleIdentifier` of the app bundle at `dir`, or empty when it has none.
 fn bundle_id(dir: &str) -> String {
@@ -230,14 +258,15 @@ fn bundle_id(dir: &str) -> String {
 /// only for `AXEnhancedUserInterface`, the switch VoiceOver sets (Chromium, "How Chrome
 /// Accessibility Works"); it goes only to apps that embed Chromium, as it can slow other apps'
 /// window animations. Either may report an error while taking effect, so each is read back.
-/// A shortcut (`patient`) checks the switch every time, as an app may turn its tree off again,
+/// A shortcut checks the switch every time, as an app may turn its tree off again,
 /// and waits for the tree: up to 1.5 s when it was just switched on, else briefly, as these apps
 /// report no focus for a moment while the keyboard comes back from WheelAI's overlay. The
 /// background check for the floating button runs on the main thread every few frames, so it
 /// asks once per app and never waits: waiting there froze WheelAI whenever such an app with no
 /// focused field was in front.
-fn reveal(root: &CFType, pid: i32, patient: bool) -> Check<CFType> {
-    let mut tries = 0;
+fn reveal(root: &CFType, pid: i32, ask: Ask) -> Check<CFType> {
+    let (mut tries, since) = (0, Instant::now());
+    let patient = ask == Ask::Shortcut;
     if patient || !listed(&REVEALED, pid) {
         let Some(was_on) = wake(root, pid) else {
             return Err("Click into some text first");
@@ -251,37 +280,53 @@ fn reveal(root: &CFType, pid: i32, patient: bool) -> Check<CFType> {
         if i > 0 {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        if let Ok(f) = attr(root, "AXFocusedUIElement") {
-            return Ok(f);
+        match attr(root, "AXFocusedUIElement") {
+            Ok(f) => return Ok(f),
+            // Building the tree can keep it busy.
+            Err(BUSY) if since.elapsed().as_secs() >= 5 => return Err(BUSY),
+            Err(_) => {}
         }
     }
     Err("Click into some text first")
 }
-/// A web field's DOM classes, space-separated; empty outside web content.
 /// The field's accessible label, its ARIA label on the web.
-fn label(field: &CFType) -> String {
-    attr(field, "AXDescription")
-        .and_then(string)
-        .unwrap_or_default()
+fn label(field: &CFType) -> Check<String> {
+    words(field, "AXDescription")
 }
-fn classes(field: &CFType) -> String {
-    let Some(list) = attr(field, "AXDOMClassList")
-        .ok()
-        .and_then(|v| v.downcast::<core_foundation::array::CFArray>())
-    else {
-        return String::new();
+/// A web field's DOM classes, space-separated; empty outside web content.
+fn classes(field: &CFType) -> Check<String> {
+    let list = match attr(field, "AXDOMClassList") {
+        Err(BUSY) => return Err(BUSY),
+        list => list
+            .ok()
+            .and_then(|v| v.downcast::<core_foundation::array::CFArray>()),
     };
-    list.iter()
+    let Some(list) = list else {
+        return Ok(String::new());
+    };
+    let names = list
+        .iter()
         .filter(|v| !v.is_null())
         .filter_map(|v| unsafe { CFType::wrap_under_get_rule(*v) }.downcast::<CFString>())
         .map(|s| s.to_string())
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect::<Vec<_>>();
+    Ok(names.join(" "))
 }
-fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
+/// Who wants to know what's focused, and so how long it may take.
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    /// The floating button: a short look, and none at an app that isn't answering.
+    Glance,
+    /// Whether a selection is still there.
+    Check,
+    /// Someone pressed a shortcut: worth waiting for an app to be ready.
+    Shortcut,
+}
+fn focus(excluded: &[String], ask: Ask) -> Check<Focus> {
     if !trusted() {
         return Err("Allow Accessibility for WheelAI in System Settings");
     }
+    answer::limit_all();
     let front = objc2_app_kit::NSWorkspace::sharedWorkspace()
         .frontmostApplication()
         .ok_or("No active app")?;
@@ -289,17 +334,44 @@ fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
     if pid as u32 == std::process::id() {
         return Err("Select text in another app");
     }
+    if ask != Ask::Glance {
+        return focus_in(pid, excluded, ask);
+    }
+    if answer::resting(pid) {
+        return Err(BUSY);
+    }
+    let asked = Instant::now();
+    let found = focus_in(pid, excluded, ask);
+    if found.is_err() && asked.elapsed().as_millis() >= 400 {
+        answer::rest(pid)
+    }
+    found
+}
+fn focus_in(pid: i32, excluded: &[String], ask: Ask) -> Check<Focus> {
     let root = owned(unsafe { AXUIElementCreateApplication(pid).cast() })?;
-    let field = match attr(&root, "AXFocusedUIElement") {
-        Ok(f) => f,
-        Err(_) => reveal(&root, pid, patient)?,
+    if ask == Ask::Glance {
+        answer::glance(&root)
+    }
+    let focused = || attr(&root, "AXFocusedUIElement");
+    let field = match focused() {
+        // It may only be busy for a moment, which is worth waiting for after a shortcut.
+        Err(BUSY) if ask == Ask::Shortcut => focused(),
+        answer => answer,
     };
+    let field = match field {
+        Ok(f) => f,
+        Err(BUSY) => return Err(BUSY),
+        Err(_) => reveal(&root, pid, ask)?,
+    };
+    if ask == Ask::Glance {
+        answer::glance(&field)
+    }
     let mut owner = 0;
     if unsafe { AXUIElementGetPid(element(&field)?, &mut owner) } != 0 || owner != pid {
         return Err("Cannot verify source");
     }
     let (name, id, exe) = app(pid)?;
-    if crate::terminals::is_terminal(&[&id]) || crate::terminals::is_web_terminal(&classes(&field))
+    if crate::terminals::is_terminal(&[&id]) || crate::terminals::is_web_terminal(&classes(&field)?)
     {
         return Err(crate::terminals::REFUSED);
     }
@@ -311,9 +383,7 @@ fn focus(excluded: &[String], patient: bool) -> Check<Focus> {
         return Err("WheelAI is off in this app");
     }
     let role = string(attr(&field, "AXRole")?)?;
-    let subrole = attr(&field, "AXSubrole")
-        .and_then(string)
-        .unwrap_or_default();
+    let subrole = words(&field, "AXSubrole")?;
     if role == "AXSecureTextField" || subrole == "AXSecureTextField" {
         return Err("Password fields are never read");
     }
@@ -346,18 +416,25 @@ pub struct Marker {
 }
 /// The selection in the front app, checked without waiting: for the floating button.
 pub fn marker(excluded: &[String]) -> Check<Marker> {
-    find(excluded, false)
+    find(excluded, Ask::Glance)
 }
-fn find(excluded: &[String], patient: bool) -> Check<Marker> {
-    let focus = focus(excluded, patient)?;
-    let r = range(&focus.field).map_err(|_| "Select some text first")?;
+fn find(excluded: &[String], ask: Ask) -> Check<Marker> {
+    let focus = focus(excluded, ask)?;
+    let r = range(&focus.field).map_err(|e| match e {
+        BUSY => e,
+        _ => "Select some text first",
+    })?;
     if r.length == 0 {
-        // VS Code's editor shows none of its text while its accessibility support is off.
-        let shown = attr(&focus.field, "AXValue").and_then(string);
-        if shown
-            .is_ok_and(|v| crate::monaco::hidden(&classes(&focus.field), &label(&focus.field), &v))
-        {
-            return Err(crate::monaco::HIDDEN);
+        // VS Code's editor shows none of its text while its accessibility support is off. Only
+        // there, and only to say so after a shortcut, is the field read with nothing selected.
+        if ask == Ask::Shortcut {
+            let classes = classes(&focus.field)?;
+            if crate::monaco::editor(&classes)
+                && let Ok(shown) = attr(&focus.field, "AXValue").and_then(string)
+                && crate::monaco::hidden(&classes, &label(&focus.field)?, &shown)
+            {
+                return Err(crate::monaco::HIDDEN);
+            }
         }
         return Err("Select some text first");
     }
@@ -385,10 +462,10 @@ fn total(field: &CFType) -> Option<isize> {
         })
 }
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
-    let Marker { focus, range: r } = find(excluded, true)?;
+    let Marker { focus, range: r } = find(excluded, Ask::Shortcut)?;
     let content = read(&focus.field, r)?;
-    let classes = classes(&focus.field);
-    if crate::monaco::hidden(&classes, &label(&focus.field), &content) {
+    let classes = classes(&focus.field)?;
+    if crate::monaco::hidden(&classes, &label(&focus.field)?, &content) {
         return Err(crate::monaco::HIDDEN);
     }
     if crate::monaco::partial(&classes, &content) {
@@ -597,7 +674,7 @@ mod tests {
     #[test]
     #[ignore = "Edits the focused field of the frontmost app, then undoes it"]
     fn frontmost_field() {
-        let f = focus(&[], true).unwrap();
+        let f = focus(&[], Ask::Shortcut).unwrap();
         let original = string(attr(&f.field, "AXValue").unwrap()).unwrap();
         let all = CFRange::init(0, units(&original));
         if range(&f.field).is_ok_and(|r| r.length == 0) {

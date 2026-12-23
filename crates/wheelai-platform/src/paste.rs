@@ -18,55 +18,70 @@ use objc2_app_kit::{
     NSPasteboardTypeString, NSPasteboardWriting,
 };
 use objc2_foundation::{NSArray, NSCopying, NSData, NSString};
+use std::time::Instant;
 use wheelai_core::{Check, Edit};
 
-use super::{attr, element, owned};
+use super::{answer, attr, element, owned};
 
 const NO_PASTE: &str = "This app has no Paste command";
 
-pub(super) fn children(obj: &CFType) -> Vec<CFType> {
-    let Ok(list) = attr(obj, "AXChildren") else {
-        return vec![];
+/// What a menu holds, or an error when the app isn't answering: there may be hundreds to ask.
+fn children(obj: &CFType) -> Check<Vec<CFType>> {
+    let list = match attr(obj, "AXChildren") {
+        Err(answer::BUSY) => return Err(answer::BUSY),
+        list => list.ok().and_then(|l| l.downcast::<CFArray>()),
     };
-    let Some(list) = list.downcast::<CFArray>() else {
-        return vec![];
-    };
-    list.iter()
-        .filter(|v| !v.is_null())
-        .map(|v| unsafe { CFType::wrap_under_get_rule(*v) })
-        .collect()
+    Ok(list.map_or(vec![], |list| {
+        list.iter()
+            .filter(|v| !v.is_null())
+            .map(|v| unsafe { CFType::wrap_under_get_rule(*v) })
+            .collect()
+    }))
 }
 /// The enabled menu item whose shortcut is ⌘ and `key` alone, such as Paste for `v`, in any
 /// language.
 pub(super) fn menu_item(pid: i32, key: &str) -> Check<CFType> {
     let root = owned(unsafe { AXUIElementCreateApplication(pid).cast() })?;
-    let bar = attr(&root, "AXMenuBar").map_err(|_| NO_PASTE)?;
-    for menu in children(&bar).iter().flat_map(children) {
-        for item in children(&menu) {
-            let mods = attr(&item, "AXMenuItemCmdModifiers")
-                .ok()
-                .and_then(|v| v.downcast::<CFNumber>())
-                .and_then(|n| n.to_i64());
-            let on = attr(&item, "AXEnabled")
-                .ok()
-                .and_then(|v| v.downcast::<CFBoolean>())
-                .is_none_or(bool::from);
-            let shortcut = attr(&item, "AXMenuItemCmdChar")
-                .ok()
-                .and_then(|v| v.downcast::<CFString>())
-                .map(|s| s.to_string());
-            if shortcut.is_some_and(|k| k.eq_ignore_ascii_case(key)) && mods == Some(0) && on {
-                return Ok(item);
+    let bar = attr(&root, "AXMenuBar").map_err(|e| match e {
+        answer::BUSY => e,
+        _ => NO_PASTE,
+    })?;
+    for title in children(&bar)? {
+        for menu in children(&title)? {
+            for item in children(&menu)? {
+                if fits(&item, key)? {
+                    return Ok(item);
+                }
             }
         }
     }
     Err(NO_PASTE)
 }
+/// Whether a menu item is enabled and has this shortcut. Only the few with its letter are asked
+/// the rest.
+fn fits(item: &CFType, key: &str) -> Check<bool> {
+    if !super::words(item, "AXMenuItemCmdChar")?.eq_ignore_ascii_case(key) {
+        return Ok(false);
+    }
+    let mods = attr(item, "AXMenuItemCmdModifiers")
+        .ok()
+        .and_then(|v| v.downcast::<CFNumber>())
+        .and_then(|n| n.to_i64());
+    let on = || {
+        attr(item, "AXEnabled")
+            .ok()
+            .and_then(|v| v.downcast::<CFBoolean>())
+            .is_none_or(bool::from)
+    };
+    Ok(mods == Some(0) && on())
+}
 
+/// Presses a menu item. An app too busy to answer may still act on it, so that counts as pressed.
 pub(super) fn press(item: &CFType) -> bool {
-    element(item).is_ok_and(|e| unsafe {
-        AXUIElementPerformAction(e, CFString::new("AXPress").as_concrete_TypeRef()) == 0
-    })
+    let Ok(e) = element(item) else { return false };
+    let (name, asked) = (CFString::new("AXPress"), Instant::now());
+    let error = unsafe { AXUIElementPerformAction(e, name.as_concrete_TypeRef()) };
+    error == 0 || answer::timed_out(error, asked)
 }
 
 /// Office's pointers to a live copy inside its own app. They mean nothing once the clipboard has
@@ -197,7 +212,10 @@ pub(super) fn copy(pid: i32) -> Option<Saved> {
     // Cocoa apps may call Copy disabled, and ignore it, for most of a second after something is
     // selected.
     for _ in 0..6 {
-        let pressed = menu_item(pid, "c").is_ok_and(|item| press(&item));
+        let pressed = match menu_item(pid, "c") {
+            Err(answer::BUSY) => return None,
+            item => item.is_ok_and(|item| press(&item)),
+        };
         let mut count = before;
         for _ in 0..if pressed { 40 } else { 15 } {
             step();
