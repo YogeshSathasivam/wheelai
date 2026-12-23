@@ -223,6 +223,8 @@ fn failure(event: &Value) -> &'static str {
         .to_lowercase();
     if message.contains("usage limit") {
         "Codex usage limit reached. Try again later."
+    } else if message.contains("429") || message.contains("too many requests") {
+        "Codex is getting too many requests. Wait a minute, then try again."
     } else if message.contains("log in") || message.contains("auth") || message.contains("401") {
         "Sign in to Codex to continue"
     } else if message.contains("network") || message.contains("stream") {
@@ -394,6 +396,14 @@ mod tests {
         assert_eq!(
             parse(limit.as_bytes()),
             Err("Codex usage limit reached. Try again later.")
+        );
+        let busy = limit.replace(
+            "You've hit your usage limit.",
+            "exceeded retry limit, last status: 429 Too Many Requests",
+        );
+        assert_eq!(
+            parse(busy.as_bytes()),
+            Err("Codex is getting too many requests. Wait a minute, then try again.")
         );
     }
     #[test]
