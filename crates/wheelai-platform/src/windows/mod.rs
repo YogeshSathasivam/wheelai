@@ -22,7 +22,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use target::pid_of;
-use wheelai_core::{Check, Selection, validate_text};
+use wheelai_core::{Check, Edit, Rich, Selection, validate_text};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM},
@@ -264,36 +264,62 @@ impl Selection for Snapshot {
         })
         .unwrap_or(false)
     }
-    fn replace(&self, value: &str) -> Check<Self> {
-        validate_text(value)?;
+    fn replace(&self, value: &Edit) -> Check<Self> {
+        self.put(&value.text, write::Payload::Edit(value.clone()))
+    }
+    fn restore(&self, original: &str) -> Check<Self> {
+        self.put(original, write::Payload::Original(original.into()))
+    }
+    fn rich(&mut self) -> Option<Rich> {
+        if worker::stuck() {
+            return None;
+        }
+        self.front();
+        let (id, content) = (self.id, self.content.clone());
+        let gone = Arc::new(AtomicBool::new(false));
+        worker::run_until(Duration::from_secs(4), gone, move |w, gone| {
+            Ok(write::rich(w, id, &content, gone))
+        })
+        .ok()
+        .flatten()
+    }
+}
+impl Snapshot {
+    /// While WheelAI is in front, it may hand the foreground back to the source.
+    fn front(&self) {
+        let src = hwnd(self.src);
+        if ours(foreground()) && alive(src) {
+            unsafe {
+                let _ = SetForegroundWindow(src);
+            }
+        }
+    }
+    fn put(&self, text: &str, what: write::Payload) -> Check<Self> {
+        validate_text(text)?;
         if !self.writable {
             return Err("This app doesn't allow edits");
         }
         if worker::stuck() {
             return Err(worker::BUSY);
         }
-        let src = hwnd(self.src);
-        if ours(foreground()) && alive(src) {
-            // WheelAI is in front, so it may hand the foreground back to the source.
-            unsafe {
-                let _ = SetForegroundWindow(src);
-            }
-        }
-        let (id, content, result) = (self.id, self.content.clone(), value.to_string());
+        self.front();
+        let (id, content) = (self.id, self.content.clone());
         let gone = Arc::new(AtomicBool::new(false));
-        let edited = worker::run_until(Duration::from_secs(6), gone, move |w, gone| {
-            write::replace(w, id, &content, &result, gone)
+        // The longest an edit may take to show, in two pastes for Teams, and the checks around it.
+        let wait = crate::patience(text, true) * 2 + Duration::from_secs(5);
+        let edited = worker::run_until(wait, gone, move |w, gone| {
+            write::replace(w, id, &content, &what, gone)
         });
         match edited {
-            Ok(id) => Ok(Self {
+            Ok((id, content)) => Ok(Self {
                 id,
-                content: value.into(),
+                content,
                 writable: true,
                 src: self.src,
                 app: self.app.clone(),
             }),
             // The app stopped answering partway: the edit may or may not have happened.
-            Err(worker::BUSY) => Err("Edit uncertain. Check your text."),
+            Err(worker::BUSY) => Err(crate::UNSURE),
             Err(e) => Err(e),
         }
     }
@@ -316,9 +342,9 @@ mod tests {
         let s = capture(&[]).unwrap();
         assert_eq!(s.text(), DRAFT);
         assert!(s.current());
-        let after = s.replace("WheelAI synthetic result 80761").unwrap();
+        let after = s.replace(&"WheelAI synthetic result 80761".into()).unwrap();
         assert!(after.current());
-        let back = after.replace(DRAFT).unwrap();
+        let back = after.restore(DRAFT).unwrap();
         assert!(back.current());
     }
 }

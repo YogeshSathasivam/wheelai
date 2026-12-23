@@ -35,6 +35,41 @@ pub(crate) fn plain(s: &str) -> String {
         .replace(['\r', '\u{2028}', '\u{2029}'], "\n")
         .replace('\u{a0}', " ")
 }
+/// The field still holds the original: the edit went nowhere.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) const IGNORED: &str = "This app didn't take the edit";
+/// The field changed, but not into the edit.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) const UNSURE: &str = "Check your text";
+/// How long an app gets to show an edit of `text`. Long text takes longer, and so does the first
+/// formatted paste in a Cocoa app, which starts WebKit to read it.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn patience(text: &str, formatted: bool) -> std::time::Duration {
+    std::time::Duration::from_millis(match (formatted, text.len() > 1000) {
+        (true, _) => 8000,
+        (_, true) => 4000,
+        _ => 1500,
+    })
+}
+/// Whether the page at `url` puts a pasted link on the selected words instead of replacing them,
+/// as Teams does in its app and in browsers. At a caret it pastes links as any app does, so
+/// there the selection is emptied first, by pasting [`NOTHING`] over it.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn spreads_links(url: &str) -> bool {
+    let host = url.strip_prefix("https://").unwrap_or_default();
+    let host = host.split(['/', '?', '#', ':']).next().unwrap_or_default();
+    [
+        "teams.microsoft.com",
+        "teams.cloud.microsoft",
+        "teams.live.com",
+    ]
+    .contains(&host)
+}
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) const NOTHING: &str = "<p></p>";
+/// How long an app gets when only the formatting changes, which the words can't show.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) const UNSEEN: std::time::Duration = std::time::Duration::from_millis(1500);
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

@@ -3,6 +3,8 @@ mod files;
 mod kinds;
 mod languages;
 mod prompts;
+mod rich;
+mod same;
 mod settings;
 mod transaction;
 mod usage;
@@ -11,6 +13,8 @@ pub use files::{FILE_MAX, ReadError, WriteError, read_capped, write_atomic};
 pub use kinds::{Kind, kind_of};
 pub use languages::*;
 pub use prompts::*;
+pub use rich::{Edit, Rich, linked};
+pub use same::{alike, landed, returned, same, untailed};
 pub use settings::*;
 pub use transaction::*;
 pub use usage::*;
@@ -103,8 +107,10 @@ pub fn validate_output(source: &str, result: &str, condense: bool) -> Result<(),
     {
         return Err("Unexpected commentary");
     }
-    let (before, after) = (protected(source), protected(result));
-    if !after.is_subset(&before) || !condense && !before.is_subset(&after) {
+    // A list's own numbers aren't details: items may merge, split or be numbered by the app.
+    let bare = |s: &str| s.lines().map(same::unlisted).collect::<Vec<_>>().join("\n");
+    let invented = !protected(&bare(result)).is_subset(&protected(source));
+    if invented || !condense && !protected(&bare(source)).is_subset(&protected(result)) {
         return Err("Important details changed. Original kept.");
     }
     Ok(())

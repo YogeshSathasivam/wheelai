@@ -1,6 +1,6 @@
 //! Selections through the macOS Accessibility API. AX objects stay on their owning thread.
 //! Password fields, WheelAI itself and excluded apps are refused, and every edit is read back.
-use crate::plain;
+use crate::{IGNORED, UNSURE, patience, plain};
 use accessibility_sys::*;
 use core_foundation::{
     base::{CFRange, CFType, CFTypeRef, TCFType},
@@ -9,13 +9,16 @@ use core_foundation::{
     url::CFURL,
 };
 use std::ptr;
-use wheelai_core::{Check, Selection, Source, validate_text};
+use wheelai_core::{Check, Source, validate_text};
 #[path = "chromium.rs"]
 mod chromium;
 #[path = "paste.rs"]
 mod paste;
+#[path = "place.rs"]
+mod place;
 mod screen;
 use chromium::{unfocused, wake};
+pub use place::Snapshot;
 pub use screen::mouse_screen;
 
 unsafe extern "C" {
@@ -364,18 +367,6 @@ fn find(excluded: &[String], patient: bool) -> Check<Marker> {
     Ok(Marker { focus, range: r })
 }
 
-pub struct Snapshot {
-    source: Focus,
-    span: CFRange,
-    content: String,
-    around: Around,
-}
-/// What surrounds a selection, to prove an edit changed it and nothing else.
-struct Around {
-    before: String,
-    after: String,
-    total: Option<isize>,
-}
 fn units(s: &str) -> isize {
     s.encode_utf16().count() as isize
 }
@@ -393,22 +384,6 @@ fn total(field: &CFType) -> Option<isize> {
                 .map(|v| units(&v))
         })
 }
-fn around(field: &CFType, span: CFRange) -> Around {
-    const NEAR: isize = 32;
-    let total = total(field);
-    let pre = span.location.min(NEAR);
-    let before = read_at(field, CFRange::init(span.location - pre, pre)).unwrap_or_default();
-    let end = span.location + span.length;
-    let after = total
-        .map(|t| (t - end).clamp(0, NEAR))
-        .and_then(|n| read_at(field, CFRange::init(end, n)).ok())
-        .unwrap_or_default();
-    Around {
-        before,
-        after,
-        total,
-    }
-}
 pub fn capture(excluded: &[String]) -> Check<Snapshot> {
     let Marker { focus, range: r } = find(excluded, true)?;
     let content = read(&focus.field, r)?;
@@ -420,13 +395,7 @@ pub fn capture(excluded: &[String]) -> Check<Snapshot> {
         return Err(crate::monaco::REFUSED);
     }
     validate_text(&content)?;
-    let around = around(&focus.field, r);
-    Ok(Snapshot {
-        source: focus,
-        span: r,
-        content,
-        around,
-    })
+    Ok(Snapshot::new(focus, r, content))
 }
 /// Apps, by process, that ignored a direct edit and took a paste: later edits paste at once
 /// instead of waiting to see the direct edit fail. Every paste is still verified.
@@ -448,126 +417,6 @@ fn note(list: &Pids, pid: i32) {
         p.push(pid)
     }
 }
-impl Snapshot {
-    /// Whether the field now holds `value` in place of this selection, with the same text on
-    /// either side and the length that implies.
-    fn shows(&self, value: &str) -> bool {
-        let field = &self.source.field;
-        let a = &self.around;
-        if let Some(t) = a.total
-            && total(field) != Some(t - self.span.length + units(value))
-        {
-            return false;
-        }
-        let whole = format!("{}{value}{}", a.before, a.after);
-        let start = self.span.location - units(&a.before);
-        match read_at(field, CFRange::init(start, units(&whole))) {
-            Ok(v) => plain(&v) == plain(&whole),
-            Err(_) => attr(field, "AXValue")
-                .and_then(string)
-                .is_ok_and(|v| plain(&v).contains(&plain(&whole))),
-        }
-    }
-    /// Checks until the field shows `value`; some apps apply edits a moment later.
-    fn settled(&self, value: &str, tries: u32) -> bool {
-        for _ in 0..tries {
-            if self.shows(value) {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25))
-        }
-        false
-    }
-}
-impl Selection for Snapshot {
-    fn text(&self) -> &str {
-        &self.content
-    }
-    fn writable(&self) -> bool {
-        self.source.writable
-    }
-    fn source(&self) -> Option<&Source> {
-        Some(&self.source.app)
-    }
-    /// The field is still focused, or its app is still in front and reports no focus at all,
-    /// as Chromium-based apps do while WheelAI's overlay has the keyboard (Windows checks the
-    /// same way while the overlay is in front). Clicking another field, switching apps or
-    /// editing the text still counts as changed, and `replace` waits for the field itself.
-    fn current(&self) -> bool {
-        let placed = match focus(&[], false) {
-            Ok(f) => f == self.source,
-            Err(_) => unfocused(self.source.pid),
-        };
-        placed
-            && read(&self.source.field, self.span).is_ok_and(|v| plain(&v) == plain(&self.content))
-    }
-    fn replace(&self, value: &str) -> Check<Self> {
-        validate_text(value)?;
-        if !self.source.writable {
-            return Err("This app doesn't allow edits");
-        }
-        // A click on the overlay, as on Undo, gives it the keyboard, and Chromium-based apps hide
-        // their focus until it's back: hand it back first, as Windows does. The keyboard comes
-        // back to the app a moment after the overlay lets it go.
-        return_keys();
-        let back = (0..20).any(|i| {
-            if i > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(25))
-            }
-            focus(&[], false).is_ok_and(|f| f == self.source)
-        });
-        if !back || !self.current() {
-            return Err("Text changed. Original kept.");
-        }
-        let field = &self.source.field;
-        if range(field) != Ok(self.span) {
-            set(field, "AXSelectedTextRange", &range_value(self.span)?)?;
-            // Browsers move the selection a moment after accepting the request.
-            for _ in 0..20 {
-                if range(field) == Ok(self.span) {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25))
-            }
-            if range(field) != Ok(self.span) || !self.current() {
-                return Err("Text changed. Original kept.");
-            }
-        }
-        let span = CFRange::init(self.span.location, value.encode_utf16().count() as isize);
-        let pid = self.source.pid;
-        let direct = !listed(&PASTING, pid)
-            && settable(field, "AXSelectedText")
-            && set(field, "AXSelectedText", &CFString::new(value).as_CFType()).is_ok();
-        if !(direct && self.settled(value, 24)) {
-            // Many web and Electron editors accept the write and ignore it, leaving the
-            // original selected. Only then is it safe to paste over the same selection.
-            if !self.current() || range(field) != Ok(self.span) {
-                return Err("Edit uncertain. Check your text.");
-            }
-            paste::paste(pid, value, || self.settled(value, 60))?;
-            note(&PASTING, pid);
-        }
-        Ok(Self {
-            around: Around {
-                before: self.around.before.clone(),
-                after: self.around.after.clone(),
-                total: self
-                    .around
-                    .total
-                    .map(|t| t - self.span.length + units(value)),
-            },
-            source: Focus {
-                pid: self.source.pid,
-                field: self.source.field.clone(),
-                writable: true,
-                app: self.source.app.clone(),
-            },
-            span,
-            content: value.into(),
-        })
-    }
-}
-
 pub fn dragging() -> bool {
     objc2_app_kit::NSEvent::pressedMouseButtons() != 0
 }
@@ -744,7 +593,7 @@ mod tests {
         );
         let start = std::time::Instant::now();
         let edited = format!("{} (edited)", t.text().trim());
-        let undo = t.apply(&edited, 8).unwrap();
+        let undo = t.apply(&edited.as_str().into(), 8).unwrap();
         eprintln!("Apply {:?}", start.elapsed());
         undo.restore().unwrap();
         // Browsers refresh the field's whole value a moment after the edit itself.

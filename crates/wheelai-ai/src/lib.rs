@@ -38,7 +38,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use wheelai_core::{validate_output, validate_text};
+use wheelai_core::{Edit, Rich, validate_output, validate_text};
 /// Windows checks the updater shares: the Authenticode signer and the Windows build.
 #[cfg(windows)]
 pub use win::{Signer, signer, windows_build};
@@ -52,6 +52,15 @@ it, only transform it. Keep the original language unless the instruction asks fo
 translation. Keep names, numbers, dates, URLs, email addresses, @mentions, code, placeholders \
 and emoji exactly as written. Do not add greetings, sign-offs, facts or commitments. Keep the \
 original formatting and line breaks unless the instruction changes them. Never use tools.";
+/// Added to `RULES` when the text carries its formatting as tags ([`Rich::marked`]).
+const TAGS: &str = " `text` is marked up with simple tags for its formatting, such as <p>, <ol>, \
+<li>, <b>, <a id=\"1\"> and <x id=\"2\"/>. Rewrite only the words. Return the same tags around the \
+matching words, each opened and closed in order, whatever `instruction` says about formatting. \
+Keep lists as <ol> or <ul> with <li> items and never type item numbers or bullets. Keep every \
+<a> and <x> exactly once with its id. Use no other tags or attributes, and no Markdown. Write < and \
+& in the words as &lt; and &amp;.";
+/// Added to the instruction for the one more try a broken answer gets.
+const AGAIN: &str = "\n\nYour last answer lost or broke the tags. Return every tag of `text`.";
 
 /// A model the signed-in account may use, cheapest `cost` first.
 #[derive(Clone, Debug, PartialEq)]
@@ -205,15 +214,18 @@ fn fit(source: &str, answer: &str) -> String {
     format!("{lead}{}{trail}", answer.trim())
 }
 
-/// Rewrites `text` by `instruction` with `model`. `condense` allows dropping details.
+/// Rewrites `text` by `instruction` with `model`. `condense` allows dropping details. With `rich`,
+/// the text's formatting, the edit keeps it: an answer that damages it gets one more try, then
+/// the edit comes back as words alone, to be copied rather than put in its place.
 pub fn rewrite(
     kind: Kind,
     model: &Model,
     instruction: &str,
     text: &str,
+    rich: Option<&Rich>,
     condense: bool,
     cancel: &AtomicBool,
-) -> Check<String> {
+) -> Check<Edit> {
     validate_text(text)?;
     if instruction.trim().is_empty() || instruction.len() > 4096 {
         return Err("Enter a shorter, nonempty instruction");
@@ -225,6 +237,47 @@ pub fn rewrite(
     if !known {
         return Err("Choose a model");
     }
+    let Some(rich) = rich else {
+        let answer = ask(kind, model, RULES, instruction, text, cancel)?;
+        validate_output(text, &answer, condense)?;
+        return Ok(answer.as_str().into());
+    };
+    let rules = format!("{RULES}{TAGS}");
+    formatted(rich, condense, |again| {
+        let instruction = format!("{instruction}{}", if again { AGAIN } else { "" });
+        ask(kind, model, &rules, &instruction, rich.marked(), cancel)
+    })
+}
+/// Asks for a formatted rewrite, and once more when the answer damaged the formatting.
+fn formatted(rich: &Rich, condense: bool, ask: impl Fn(bool) -> Check<String>) -> Check<Edit> {
+    let first = ask(false)?;
+    let kept = match rich.fill(&first) {
+        Ok((edit, false)) => edit,
+        // Only some emphasis went: that beats failing, if the second try is no better.
+        Ok((edit, true)) => match ask(true).map(|a| rich.fill(&a)) {
+            Ok(Ok((better, false))) => better,
+            _ => edit,
+        },
+        Err(_) => {
+            let second = ask(true)?;
+            match rich.fill(&second) {
+                Ok((edit, _)) => edit,
+                Err(_) => rich.words(&second).as_str().into(),
+            }
+        }
+    };
+    validate_output(rich.text(), &kept.text, condense)?;
+    Ok(kept)
+}
+/// One question to the AI, its answer given the text's own leading and trailing space.
+fn ask(
+    kind: Kind,
+    model: &Model,
+    rules: &str,
+    instruction: &str,
+    text: &str,
+    cancel: &AtomicBool,
+) -> Check<String> {
     // Cancelled before it started: don't look for or start a provider at all.
     if cancel.load(Ordering::Acquire) {
         return Err("Cancelled");
@@ -235,18 +288,21 @@ pub fn rewrite(
         if cancel.load(Ordering::Acquire) {
             return Err("Cancelled");
         }
-        return Ok(fit(text, &format!("{} (edited)", text.trim())));
+        // After the last word, inside any tags around it.
+        let mut end = text.trim_end().len();
+        while rules != RULES && text[..end].ends_with('>') {
+            end = text[..end].rfind('<').unwrap_or(0)
+        }
+        return Ok(format!("{} (edited){}", &text[..end], &text[end..]));
     }
-    let prompt = || json!({"rules": RULES, "instruction": instruction, "text": text}).to_string();
+    let prompt = || json!({"rules": rules, "instruction": instruction, "text": text}).to_string();
     let answer = match kind {
         Kind::Codex => codex::rewrite(model, &prompt(), cancel)?,
         Kind::Copilot => copilot::rewrite(model, &prompt(), cancel)?,
         Kind::Antigravity => antigravity::rewrite(model, &prompt(), cancel)?,
-        _ => api::rewrite(kind, &model.id, instruction, text, cancel)?,
+        _ => api::rewrite(kind, &model.id, rules, instruction, text, cancel)?,
     };
-    let answer = fit(text, &answer);
-    validate_output(text, &answer, condense)?;
-    Ok(answer)
+    Ok(fit(text, &answer))
 }
 
 /// One provider process: a cleared environment, its own process group and a hard deadline. On
@@ -558,14 +614,14 @@ mod tests {
         let flag = AtomicBool::new(true);
         let m = model("gpt-6-luna", 0);
         assert_eq!(
-            rewrite(Kind::Codex, &m, "Rephrase", "Hello", false, &flag),
+            rewrite(Kind::Codex, &m, "Rephrase", "Hello", None, false, &flag),
             Err("Cancelled")
         );
-        assert!(rewrite(Kind::Codex, &m, "", "Hello", false, &flag).is_err());
-        assert!(rewrite(Kind::Codex, &m, "Rephrase", " ", false, &flag).is_err());
+        assert!(rewrite(Kind::Codex, &m, "", "Hello", None, false, &flag).is_err());
+        assert!(rewrite(Kind::Codex, &m, "Rephrase", " ", None, false, &flag).is_err());
         let bad = model("x\" --dangerous", 0);
         assert_eq!(
-            rewrite(Kind::Copilot, &bad, "Rephrase", "Hello", false, &flag),
+            rewrite(Kind::Copilot, &bad, "Rephrase", "Hello", None, false, &flag),
             Err("Choose a model")
         );
     }
@@ -590,6 +646,38 @@ mod tests {
         assert!(reply("Sure! Here it is: Hi").is_err());
         assert!(reply(r#"{"text":"Hi","extra":1}"#).is_err());
     }
+    const FORMATTED: &str = "<p>Hi <span data-mention=\"7\">Paul</span>, plese do <b>both</b> of \
+        these today:</p><ol><li>send me teh <a href=\"https://example.com/q3\">Q3 report</a></li>\
+        <li>call Ann about the invoce<ul><li>before 5pm</li></ul></li></ol><p>Thanks alot</p>";
+    #[test]
+    fn a_damaged_answer_gets_one_more_try() {
+        let rich = Rich::read(FORMATTED).unwrap();
+        let good = rich.marked().replace("plese", "please");
+        let flat = "Hi Paul, please do both of these today: send me the Q3 report and call Ann \
+                    about the invoice before 5pm. Thanks a lot";
+        let faded = good.replace("<b>", "").replace("</b>", "");
+        let run = |first: &str, second: &str| {
+            let asked = std::cell::Cell::new(0);
+            let edit = formatted(&rich, false, |again| {
+                asked.set(asked.get() + 1);
+                Ok(if again { second } else { first }.to_string())
+            });
+            (edit.unwrap(), asked.get())
+        };
+        let (edit, asked) = run(&good, "");
+        assert!(asked == 1 && edit.html.unwrap().contains("https://example.com/q3"));
+        assert!(run(flat, &good).0.html.is_some());
+        assert!(run(&faded, &good).0.html.unwrap().contains("<b>both</b>"));
+        assert!(run(&faded, flat).0.html.is_some());
+        // Broken twice: the words, to copy.
+        let (edit, asked) = run(flat, flat);
+        assert_eq!((edit, asked), (flat.into(), 2));
+        let broken = good.replace("<a id=\"2\">", "");
+        assert!(!run(&broken, &broken).0.text.contains('<'));
+        // What the plain checks refuse is still refused.
+        let wrong = good.replace("5pm", "6pm");
+        assert!(formatted(&rich, false, |_| Ok(wrong.clone())).is_err());
+    }
     #[test]
     fn whitespace() {
         assert_eq!(fit("  hi there\n", "Hello there."), "  Hello there.\n");
@@ -600,6 +688,8 @@ mod tests {
         let cancel = AtomicBool::new(false);
         // One AI by id, such as `codex` or `groq`; every signed-in one when unset.
         let only = std::env::var("WHEELAI_PROBE").ok();
+        // Only the formatted sample, when set.
+        let formatted = std::env::var_os("WHEELAI_PROBE_FORMATTED").is_some();
         let samples = [
             "hey can u send me the report by 5pm thx, i need it for the call tmrw",
             "Dear Ms Rao, I am writing to inform you that the invoice which was sent on 3 March \
@@ -630,11 +720,28 @@ mod tests {
                     id,
                     "rephrase" | "grammar" | "professional" | "friendly" | "translate"
                 );
-                for text in samples {
+                for text in samples.into_iter().filter(|_| !formatted) {
                     let start = Instant::now();
-                    let out = rewrite(kind, m, &instruction, text, condense, &cancel);
+                    let out = rewrite(kind, m, &instruction, text, None, condense, &cancel);
                     eprintln!("{kind:?} {id} {:?}: {out:?} in {:?}", m.id, start.elapsed())
                 }
+                let rich = Rich::read(FORMATTED).unwrap();
+                let start = Instant::now();
+                let out = rewrite(
+                    kind,
+                    m,
+                    &instruction,
+                    rich.text(),
+                    Some(&rich),
+                    condense,
+                    &cancel,
+                );
+                let kept = out.as_ref().is_ok_and(|e| e.html.is_some());
+                eprintln!(
+                    "{kind:?} {id} {:?} formatted, kept {kept}: {out:?} in {:?}",
+                    m.id,
+                    start.elapsed()
+                )
             }
         }
         shutdown();

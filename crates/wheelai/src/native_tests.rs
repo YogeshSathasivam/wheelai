@@ -19,6 +19,7 @@ fn textedit_round_trip() {
         &model,
         "Improve clarity and natural wording.",
         &original,
+        None,
         false,
         &AtomicBool::new(false),
     )

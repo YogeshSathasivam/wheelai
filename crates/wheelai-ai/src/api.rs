@@ -11,7 +11,7 @@
 mod catalog;
 
 use crate::place::{self, Place};
-use crate::{Account, Check, Kind, Model, RULES, Usage, ant, cost, keys, net, reply};
+use crate::{Account, Check, Kind, Model, Usage, ant, cost, keys, net, reply};
 use catalog::{models, strict};
 use serde_json::{Value, json};
 use std::sync::{Mutex, atomic::AtomicBool};
@@ -398,13 +398,13 @@ fn fallbacks(model: &str, free: &[String]) -> Vec<String> {
         .collect()
 }
 /// The request body for this AI.
-fn body(kind: Kind, model: &str, task: &str) -> Value {
+fn body(kind: Kind, model: &str, rules: &str, task: &str) -> Value {
     let kind = wire(kind);
     if kind == Kind::Anthropic {
         return json!({
             "model": model,
             "max_tokens": 8192,
-            "system": RULES,
+            "system": rules,
             "messages": [{"role": "user", "content": task}],
             "output_config": {"format": {"type": "json_schema", "schema": schema()}}
         });
@@ -414,7 +414,7 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
     if kind == Kind::Xai {
         return json!({
             "model": model,
-            "instructions": RULES,
+            "instructions": rules,
             "input": task,
             "store": false,
             "text": {"format": {"type": "json_schema", "name": "rewrite", "strict": true, "schema": schema()}}
@@ -428,7 +428,7 @@ fn body(kind: Kind, model: &str, task: &str) -> Value {
     let mut b = json!({
         "model": model,
         "messages": [
-            {"role": "system", "content": RULES},
+            {"role": "system", "content": rules},
             {"role": "user", "content": task}
         ],
         "response_format": format
@@ -496,6 +496,7 @@ fn model_for(c: &Client, model: &str) -> String {
 pub fn rewrite(
     kind: Kind,
     model: &str,
+    rules: &str,
     instruction: &str,
     text: &str,
     cancel: &AtomicBool,
@@ -503,7 +504,7 @@ pub fn rewrite(
     let w = words(kind);
     let c = Client::saved(kind, cancel)?;
     let task = json!({"instruction": instruction, "text": text}).to_string();
-    let body = body(kind, &model_for(&c, model), &task);
+    let body = body(kind, &model_for(&c, model), rules, &task);
     let mut tries = if kind == Kind::DeepSeek { 2 } else { 1 };
     loop {
         tries -= 1;
@@ -519,6 +520,7 @@ pub fn rewrite(
 mod tests {
     use super::catalog::WORKERS;
     use super::*;
+    use crate::RULES;
     #[test]
     fn fixed_messages_hand_over() {
         for kind in Kind::ALL
@@ -542,8 +544,8 @@ mod tests {
         assert_eq!(base(signed_in), base(Kind::Anthropic));
         assert_eq!(path(signed_in), "/messages");
         assert_eq!(
-            body(signed_in, "claude-haiku-5-5", "{}"),
-            body(Kind::Anthropic, "claude-haiku-5-5", "{}")
+            body(signed_in, "claude-haiku-5-5", RULES, "{}"),
+            body(Kind::Anthropic, "claude-haiku-5-5", RULES, "{}")
         );
         let r = json!({"content": [{"type": "text", "text": "no"}], "stop_reason": "refusal"});
         assert_eq!(answer(signed_in, &r), None);
@@ -564,21 +566,21 @@ mod tests {
     }
     #[test]
     fn requests_ask_for_strict_json_only() {
-        let b = body(Kind::OpenAi, "gpt-6-luna", "{}");
+        let b = body(Kind::OpenAi, "gpt-6-luna", RULES, "{}");
         assert_eq!(b["store"], false);
         assert_eq!(b["response_format"]["json_schema"]["strict"], true);
         assert!(b.get("tools").is_none());
-        let b = body(Kind::Groq, "llama-4-scout", "{}");
+        let b = body(Kind::Groq, "llama-4-scout", RULES, "{}");
         assert_eq!(b["response_format"]["type"], "json_object");
-        let b = body(Kind::OpenRouter, "a/b:free", "{}");
+        let b = body(Kind::OpenRouter, "a/b:free", RULES, "{}");
         assert_eq!(b["provider"]["require_parameters"], true);
-        let b = body(Kind::Anthropic, "claude-haiku-5-5", "{}");
+        let b = body(Kind::Anthropic, "claude-haiku-5-5", RULES, "{}");
         assert_eq!(b["output_config"]["format"]["type"], "json_schema");
         assert_eq!(b["system"], RULES);
-        let b = body(Kind::DeepSeek, "deepseek-flash", "{}");
+        let b = body(Kind::DeepSeek, "deepseek-flash", RULES, "{}");
         assert_eq!(b["response_format"]["type"], "json_object");
         assert_eq!(b["thinking"]["type"], "disabled");
-        let b = body(Kind::Xai, "grok-4.7", "{}");
+        let b = body(Kind::Xai, "grok-4.7", RULES, "{}");
         assert_eq!(
             (b["store"].clone(), b["instructions"].clone()),
             (json!(false), json!(RULES))
@@ -652,13 +654,13 @@ mod tests {
         );
         assert_eq!(model_for(&c, "stale"), "Rewriter-Prod");
         assert_eq!(
-            body(Kind::Azure, "Rewriter-Prod", "{}")["response_format"]["json_schema"]["strict"],
+            body(Kind::Azure, "Rewriter-Prod", RULES, "{}")["response_format"]["json_schema"]["strict"],
             true
         );
         let cf = Client::new(Kind::Cloudflare, "key-0123456789", None);
         assert_eq!(model_for(&cf, WORKERS[0].0), format!("@{}", WORKERS[0].0));
         assert_eq!(
-            body(Kind::Cloudflare, "@x", "{}")["response_format"]["type"],
+            body(Kind::Cloudflare, "@x", RULES, "{}")["response_format"]["type"],
             "json_object"
         );
     }

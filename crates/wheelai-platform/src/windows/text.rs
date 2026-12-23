@@ -96,6 +96,33 @@ fn window_of(w: &Worker, element: &IUIAutomationElement) -> Option<HWND> {
     }
     None
 }
+/// Whether the web page `element` is on, or one that page is in, has an address that passes.
+/// Browsers give a page's address as the value of its document.
+pub(super) fn in_page(
+    w: &Worker,
+    element: &IUIAutomationElement,
+    test: impl Fn(&str) -> bool,
+) -> bool {
+    let Ok(walker) = (unsafe { w.uia.ControlViewWalker() }) else {
+        return false;
+    };
+    let mut at = element.clone();
+    for _ in 0..64 {
+        let page = unsafe { at.CurrentControlType() } == Ok(UIA_DocumentControlTypeId);
+        let address = || unsafe {
+            at.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .and_then(|v| v.CurrentValue())
+        };
+        if page && address().is_ok_and(|a| test(&String::from_utf16_lossy(&a))) {
+            return true;
+        }
+        let Ok(up) = (unsafe { walker.GetParentElement(&at) }) else {
+            return false;
+        };
+        at = up
+    }
+    false
+}
 pub(super) fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
     let Ok(sa) = (unsafe { element.GetRuntimeId() }) else {
         return vec![];
@@ -357,6 +384,7 @@ pub(super) fn capture(w: &mut Worker, excluded: &[String]) -> Check<Captured> {
         rung,
         before,
         after,
+        copied: None,
     });
     Ok((id, content, f.writable, src, f.app))
 }

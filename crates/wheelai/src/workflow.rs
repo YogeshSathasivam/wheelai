@@ -2,7 +2,7 @@
 use super::*;
 use crate::panel::Mode;
 use std::sync::atomic::Ordering;
-use wheelai_core::{Outcome, Start};
+use wheelai_core::{Edit, Outcome, Start};
 
 /// Text selected in WheelAI's own "Try it" field, which stands in for another app's selection.
 pub struct Local {
@@ -315,14 +315,35 @@ impl State {
         self.display(Mode::Busy(id.to_string(), name));
         let h = self.handle();
         let shrink = condense(id);
+        // The bubble gave the keyboard back, so the app can now copy its selection, formatting
+        // and all. Off the main thread, as an app may take its time.
+        let pending = self.pending.take();
         std::thread::spawn(move || {
+            let mut rich = None;
+            if let Some(mut tx) = pending {
+                rich = tx.rich();
+                let token = token.clone();
+                h.update(move |s, _| {
+                    if s.running(&token) {
+                        s.pending = Some(tx)
+                    }
+                });
+            }
             let mut answer = None;
             let mut errors = vec![];
             // Each AI tried, how it went and how long it took: numbers for the Insights page.
             let mut tries = vec![];
             for (kind, model) in &route {
                 let asked = Instant::now();
-                let reply = ai::rewrite(*kind, model, &instruction, &text, shrink, &token);
+                let reply = ai::rewrite(
+                    *kind,
+                    model,
+                    &instruction,
+                    &text,
+                    rich.as_ref(),
+                    shrink,
+                    &token,
+                );
                 let ms = asked.elapsed().as_millis() as u64;
                 tries.push((*kind, reply.as_ref().map(|_| ()).map_err(|e| *e), ms));
                 match reply {
@@ -345,7 +366,7 @@ impl State {
                     s.rest(kind, e)
                 }
                 s.count_ais(&tries);
-                if !s.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, &token)) {
+                if !s.running(&token) {
                     return;
                 }
                 s.job = None;
@@ -353,6 +374,9 @@ impl State {
                     // Say which AI stood in, so a backup at work is never a surprise.
                     Ok((a, by)) => {
                         let via = (s.preferred() != Some(by)).then_some(by);
+                        if rich.is_some() && a.html.is_none() {
+                            return s.unkept(a.text);
+                        }
                         s.finish(a, via)
                     }
                     Err(e) => {
@@ -365,7 +389,18 @@ impl State {
             });
         });
     }
-    fn finish(&mut self, answer: String, via: Option<ai::Kind>) {
+    /// Whether the action `token` belongs to is still the one under way.
+    fn running(&self, token: &Arc<AtomicBool>) -> bool {
+        self.job.as_ref().is_some_and(|j| Arc::ptr_eq(j, token))
+    }
+    /// The AI damaged the formatting twice: the text stays as it was, and the words can be copied.
+    fn unkept(&mut self, words: String) {
+        self.pending = None;
+        self.count_offered(&words);
+        self.display(Mode::Failed("Couldn't keep the formatting".into(), words))
+    }
+    fn finish(&mut self, edit: Edit, via: Option<ai::Kind>) {
+        let answer = edit.text.clone();
         let seconds = self.settings.undo_seconds;
         let expiry = Instant::now() + Duration::from_secs(seconds);
         if let Some(Local { start, original }) = self.local.take() {
@@ -396,17 +431,37 @@ impl State {
             return self.display(Mode::Copy(answer));
         }
         let done = self.done(tx.text(), &answer, via);
-        match tx.apply(&answer, seconds) {
-            Ok(u) => {
-                self.count_end(Outcome::Replaced, Some(&answer));
-                self.undo = Some(u);
-                self.display(done)
-            }
-            Err(e) => {
-                self.count_offered(&answer);
-                self.display(Mode::Failed(e.into(), answer))
-            }
-        }
+        // The app may take seconds to show the edit, so this waits elsewhere, and the bubble
+        // stays as it is. Nothing else starts meanwhile, and once written there's no stopping it.
+        let token = Arc::new(AtomicBool::new(false));
+        self.job = Some(token.clone());
+        let h = self.handle();
+        wheelai_platform::return_keys();
+        std::thread::spawn(move || {
+            let placed = if token.load(Ordering::Acquire) {
+                Err("Cancelled")
+            } else {
+                tx.apply(&edit, seconds)
+            };
+            h.update(move |s, _| {
+                let mine = s.running(&token);
+                if !mine && (placed.is_err() || s.stage != Stage::Hidden || s.job.is_some()) {
+                    return;
+                }
+                s.job = None;
+                match placed {
+                    Ok(u) => {
+                        s.count_end(Outcome::Replaced, Some(&answer));
+                        s.undo = Some(u);
+                        s.display(done)
+                    }
+                    Err(e) => {
+                        s.count_offered(&answer);
+                        s.display(Mode::Failed(e.into(), answer))
+                    }
+                }
+            });
+        });
     }
     #[cfg(test)]
     pub fn finish_for_test(&mut self, answer: &str) {
@@ -437,15 +492,24 @@ impl State {
                 return self.message("Text changed. Undo unavailable.");
             }
         }
-        if let Some(u) = self.undo.take()
-            && let Err(e) = u.restore()
-        {
-            return self.message(e);
-        }
-        if had {
-            self.count_undone()
-        }
-        self.hide()
+        self.hide();
+        let Some(u) = self.undo.take() else {
+            if had {
+                self.count_undone()
+            }
+            return;
+        };
+        let h = self.handle();
+        wheelai_platform::return_keys();
+        std::thread::spawn(move || {
+            let back = u.restore();
+            h.update(move |s, _| match back {
+                Ok(()) => s.count_undone(),
+                // Something newer may be showing by now.
+                Err(e) if s.stage == Stage::Hidden => s.message(e),
+                Err(_) => {}
+            });
+        });
     }
     pub fn tick(&mut self) -> bool {
         self.show_glyph();

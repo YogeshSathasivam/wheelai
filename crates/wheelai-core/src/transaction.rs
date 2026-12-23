@@ -1,4 +1,4 @@
-use crate::{validate_output, validate_text};
+use crate::{Edit, Rich, validate_output, validate_text};
 use std::time::{Duration, Instant};
 
 pub type Check<T> = Result<T, &'static str>;
@@ -35,7 +35,18 @@ impl Source {
 pub trait Selection: Sized {
     fn text(&self) -> &str;
     fn current(&self) -> bool;
-    fn replace(&self, value: &str) -> Check<Self>;
+    /// Puts `value` in place of the selection and returns the selection holding it, as the app
+    /// now shows it.
+    fn replace(&self, value: &Edit) -> Check<Self>;
+    /// Puts the original back, with its formatting when [`Selection::rich`] copied it.
+    fn restore(&self, original: &str) -> Check<Self> {
+        self.replace(&original.into())
+    }
+    /// The selection with its formatting, through the app's own Copy. `None` when it has none,
+    /// or it can't be read safely: the words are then all there is to rewrite.
+    fn rich(&mut self) -> Option<Rich> {
+        None
+    }
     /// Whether the control accepts edits; read-only selections can still be copied.
     fn writable(&self) -> bool {
         true
@@ -49,6 +60,9 @@ pub trait Selection: Sized {
 pub struct Transaction<S> {
     target: S,
     started: Instant,
+    /// The formatted original's words, line by line. Some apps run a list's items together when
+    /// a selection is read, which joins an address to the next item's number.
+    lines: Option<String>,
 }
 pub struct Undo<S> {
     target: S,
@@ -64,6 +78,7 @@ impl<S: Selection> Transaction<S> {
         Ok(Self {
             target,
             started: Instant::now(),
+            lines: None,
         })
     }
     pub fn current(&self) -> bool {
@@ -72,22 +87,27 @@ impl<S: Selection> Transaction<S> {
     pub fn text(&self) -> &str {
         self.target.text()
     }
+    /// The selection's formatting, when it has any that an edit should keep. Asks the app, so
+    /// only once someone has chosen an action.
+    pub fn rich(&mut self) -> Option<Rich> {
+        let rich = self.writable().then(|| self.target.rich()).flatten()?;
+        self.lines = Some(rich.text().into());
+        Some(rich)
+    }
     pub fn writable(&self) -> bool {
         self.target.writable()
     }
     pub fn source(&self) -> Option<&Source> {
         self.target.source().filter(|s| !s.id.is_empty())
     }
-    pub fn apply(self, result: &str, seconds: u64) -> Check<Undo<S>> {
-        validate_output(self.text(), result, true)?;
+    pub fn apply(self, result: &Edit, seconds: u64) -> Check<Undo<S>> {
+        let before = self.lines.as_deref().unwrap_or(self.text());
+        validate_output(before, &result.text, true)?;
         if !self.current() {
             return Err("Selection changed or timed out");
         }
         let original = self.text().to_string();
         let target = self.target.replace(result)?;
-        if target.text() != result || !target.current() {
-            return Err("Edit uncertain. Check your draft.");
-        }
         Ok(Undo {
             target,
             original,
@@ -106,10 +126,6 @@ impl<S: Selection> Undo<S> {
         if self.expired() || !self.target.current() {
             return Err("Undo is no longer safe");
         }
-        let restored = self.target.replace(&self.original)?;
-        if restored.text() != self.original || !restored.current() {
-            return Err("Restoration uncertain. Check your draft.");
-        }
-        Ok(())
+        self.target.restore(&self.original).map(|_| ())
     }
 }

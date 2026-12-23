@@ -12,13 +12,13 @@ impl Selection for Draft {
     fn text(&self) -> &str {
         &self.text
     }
-    fn replace(&self, value: &str) -> Check<Self> {
+    fn replace(&self, value: &Edit) -> Check<Self> {
         assert!(self.current());
         self.revision.set(self.at + 1);
         Ok(Self {
             revision: self.revision.clone(),
             at: self.at + 1,
-            text: value.into(),
+            text: value.text.clone(),
         })
     }
 }
@@ -34,7 +34,7 @@ fn start() -> (Transaction<Draft>, Rc<Cell<usize>>) {
 #[test]
 fn verified_undo() {
     let (tx, r) = start();
-    let undo = tx.apply("Hi Paul 👋", 8).unwrap();
+    let undo = tx.apply(&"Hi Paul 👋".into(), 8).unwrap();
     assert_eq!(undo.recovery(), Some("வணக்கம் Paul 👋"));
     undo.restore().unwrap();
     assert_eq!(r.get(), 2)
@@ -43,13 +43,13 @@ fn verified_undo() {
 fn late_result() {
     let (tx, r) = start();
     r.set(2);
-    assert!(tx.apply("Hi Paul", 8).is_err());
+    assert!(tx.apply(&"Hi Paul".into(), 8).is_err());
     assert_eq!(r.get(), 2)
 }
 #[test]
 fn stale_undo() {
     let (tx, r) = start();
-    let undo = tx.apply("Hi Paul", 8).unwrap();
+    let undo = tx.apply(&"Hi Paul".into(), 8).unwrap();
     r.set(3);
     assert!(undo.restore().is_err());
     assert_eq!(r.get(), 3)
@@ -57,7 +57,7 @@ fn stale_undo() {
 #[test]
 fn expiry() {
     let (tx, r) = start();
-    let undo = tx.apply("Hi Paul", 0).unwrap();
+    let undo = tx.apply(&"Hi Paul".into(), 0).unwrap();
     assert_eq!(undo.recovery(), None);
     assert!(undo.restore().is_err());
     assert_eq!(r.get(), 1)

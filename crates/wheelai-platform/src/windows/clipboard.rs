@@ -76,6 +76,7 @@ impl Drop for Open {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Saved(Vec<(u32, Kind, Vec<u8>)>);
 fn bytes(handle: HANDLE) -> Option<Vec<u8>> {
     let g = HGLOBAL(handle.0);
@@ -117,6 +118,10 @@ pub(super) fn save() -> Option<Saved> {
         }
         formats.push(f);
     }
+    // OLE's pointer to a live copy in its own app means nothing once the clipboard changes hands,
+    // and the data itself is all there without it.
+    let live = unsafe { RegisterClipboardFormatW(w!("DataObject")) };
+    formats.retain(|f| *f != live);
     let mut total = 0;
     let mut saved = vec![];
     for (f, kind) in plan(&formats)? {
@@ -179,18 +184,92 @@ fn keep_private() {
         }
     }
 }
-/// Puts `text` on the clipboard, kept out of history. Returns the clipboard's sequence number
-/// afterwards, to tell whether anything replaced it since.
-pub(super) fn put(text: &str) -> Option<u32> {
-    let wide: Vec<u8> = text
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .flat_map(u16::to_ne_bytes)
-        .collect();
+/// The format browsers and Office put formatted text in.
+fn html_format() -> u32 {
+    unsafe { RegisterClipboardFormatW(w!("HTML Format")) }
+}
+/// The start of that format: where the HTML and the copied part of it are, in bytes from the
+/// format's start. The numbers have a fixed width, so the header's length doesn't depend on them.
+fn wrap(html: &str) -> Vec<u8> {
+    const START: &str = "<!--StartFragment-->";
+    const END: &str = "<!--EndFragment-->";
+    let head = |a: usize, b: usize, c: usize, d: usize| {
+        format!(
+            "Version:0.9\r\nStartHTML:{a:010}\r\nEndHTML:{b:010}\r\nStartFragment:{c:010}\r\n\
+             EndFragment:{d:010}\r\n"
+        )
+    };
+    let from = html.find("<body>").map_or(0, |i| i + 6);
+    let to = html.rfind("</body>").unwrap_or(html.len()).max(from);
+    let start = head(0, 0, 0, 0).len();
+    let fragment = start + from + START.len();
+    let end = fragment + (to - from);
+    let total = start + html.len() + START.len() + END.len();
+    let mut out = head(start, total, fragment, end);
+    for part in [&html[..from], START, &html[from..to], END, &html[to..]] {
+        out.push_str(part)
+    }
+    out.push('\0');
+    out.into_bytes()
+}
+/// The HTML in that format, from an app: untrusted, so an offset that makes no sense is refused.
+fn unwrap(data: &[u8]) -> Option<String> {
+    let data = &data[..data.iter().position(|b| *b == 0).unwrap_or(data.len())];
+    let head = &data[..data.iter().position(|b| *b == b'<').unwrap_or(data.len())];
+    let head = std::str::from_utf8(head).ok()?;
+    let at = |key: &str| -> Option<usize> {
+        let line = head.lines().find_map(|l| l.strip_prefix(key))?;
+        line.trim().parse().ok()
+    };
+    // Some apps give no page, only the copied part, and mark its start as -1.
+    let whole = at("StartHTML:").zip(at("EndHTML:"));
+    let part = at("StartFragment:").zip(at("EndFragment:"));
+    let (from, to) = whole.filter(|(a, b)| a < b).or(part)?;
+    let html = data.get(from..to.min(data.len()))?;
+    Some(String::from_utf8_lossy(html).into_owned())
+}
+impl Saved {
+    /// `edit` as an app would have copied it.
+    pub(super) fn of(edit: &wheelai_core::Edit) -> Self {
+        let text = (
+            UNICODE_TEXT,
+            Kind::Bytes,
+            wide(&edit.text.replace('\n', "\r\n")),
+        );
+        let html = edit.html.as_deref();
+        let html = html.map(|h| (html_format(), Kind::Bytes, wrap(h)));
+        Self(
+            html.into_iter()
+                .filter(|f| f.0 != 0)
+                .chain([text])
+                .collect(),
+        )
+    }
+    /// The formatted text it holds, as HTML.
+    pub(super) fn html(&self) -> Option<String> {
+        let format = html_format();
+        let (_, _, data) = self.0.iter().find(|f| format != 0 && f.0 == format)?;
+        unwrap(data)
+    }
+}
+
+fn wide(text: &str) -> Vec<u8> {
+    let units = text.encode_utf16().chain(std::iter::once(0));
+    units.flat_map(u16::to_ne_bytes).collect()
+}
+/// Puts `text`, and `html` when it's formatted, on the clipboard, kept out of history. Returns
+/// the clipboard's sequence number afterwards, to tell whether anything replaced it since.
+pub(super) fn put(text: &str, html: Option<&str>) -> Option<u32> {
     {
         let _open = Open::new()?;
         unsafe { EmptyClipboard() }.ok()?;
-        if !put_bytes(UNICODE_TEXT, &wide) {
+        if let Some(html) = html {
+            let format = html_format();
+            if format == 0 || !put_bytes(format, &wrap(html)) {
+                return None;
+            }
+        }
+        if !put_bytes(UNICODE_TEXT, &wide(text)) {
             return None;
         }
         keep_private();
@@ -224,6 +303,33 @@ pub(super) fn restore(saved: &Saved) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn html_goes_in_and_out_by_byte_offsets() {
+        let page = "<html><head></head><body><p>வணக்கம் 👋 <b>x</b></p></body></html>";
+        let data = wrap(page);
+        let text = std::str::from_utf8(&data).unwrap();
+        let at = |key: &str| -> usize {
+            let line = text.lines().find_map(|l| l.strip_prefix(key)).unwrap();
+            line.parse().unwrap()
+        };
+        assert_eq!(
+            &data[at("StartFragment:")..at("EndFragment:")],
+            "<p>வணக்கம் 👋 <b>x</b></p>".as_bytes()
+        );
+        assert!(data[at("StartHTML:")..].starts_with(b"<html>"));
+        assert!(data[..at("EndHTML:")].ends_with(b"</html>"));
+        assert!(unwrap(&data).unwrap().contains("வணக்கம் 👋"));
+        // Only the copied part, as some apps give it.
+        let part = "Version:0.9\r\nStartHTML:-1\r\nEndHTML:-1\r\nStartFragment:0000000081\r\n\
+                    EndFragment:0000000089\r\n";
+        let part = format!("{part}{}<b>x</b>", " ".repeat(81 - part.len()));
+        assert_eq!(unwrap(part.as_bytes()).as_deref(), Some("<b>x</b>"));
+        // Offsets past the end, backwards or missing.
+        assert!(unwrap(b"StartHTML:900\r\nEndHTML:950\r\n<b>x</b>").is_none());
+        assert!(unwrap(b"StartFragment:9\r\nEndFragment:3\r\n<b>x</b>").is_none());
+        assert!(unwrap(b"<b>x</b>").is_none());
+        assert!(unwrap(b"").is_none());
+    }
     #[test]
     fn formats_windows_makes_are_left_to_it() {
         // Text copied from a Unicode app: ANSI and OEM text are made from it.
