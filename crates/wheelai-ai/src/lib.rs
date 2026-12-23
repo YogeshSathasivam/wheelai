@@ -151,7 +151,11 @@ pub fn forget(kind: Kind) -> Check<()> {
 }
 /// Deletes every key WheelAI saved, as Reset does.
 pub fn forget_all() -> Check<()> {
-    Kind::ALL.iter().try_for_each(|k| forget(*k))
+    all(Kind::ALL.iter().map(|k| forget(*k)))
+}
+/// Does every step, even after one fails, and says why the first failure happened.
+fn all(steps: impl Iterator<Item = Check<()>>) -> Check<()> {
+    steps.fold(Ok(()), Result::and)
 }
 /// Gets this AI ready for an action that's about to run, when it has anything to get ready:
 /// Copilot and Antigravity start in the background. Sends no text anywhere.
@@ -698,6 +702,13 @@ mod tests {
         // What the plain checks refuse is still refused.
         let wrong = good.replace("5pm", "6pm");
         assert!(formatted(&rich, false, |_| Ok(wrong.clone())).is_err());
+    }
+    #[test]
+    fn one_key_that_stays_does_not_save_the_rest() {
+        let tried = std::cell::Cell::new(0);
+        let steps = [Ok(()), Err("first"), Ok(()), Err("last"), Ok(())];
+        let done = all(steps.into_iter().inspect(|_| tried.set(tried.get() + 1)));
+        assert_eq!((done, tried.get()), (Err("first"), 5));
     }
     #[test]
     fn whitespace() {

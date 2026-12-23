@@ -389,6 +389,26 @@ impl State {
         self.settings = p;
         Ok(())
     }
+    /// Puts every setting back and deletes the saved AI keys, insights and history. Nothing is
+    /// deleted unless the settings went back first; after that one failure doesn't stop the rest,
+    /// and the first is returned.
+    fn reset(&mut self) -> Result<(), &'static str> {
+        let done = self.reset_with(ai::forget_all);
+        self.refresh_all();
+        done
+    }
+    fn reset_with(
+        &mut self,
+        forget_keys: impl FnOnce() -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        self.cancel();
+        self.close_prompt();
+        self.commit(Preferences::default())?;
+        self.key = Default::default();
+        let insights = self.clear_usage();
+        let history = self.clear_history();
+        forget_keys().and(history).and(insights)
+    }
 }
 
 /// Whether this run only renders a preview (`--snap`).

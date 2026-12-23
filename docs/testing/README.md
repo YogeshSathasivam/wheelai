@@ -68,7 +68,7 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 | AI | `ai`; `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
 | Insights | `insights` (sample use); `insights-empty` (nothing counted yet); `insights-off` (counting switched off); `insights-apps` (every app listed and Code's Try › tip open); `insights-no-apps` (Count which apps off) |
 | Shortcuts | `shortcuts` |
-| Settings | `settings`; `updating` (an update partway through its download); `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
+| Settings | `settings`; `reset` (the warning before Reset); `updating` (an update partway through its download); `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
 | About | `about`; `boop` (Orbit's reply to the tenth tap) |
 
 The Library and most of the Insights page are below the fold: render the `prompt` and `insights` scenes
@@ -166,6 +166,13 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   refused with the reason. **Restore default** clears the "Your prompt" line, and
   `preferences.json` has no `prompts`. Type a prompt with a Japanese or Chinese IME: Return
   confirms the word without saving. Reset all settings forgets every rewritten prompt.
+- **Reset.** Use test keys. **Settings ▸ Reset…** warns first; Return and Esc cancel and nothing
+  changes. **Reset everything** brings back the default shortcuts and actions, empties History and
+  Insights, and deletes every `WheelAI` key in Keychain Access or Credential Manager.
+- **An AI app that updates.** Run an action with Codex or Copilot, update that app without quitting
+  WheelAI, and run it again: it works. Uninstall it: the next AI takes over.
+- **Slow answers.** With the wheel open, wait half a minute before picking an action: it still
+  runs. Change the text while it works: the bubble says "Text changed" and nothing is written.
 - **The menu bar icon.** A click and a right-click both open the menu. Turn off **Settings ▸
   General ▸ Show in menu bar**: the icon goes, shortcuts still work, and opening WheelAI again shows
   the window, whether it was running or not. With **Open at login** on, log out and in: WheelAI

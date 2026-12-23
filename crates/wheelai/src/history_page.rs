@@ -328,10 +328,15 @@ pub fn warning(s: &State, p: Paint) -> Option<El> {
             );
             ("Keep results for less time?", what, "Delete older results")
         }
+        Ask::Reset => (
+            "Reset all settings?",
+            "your shortcuts, actions, preferences, saved AI keys, insights and history".into(),
+            "Reset everything",
+        ),
     };
     let words = format!("This deletes {what} from this computer. You can't get them back.");
     let mut sheet = col()
-        .key("history-warning")
+        .key("warning")
         .role("alertdialog")
         .label(format!("{title} {words}"))
         .modal(true, State::dismiss)

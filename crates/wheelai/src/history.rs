@@ -17,13 +17,15 @@ const COPIED: Duration = Duration::from_secs(2);
 pub const PAGE: usize = 20;
 const NOT_DELETED: &str = "Couldn't delete history. Try again.";
 
-/// What a warning on the page asks before it deletes anything.
+/// What a warning asks before it deletes anything.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ask {
     TurnOff,
     Clear,
     /// Keep results for this many days, fewer than now.
     Days(u64),
+    /// Put every setting back and delete everything WheelAI saved, from the Settings page.
+    Reset,
 }
 pub struct Past {
     pub kept: History,
@@ -244,6 +246,7 @@ impl State {
                 self.history.erase().and_then(|_| self.commit(p))
             }
             Ask::Clear => self.history.erase(),
+            Ask::Reset => self.reset(),
             Ask::Days(days) => {
                 p.history_days = days;
                 self.commit(p).map(|_| {
@@ -260,6 +263,7 @@ impl State {
                     Ask::Clear => "History cleared",
                     Ask::Days(_) if self.history.failed => NOT_DELETED,
                     Ask::Days(_) => "Saved",
+                    Ask::Reset => "WheelAI is reset",
                 }
                 .into()
             }

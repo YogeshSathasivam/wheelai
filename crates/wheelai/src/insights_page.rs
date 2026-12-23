@@ -493,8 +493,7 @@ fn keep(s: &State, p: Paint) -> El {
         "Starts counting again from today.",
         danger(p, "Clear…", |s: &mut State, _: &mut Tx| {
             if s.status == CONFIRM {
-                s.clear_usage();
-                s.status = "Insights cleared".into()
+                s.status = s.clear_usage().err().unwrap_or("Insights cleared").into()
             } else {
                 s.status = CONFIRM.into()
             }

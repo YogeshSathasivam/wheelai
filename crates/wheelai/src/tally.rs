@@ -216,14 +216,15 @@ impl State {
         }
     }
     /// Empties the counts, starting again today.
-    pub fn clear_usage(&mut self) {
+    pub fn clear_usage(&mut self) -> Result<(), &'static str> {
         self.tally.stats = Stats::new(&today());
         self.tally.last = None;
         self.tally.dirty = true;
         self.tally.save(true);
         if self.tally.dirty {
-            self.status = "Couldn't clear insights. Try again.".into()
+            return Err("Couldn't clear insights. Try again.");
         }
+        Ok(())
     }
     /// Sets the damaged file aside as `usage.json.bad`, replacing an older one, and starts again.
     pub fn start_usage_over(&mut self) {
@@ -240,7 +241,9 @@ impl State {
             }
         }
         self.tally.unread = None;
-        self.clear_usage()
+        if let Err(e) = self.clear_usage() {
+            self.status = e.into()
+        }
     }
     /// Saves counts that are due; called every tick.
     pub fn save_usage(&mut self, now: bool) {

@@ -18,6 +18,10 @@ pub const SCENES: &[Scene] = &[
         history::preview(s);
         s.ask(history::Ask::TurnOff)
     }),
+    ("reset", |s| {
+        s.tab = Tab::Settings;
+        s.ask(history::Ask::Reset)
+    }),
     ("history-empty", |s| s.tab = Tab::History),
     ("history-off", |s| {
         s.tab = Tab::History;

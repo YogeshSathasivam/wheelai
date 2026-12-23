@@ -534,7 +534,7 @@ recalculates all of history. Choosing is capped at 120 s per action.
 names such as `usage.json` and `keep_usage` stay, so counts already kept still load. It's saved at most every 15 s from the
 tick, and on quit. Days older than 400 are pruned; the total keeps everything. A damaged file is
 never overwritten: counting stops and the page offers **Start over**, which keeps it as
-`usage.json.bad`. Previews and tests never read or write it. **Reset all settings** and
+`usage.json.bad`. Previews and tests never read or write it. **Reset all settings** (below) and
 **Clear** empty it; `Preferences::keep_usage` stops counting without clearing.
 
 **Format rules.** The format only grows: fields are added with defaults, never renamed or
@@ -571,7 +571,9 @@ dealt with. Deletes are written at once, and an empty history has no file.
 
 **Turning it off** warns, deletes the file, then saves the setting. If the file can't be deleted,
 History stays on and the warning says so, so off always means nothing is stored. Clear and choosing
-fewer days warn the same way. Cancel has the keyboard, so Return never deletes. Closing the window
+fewer days warn the same way, and so does **Settings ▸ Reset all settings** (`State::reset`). Reset
+saves the default settings first and deletes nothing if that fails; then it deletes the keys,
+insights and history, going on past one that can't be deleted and saying so. Cancel has the keyboard, so Return never deletes. Closing the window
 leaves the page, so WheelAI never opens on it by itself. The format follows the same rules as
 `usage.json`, with `HISTORY_VERSION` and `tests/fixtures/history-v1.json`.
 

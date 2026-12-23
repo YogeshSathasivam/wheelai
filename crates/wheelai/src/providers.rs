@@ -225,7 +225,14 @@ impl State {
         if self.settings.ais.len() <= 1 {
             return;
         }
-        self.change(|p| p.ais.retain(|a| a.id != kind.id()));
+        let mut p = self.settings.clone();
+        p.ais.retain(|a| a.id != kind.id());
+        // Still on the list, it keeps its key.
+        if let Err(e) = self.commit(p) {
+            self.status = e.into();
+            return;
+        }
+        self.status = "Saved".into();
         if kind.door() != Door::App {
             if let Err(e) = ai::forget(kind) {
                 self.status = e.into()

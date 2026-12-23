@@ -487,24 +487,7 @@ fn settings(s: &State, p: Paint) -> Page {
                     p,
                     "Reset all settings",
                     "Shortcuts, actions and preferences return to their defaults, saved AI keys are deleted, and insights and history are cleared.",
-                    danger(p, "Reset…", |s: &mut State| {
-                        if s.status == "Click Reset again to confirm" {
-                            s.cancel();
-                            s.close_prompt();
-                            s.change(|p| *p = Preferences::default());
-                            s.clear_usage();
-                            s.key = Default::default();
-                            if let Err(e) = s.clear_history() {
-                                s.status = e.into()
-                            }
-                            if let Err(e) = ai::forget_all() {
-                                s.status = e.into()
-                            }
-                            s.refresh_all();
-                        } else {
-                            s.status = "Click Reset again to confirm".into()
-                        }
-                    }),
+                    danger(p, "Reset…", |s: &mut State| s.ask(history::Ask::Reset)),
                 ),
                 item(
                     p,

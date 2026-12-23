@@ -349,7 +349,7 @@ fn runs_are_counted_as_numbers_and_undo_takes_them_back() {
     assert!(!s.tally.stats.total.actions.contains_key("professional"));
     assert_eq!(s.tally.stats.total.actions["rephrase"].replaced, 1);
     // Clear empties it.
-    s.clear_usage();
+    s.clear_usage().unwrap();
     assert!(s.tally.stats.total.actions.is_empty());
 }
 #[test]
@@ -487,6 +487,41 @@ fn hiding_the_icon_is_kept_and_a_reset_brings_it_back() {
     assert!(Preferences::load(&file).unwrap().menu_icon);
     // Left out while it shows, so files from before it read, and are written, unchanged.
     assert!(!saved().contains("menu_icon"));
+}
+/// A state with something of each kind Reset deletes, and whether the keys were.
+fn lived_in() -> (State, tempfile::TempDir) {
+    let (mut s, dir) = scratch_state();
+    s.settings.personality = "Calm".into();
+    counted_try(&mut s, "rephrase");
+    s.finish_for_test("Fixed it now.");
+    s.keep_result(&"Kept".into(), None, true);
+    s.history.ask = Some(history::Ask::Reset);
+    (s, dir)
+}
+#[test]
+fn a_reset_that_fails_deletes_nothing() {
+    let (mut s, _dir) = lived_in();
+    s.location = None;
+    let done = s.reset_with(|| panic!("the keys went"));
+    assert!(done.is_err());
+    assert_eq!(s.settings.personality, "Calm");
+    assert_eq!(s.tally.stats.total.actions["rephrase"].replaced, 1);
+    assert_eq!(s.history.kept.items().len(), 1);
+    // Removing an AI that way leaves it on the list too.
+    s.remove_ai(ai::Kind::Copilot);
+    assert_eq!(s.settings.ais.len(), 2);
+    assert!(s.status.starts_with("Settings unavailable"));
+}
+#[test]
+fn a_reset_deletes_all_it_can_and_says_what_stayed() {
+    let (mut s, dir) = lived_in();
+    let done = s.reset_with(|| Err("Couldn't remove the key"));
+    assert_eq!(done, Err("Couldn't remove the key"));
+    assert!(s.settings == Preferences::default());
+    assert!(s.tally.stats.total.actions.is_empty() && s.history.kept.items().is_empty());
+    let saved = Preferences::load(&dir.path().join("preferences.json")).unwrap();
+    assert!(saved == Preferences::default());
+    assert_eq!(s.reset_with(|| Ok(())), Ok(()));
 }
 #[test]
 fn opening_at_login_is_on_until_someone_says_otherwise() {
