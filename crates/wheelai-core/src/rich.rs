@@ -8,8 +8,6 @@
 mod answer;
 mod read;
 
-pub use read::linked;
-
 use std::fmt::Write;
 
 /// What to put in place of a selection: the words, and the same with its formatting.

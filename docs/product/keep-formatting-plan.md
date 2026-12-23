@@ -12,7 +12,9 @@ compiles, but hasn't been tried there. Three things came up in testing:
 
 - **Teams puts a pasted link on the selected words** instead of replacing them, and flattens long
   ones, even for its own copies. There WheelAI pastes an empty paragraph over the selection first, then
-  the edit at the caret, and puts the original back if that fails.
+  the edit at the caret, and puts the original back if that fails. Since 23 December 2026 it does so
+  for every formatted edit there: Teams also spreads bold, italic or a colour the selection starts
+  with over everything pasted.
 - **Office's clipboard points back into its own app,** so what was copied in Word stopped pasting
   there once WheelAI put the clipboard back. Those pointers are now left out.
 - **Some things can't go back,** found with real messages in Outlook and Notes: part of a table, a

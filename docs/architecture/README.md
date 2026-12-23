@@ -413,7 +413,7 @@ Apps differ, and these are handled where they show:
 
 | App | What it does | What WheelAI does |
 | --- | --- | --- |
-| Teams, in its app and browsers | A pasted link goes on the selected words instead of replacing them | Pastes an empty paragraph over the selection, then the edit at the caret; the original goes back if that fails (`spreads_links`) |
+| Teams, in its app and browsers | Bold, italic or a colour the selection starts with spreads over everything pasted, and a pasted link goes on the selected words instead of replacing them | Pastes an empty paragraph over the selection, then the edit at the caret; the original goes back if that fails (`spreads_format`). An emptied field shows its hint as selected text, which counts as empty |
 | Chromium | Reads a list item with the next one's number; leaves blank lines out | `same::untailed`; words are compared, not lengths |
 | Safari | Counts a selection with a list a character short | Asks the app's Copy what is selected |
 | Chromium editors | A triple click copies an empty line after the text | `Rich::trim` |

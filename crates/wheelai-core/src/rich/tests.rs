@@ -267,11 +267,6 @@ fn copies_without_formatting_are_left_as_plain_text() {
     assert!(!html.contains("onclick") && !html.contains("javascript") && !html.contains("y()"));
 }
 #[test]
-fn links_are_noticed() {
-    assert!(linked("<p>a <b><a href='https://e.com'>b</a></b></p>"));
-    assert!(!linked("<p>a <a name='x'>b</a> https://e.com</p>"));
-}
-#[test]
 fn a_triple_click_adds_no_line() {
     let mut r = rich("<ol><li>second <em>item</em></li></ol><p><br></p>");
     assert!(r.trim() && !r.trim());

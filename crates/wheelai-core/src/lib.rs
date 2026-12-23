@@ -15,7 +15,7 @@ pub use history::{HISTORY_DAYS, HISTORY_MAX, HISTORY_VERSION, History, Item, Wri
 pub use kinds::{Kind, kind_of};
 pub use languages::*;
 pub use prompts::*;
-pub use rich::{Edit, Rich, linked};
+pub use rich::{Edit, Rich};
 pub use same::{alike, landed, returned, same, untailed};
 pub use settings::*;
 pub use transaction::*;

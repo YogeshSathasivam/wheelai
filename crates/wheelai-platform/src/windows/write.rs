@@ -11,7 +11,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
-use wheelai_core::{Check, Edit, Rich, alike, landed, linked, returned, same, untailed};
+use wheelai_core::{Check, Edit, Rich, alike, landed, returned, same, untailed};
 use windows::Win32::{
     Foundation::{LPARAM, WPARAM},
     UI::{
@@ -331,13 +331,10 @@ fn paste(
         None => Staged::New(c.value, html),
     };
     let still = || intact(w, held, c.content);
-    let wait_for = patience(c.value, html.is_some() || copied.is_some());
+    let formatted = html.is_some() || copied.is_some();
+    let wait_for = patience(c.value, formatted);
     let shown = || settled(held, c, wait_for).and_then(|_| kept(held, c));
-    let links = match copied {
-        Some(copy) => copy.html().is_some_and(|h| linked(&h)),
-        None => html.is_some_and(linked),
-    };
-    if !links || !in_page(w, &held.element, crate::spreads_links) {
+    if !formatted || !in_page(w, &held.element, crate::spreads_format) {
         return press(what(), gone, still, shown, still);
     }
     // Without a copy to put back, the selection is never emptied.
@@ -345,11 +342,20 @@ fn paste(
         return Err(IGNORED);
     };
     let caret = || selection(held).filter(|s| read(s, 1).is_some_and(|t| t.is_empty()));
+    // An emptied field may show its hint, such as "Type a message", as selected text.
+    let all = held.before.is_empty() && held.after.is_empty();
+    let hint = || {
+        let shown = selection(held).and_then(|s| read(&s, 20001));
+        all && !reads(held, &held.range, c.content)
+            && shown
+                .zip(whole(held))
+                .is_some_and(|(s, now)| !s.is_empty() && same(&s, &now) && !same(&s, c.content))
+    };
     let nothing = Staged::New("", Some(crate::NOTHING));
     let emptied = || {
         let since = Instant::now();
         while since.elapsed() < wait_for {
-            if caret().is_some() && !reads(held, &held.range, c.content) {
+            if caret().is_some() && !reads(held, &held.range, c.content) || hint() {
                 return Some(());
             }
             wait()
@@ -360,7 +366,7 @@ fn paste(
     // From here the original is out of the field, so nothing stops the edit but the field going.
     let never = AtomicBool::new(false);
     let bare = whole(held);
-    let ready = || same_field(w, held) && caret().is_some() && whole(held) == bare;
+    let ready = || same_field(w, held) && (hint() || caret().is_some() && whole(held) == bare);
     let done = press(what(), &never, ready, shown, || false);
     if done.is_ok() {
         return done;
@@ -376,7 +382,8 @@ fn paste(
         }
         None
     };
-    if bare.is_some() && press(Staged::Copy(copy), &never, ready, back, || false).is_ok() {
+    let known = bare.is_some() || hint();
+    if known && press(Staged::Copy(copy), &never, ready, back, || false).is_ok() {
         return Err(IGNORED);
     }
     Err(UNSURE)

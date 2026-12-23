@@ -51,11 +51,13 @@ pub(crate) fn patience(text: &str, formatted: bool) -> std::time::Duration {
         _ => 1500,
     })
 }
-/// Whether the page at `url` puts a pasted link on the selected words instead of replacing them,
-/// as Teams does in its app and in browsers. At a caret it pastes links as any app does, so
-/// there the selection is emptied first, by pasting [`NOTHING`] over it.
+/// Whether the page at `url` lets a selection's own formatting into what's pasted over it, as
+/// Teams does in its app and in browsers: bold, italic or a colour the selection starts with
+/// spreads over the whole paste, and a pasted link goes on the selected words instead of
+/// replacing them. At a caret it pastes as any app does, so there the selection is emptied
+/// first, by pasting [`NOTHING`] over it.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
-pub(crate) fn spreads_links(url: &str) -> bool {
+pub(crate) fn spreads_format(url: &str) -> bool {
     let host = url.strip_prefix("https://").unwrap_or_default();
     let host = host.split(['/', '?', '#', ':']).next().unwrap_or_default();
     [

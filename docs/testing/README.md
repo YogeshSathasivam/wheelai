@@ -206,7 +206,7 @@ messages that also had nested lists and a table; the rest with `frontmost_format
 | Outlook, email | Kept, with nested lists, a table and an @mention; Undo exact but for an empty last line. A selection that stops inside a table is offered to copy |
 | Outlook, event | As in an email |
 | Notes | Kept, with nested lists, a table and a title; Undo exact. Several checklist items are offered to copy, since only Notes' private format has the ticks; one item is edited in place |
-| Teams | Kept, with bullets and long lists, Undo exact. A link's words are cut to 100 characters by Teams itself, as on any paste |
+| Teams | Kept, with bullets, long lists and a selection that starts in bold, Undo exact. One that starts partway through bold words comes back all bold, as on any paste. A link's words are cut to 100 characters by Teams itself, as on any paste |
 | Brave (Chromium editor) | Kept, Undo exact |
 | Safari (WebKit editor) | Kept, Undo exact, in about 0.7 s |
 | TextEdit | Kept, with nested lists and a table, Undo exact. Its first formatted paste after opening can take a few seconds |

@@ -13,8 +13,7 @@ use core_foundation::{
 };
 use std::time::{Duration, Instant};
 use wheelai_core::{
-    Check, Edit, Rich, Selection, Source, alike, landed, linked, returned, same, untailed,
-    validate_text,
+    Check, Edit, Rich, Selection, Source, alike, landed, returned, same, untailed, validate_text,
 };
 
 const CHANGED: &str = "Text changed. Original kept.";
@@ -238,8 +237,7 @@ impl Snapshot {
         let exact = matches!(what, Payload::Copied(_));
         let shown = || self.settled(before, text, wait, exact);
         let untouched = || self.current();
-        let links = html.as_deref().is_some_and(linked);
-        if !links || !in_page(field, crate::spreads_links) {
+        if html.is_none() || !in_page(field, crate::spreads_format) {
             return paste::paste(pid, what, shown, untouched);
         }
         // Without a copy to put back, the selection is never emptied.
@@ -251,11 +249,19 @@ impl Snapshot {
             html: Some(crate::NOTHING.into()),
             read: None,
         };
+        // An emptied field may show its hint, such as "Type a message", as selected text.
+        let end = self.span.location + self.span.length;
+        let all = self.span.location == 0 && total(field).is_some_and(|n| n - end <= 1);
+        let caret = || range(field).is_ok_and(|r| r.length == 0);
+        let hint = || {
+            let whole = range(field).ok().zip(total(field));
+            all && !self.current()
+                && whole.is_some_and(|(r, n)| r.location == 0 && r.length > 0 && n - r.length <= 1)
+        };
         let emptied = || {
             let since = Instant::now();
             loop {
-                let caret = range(field).is_ok_and(|r| r.length == 0);
-                if caret && !self.current() {
+                if caret() && !self.current() || hint() {
                     return true;
                 }
                 if since.elapsed() >= wait {
@@ -272,9 +278,7 @@ impl Snapshot {
         }
         // The original goes back if the field is still without it.
         let still = focus(&[], false).is_ok_and(|f| f == self.source)
-            && range(field).is_ok_and(|r| r.length == 0)
-            && bare.is_some()
-            && read() == bare;
+            && (hint() || caret() && bare.is_some() && read() == bare);
         let back = || {
             let since = Instant::now();
             while since.elapsed() < wait {

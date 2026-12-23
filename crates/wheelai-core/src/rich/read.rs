@@ -53,16 +53,6 @@ fn attr(h: &Handle, key: &str) -> String {
         .map(|a| a.1)
         .unwrap_or_default()
 }
-/// Whether `html` has any links.
-pub fn linked(html: &str) -> bool {
-    fn any(h: &Handle) -> bool {
-        name(h).as_deref() == Some("a") && !attr(h, "href").is_empty()
-            || h.children.borrow().iter().any(any)
-    }
-    any(&parse_document(RcDom::default(), Default::default())
-        .one(html)
-        .document)
-}
 /// Something an app draws as one piece, which a rewrite must not reach into.
 fn is_piece(h: &Handle, name: &str) -> bool {
     if name == "at" || name == "readonly" || name.contains("mention") {
