@@ -6,7 +6,7 @@ and Windows**
 *Written 23 December 2026 from user feedback, read from `feat/usage-and-prompts` at `1b2cb5d`.
 Status: **built** on 23 December 2026, with the three recommendations in section 6 approved.*
 
-**As built.** Checked in Teams, Word, Safari, a Chromium editor and TextEdit on macOS; the results are in
+**As built.** Checked in Teams, Outlook, Notes, Word, Safari, a Chromium editor and TextEdit on macOS; the results are in
 [docs/testing](../testing/README.md#formatting-app-by-app). The Windows side is written to match and
 compiles, but hasn't been tried there. Three things came up in testing:
 
@@ -15,6 +15,8 @@ compiles, but hasn't been tried there. Three things came up in testing:
   the edit at the caret, and puts the original back if that fails.
 - **Office's clipboard points back into its own app,** so what was copied in Word stopped pasting
   there once WheelAI put the clipboard back. Those pointers are now left out.
+- **Some things can't go back,** found with real messages in Outlook and Notes: part of a table, a
+  picture the copy hasn't got, and a Notes checklist. There the answer is offered to copy.
 - **A formatted edit gets 8 seconds to show,** since a Cocoa app's first one starts WebKit.
 
 ## 1. What's wrong today

@@ -397,6 +397,9 @@ and the edit is pasted as HTML. Plain text never goes this way.
 - **Rebuilding** (`rich/answer.rs`): the answer is untrusted. Only those tags are read, each link
   and mention must come back once, and the HTML is written from the tree. A damaged answer gets one
   more try; after that the text is left alone and the bubble offers **Copy result**.
+- **What can't go back** is never written over; the answer is offered to copy. That's a selection that
+  stops inside a table (`Rich::cuts_table`: pasting would put a table in a cell), one with a picture or
+  other object the copy hasn't got (`Transaction::writable`), and several items of a Notes checklist.
 - **Checking** (`same.rs`): before an edit the field must match exactly. After it, the words must be
   there with the text either side untouched, however the app spaces, numbers or quotes them. The
   bubble says "This app didn't take the edit" when the field still holds the original, and "Check
@@ -411,6 +414,7 @@ Apps differ, and these are handled where they show:
 | Chromium | Reads a list item with the next one's number; leaves blank lines out | `same::untailed`; words are compared, not lengths |
 | Safari | Counts a selection with a list a character short | Asks the app's Copy what is selected |
 | Chromium editors | A triple click copies an empty line after the text | `Rich::trim` |
+| Notes | Reads a table as one character | `Edit::reads` holds the words as the field will read them |
 | Office | Its clipboard points back into its own app | Those pointers are left out when a clipboard is saved |
 
 ## Your actions

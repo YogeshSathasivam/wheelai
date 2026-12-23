@@ -20,11 +20,13 @@ a Mac (your installed WheelAI isn't touched):
 cargo test -p wheelai -- --ignored --nocapture installs_the_latest_release
 ```
 
-Some other tests are `#[ignore]` because they edit a real document. Open a TextEdit window, select some
-text and run:
+Some other tests are `#[ignore]` because they edit a real document. `frontmost_round_trip` does what
+someone using WheelAI gets: it sends the selection in the app in front to a signed-in AI, puts the
+answer in and undoes it. Select some text of your own making and name a phrase in it, so nothing else
+is touched. `WHEELAI_TEST_ACTION` picks the action and `WHEELAI_TEST_PAUSE` gives seconds to look:
 
 ```bash
-cargo test -p wheelai -- --ignored --test-threads=1
+WHEELAI_TEST_HOLDS='a phrase' WHEELAI_TEST_PAUSE=5 cargo test -p wheelai frontmost_round_trip -- --ignored --nocapture
 ```
 
 `frontmost_formatting` rewrites everything in one app's focused field through its formatting, checks it,
@@ -187,20 +189,22 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
 
 ### Formatting, app by app
 
-Checked on macOS on 23 December 2026 with `frontmost_formatting`: a numbered list, bold, a link and
-blank lines, then Undo. Teams also had bullets and long lists. Teams, Safari and Word were checked on
-part of a message as well as all of it. Nested lists, mentions and tables are covered by unit tests
-only, so try them by hand.
+Checked on macOS on 23 December 2026: a numbered list, bold, a link and blank lines, then Undo. Outlook,
+Notes and TextEdit were checked with real answers from Codex (`frontmost_round_trip`) on everyday
+messages that also had nested lists and a table; the rest with `frontmost_formatting`.
 
 | App | Result |
 | --- | --- |
-| Teams | Kept, Undo exact. A link's words are cut to 100 characters by Teams itself, as on any paste |
+| Outlook, email | Kept, with nested lists, a table and an @mention; Undo exact but for an empty last line. A selection that stops inside a table is offered to copy |
+| Outlook, event | As in an email |
+| Notes | Kept, with nested lists, a table and a title; Undo exact. Several checklist items are offered to copy, since only Notes' private format has the ticks; one item is edited in place |
+| Teams | Kept, with bullets and long lists, Undo exact. A link's words are cut to 100 characters by Teams itself, as on any paste |
 | Brave (Chromium editor) | Kept, Undo exact |
 | Safari (WebKit editor) | Kept, Undo exact, in about 0.7 s |
-| TextEdit | Kept, Undo exact. Its first formatted paste after opening can take a few seconds |
+| TextEdit | Kept, with nested lists and a table, Undo exact. Its first formatted paste after opening can take a few seconds |
 | Word | Kept, Undo exact. A selection that stops partway through a list's last line loses that line's number, as Word's own HTML does; whole items keep theirs. Rewriting the whole document adds an empty line at its end |
 
-Not tried yet: Outlook, Mail, Notes, OneNote, Google Docs, Gmail, Slack and every app on Windows.
+Not tried yet: Gmail, Google Docs, Mail, OneNote, Slack, mentions in Teams, and every app on Windows.
 
 ### On Windows
 
