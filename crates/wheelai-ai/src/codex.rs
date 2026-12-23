@@ -26,6 +26,7 @@ fn installed() -> Check<app::Build> {
             PathBuf::from(home).join(".local/bin/codex"),
             "/Applications/Codex.app/Contents/Resources/codex".into(),
             "/opt/homebrew/bin/codex".into(),
+            "/usr/local/bin/codex".into(),
         ]
     };
     #[cfg(windows)]
@@ -202,6 +203,15 @@ pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     ok.then_some(()).ok_or("Codex sign-in did not finish")
 }
 
+/// What Codex says when OpenAI is limiting requests or has no room for one.
+const BUSY: [&str; 6] = [
+    "429",
+    "too many requests",
+    "at capacity",
+    "high demand",
+    "overloaded",
+    "503",
+];
 /// Codex's own failure, in words for the user. The raw message is never shown or logged.
 fn failure(event: &Value) -> &'static str {
     let message = event["message"]
@@ -211,8 +221,8 @@ fn failure(event: &Value) -> &'static str {
         .to_lowercase();
     if message.contains("usage limit") {
         "Codex usage limit reached. Try again later."
-    } else if message.contains("429") || message.contains("too many requests") {
-        "Codex is getting too many requests. Wait a minute, then try again."
+    } else if BUSY.iter().any(|b| message.contains(b)) {
+        "Codex is busy. Wait a minute, then try again."
     } else if message.contains("log in") || message.contains("auth") || message.contains("401") {
         "Sign in to Codex to continue"
     } else if message.contains("network") || message.contains("stream") {
@@ -396,7 +406,7 @@ mod tests {
         );
         assert_eq!(
             parse(busy.as_bytes()),
-            Err("Codex is getting too many requests. Wait a minute, then try again.")
+            Err("Codex is busy. Wait a minute, then try again.")
         );
     }
     #[test]
@@ -454,5 +464,18 @@ mod tests {
                 resets_at: Some(900)
             })
         );
+    }
+    /// Every way OpenAI says there's no room hands the action to the next AI.
+    #[test]
+    fn a_busy_codex_lets_the_next_ai_try() {
+        for said in [
+            "exceeded retry limit, last status: 429 Too Many Requests",
+            "Selected model is at capacity. Please try a different model.",
+            "We're currently experiencing high demand.",
+            "Our servers are currently overloaded.",
+        ] {
+            let words = failure(&json!({"message": said}));
+            assert!(words.contains("is busy") && handover(words), "{said}");
+        }
     }
 }

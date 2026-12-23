@@ -67,7 +67,7 @@ fn live_probe() {
                 let ask = || rewrite(kind, model, &instruction, text, rich, condense, &cancel);
                 // An AI that asks for a pause gets one.
                 let out = match ask() {
-                    Err(e) if e.contains("too many requests") => {
+                    Err(e) if e.contains("is busy") => {
                         thread::sleep(Duration::from_secs(60));
                         ask()
                     }
