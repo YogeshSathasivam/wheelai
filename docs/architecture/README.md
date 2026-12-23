@@ -142,7 +142,9 @@ address the user gives:
   fragment or dot segments; Azure only at `*.openai.azure.com`, `*.services.ai.azure.com` or
   `*.cognitiveservices.azure.com` (sent to its `/openai/v1` API with an `api-key` header);
   Cloudflare as a 32-character account ID turned into its `api.cloudflare.com` address. Each
-  address is kept in the key store next to its key and checked again when read.
+  address is kept in the key store next to its key and checked again when read. Replacing them
+  deletes the old address first and saves the new one last, so a failure in between never leaves
+  the old key with the new address.
 - `api/catalog.rs` lists models: only those that can answer in JSON, cheapest first, and on
   OpenRouter the free ones first. Cloudflare uses a fixed list of Workers AI models that support
   JSON mode, narrowed to those its model search returns. Azure uses the deployment the user named,

@@ -371,11 +371,28 @@ pub fn add_key(
         _ if e == w.missing => "Check the address",
         _ => e,
     })?;
+    let save = || keys::save(kind.id(), key);
     if kind.ask().is_some() {
-        place::save(kind, address, model)?;
+        replace(
+            || place::forget(kind),
+            save,
+            || place::save(kind, address, model),
+        )?
+    } else {
+        save()?
     }
-    keys::save(kind.id(), key)?;
     Ok(account)
+}
+/// Replaces a key and its address. The old address goes first and the new one comes last, so a
+/// step that fails leaves the AI asking for its details, never an old key next to a new address.
+fn replace(
+    forget_address: impl FnOnce() -> Check<()>,
+    save_key: impl FnOnce() -> Check<()>,
+    save_address: impl FnOnce() -> Check<()>,
+) -> Check<()> {
+    forget_address()?;
+    save_key()?;
+    save_address()
 }
 /// The JSON Schema every answer must match.
 fn schema() -> Value {
@@ -521,6 +538,30 @@ mod tests {
     use super::catalog::WORKERS;
     use super::*;
     use crate::RULES;
+    #[test]
+    fn an_old_key_never_meets_a_new_address() {
+        use std::cell::Cell;
+        for failing in 0..=3 {
+            let (key, address, step) = (Cell::new("old"), Cell::new("old"), Cell::new(0));
+            let set = |what: &Cell<&'static str>, to| {
+                step.set(step.get() + 1);
+                if step.get() == failing {
+                    return Err("denied");
+                }
+                what.set(to);
+                Ok(())
+            };
+            let done = replace(
+                || set(&address, "none"),
+                || set(&key, "new"),
+                || set(&address, "new"),
+            );
+            assert_eq!(done.is_err(), failing > 0);
+            let (key, address) = (key.get(), address.get());
+            assert!(address == "none" || address == key, "{key} at {address}");
+            assert!(failing > 0 || address == "new");
+        }
+    }
     #[test]
     fn fixed_messages_hand_over() {
         for kind in Kind::ALL
