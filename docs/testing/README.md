@@ -77,8 +77,8 @@ smallest with `--size 1080x780`. `WHEELAI_PREVIEW=linked` fills the AI page with
 A preview reads your own preferences, but never saves them. On Windows, run the built
 `target\debug\wheelai.exe --snap home.png --scene home` the same way.
 
-The README's pictures are previews too. After changing how the wheel, the Actions page or the
-Insights page looks, run `scripts/readme-images.sh` on a Mac and commit `docs/images/`.
+The README's picture of the wheel is a preview too, in light and dark. After changing how the wheel
+looks, run `scripts/readme-images.sh` on a Mac and commit `docs/images/`.
 
 Debug builds can also render the overlay and play scripted input:
 

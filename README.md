@@ -67,20 +67,6 @@ subscription.
 - **Light on your computer.** With its window closed, WheelAI does next to nothing until you use it.
 - **Automatic updates.** New releases install themselves; restart when WheelAI asks.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/actions-dark.png">
-    <img src="docs/images/actions-light.png" width="760" alt="The Actions page: the wheel beside its seven actions in order, with the library of actions below.">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/insights-dark.png">
-    <img src="docs/images/insights-light.png" width="760" alt="The Insights page with sample numbers: time saved, actions run, a streak calendar and the kinds of text rewritten.">
-  </picture>
-</p>
-
 ## Install
 
 Paste this into Terminal:
