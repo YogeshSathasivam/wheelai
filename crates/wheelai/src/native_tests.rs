@@ -33,7 +33,7 @@ fn frontmost_round_trip() {
         &instruction,
         tx.text(),
         rich.as_ref(),
-        workflow::condense(&action),
+        wheelai_core::condenses(&action),
         &cancel,
     );
     let answer = answer.unwrap();

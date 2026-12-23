@@ -40,12 +40,6 @@ pub enum Stage {
     Updating,
 }
 /// Actions allowed to drop details, as a summary does. They still cannot invent any.
-pub(crate) fn condense(id: &str) -> bool {
-    !matches!(
-        id,
-        "rephrase" | "grammar" | "professional" | "friendly" | "translate"
-    )
-}
 impl State {
     pub fn display(&mut self, mode: Mode) {
         self.present(mode, false)
@@ -314,7 +308,7 @@ impl State {
         let name = self.settings.name(id);
         self.display(Mode::Busy(id.to_string(), name));
         let h = self.handle();
-        let shrink = condense(id);
+        let shrink = wheelai_core::condenses(id);
         // The bubble gave the keyboard back, so the app can now copy its selection, formatting
         // and all. Off the main thread, as an app may take its time.
         let pending = self.pending.take();

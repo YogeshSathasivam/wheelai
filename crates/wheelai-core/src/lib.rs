@@ -87,24 +87,22 @@ fn protected(input: &str) -> std::collections::BTreeSet<String> {
     }
     found
 }
+/// Whether text opens as an AI's own remark does. "Here's" may also open a message, so it counts
+/// only when that line introduces something, as in "Here's the text:".
+fn commentary(text: &str) -> bool {
+    let text = text.trim_start().to_lowercase();
+    let line = text.lines().next().unwrap_or_default();
+    let starts = |any: &[&str]| any.iter().any(|p| line.starts_with(p));
+    starts(&["sure,", "assistant:", "rephrased:"])
+        || starts(&["here is", "here’s", "here's"]) && line.contains(':')
+}
 /// Rejects commentary, invented details and, unless `condense`, lost details.
 pub fn validate_output(source: &str, result: &str, condense: bool) -> Result<(), &'static str> {
     validate_text(result).map_err(|_| "Invalid or oversized response")?;
     if result.trim() == source.trim() {
         return Err("Already looks good. Nothing to change.");
     }
-    if result.contains("```")
-        || [
-            "here is",
-            "here’s",
-            "here's",
-            "sure,",
-            "assistant:",
-            "rephrased:",
-        ]
-        .iter()
-        .any(|prefix| result.trim_start().to_lowercase().starts_with(prefix))
-    {
+    if result.contains("```") || commentary(result) && !commentary(source) {
         return Err("Unexpected commentary");
     }
     // A list's own numbers aren't details: items may merge, split or be numbered by the app.

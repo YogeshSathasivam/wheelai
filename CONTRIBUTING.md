@@ -69,7 +69,8 @@ some text, run an action and undo it.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
   Codex, Copilot, Antigravity or `ant` is started, or how an API is called. WheelAI runs whatever Codex
   is installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
-  wheelai-ai live_probe -- --ignored --nocapture` against it.
+  wheelai-ai live_probe -- --ignored --nocapture` against it, and after changing a built-in
+  prompt, to read what it gives.
 
 ## Adding an AI
 

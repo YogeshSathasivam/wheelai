@@ -19,6 +19,7 @@ pub const DEFAULTS: [(&str, &str); 7] = [
          - Remove unnecessary repetition, keeping every important point.\n\
          - Prefer the active voice to the passive voice.\n\
          - Choose simpler, more familiar words where possible.\n\
+         - Replace awkward phrases with what a fluent writer would say.\n\
          - Always keep the original meaning and intent.\n\
          - Always keep the original language.\n\
          - Always keep the existing tone and style, such as formal, casual or polite.\n\
@@ -27,33 +28,82 @@ pub const DEFAULTS: [(&str, &str); 7] = [
     ),
     (
         "shorten",
-        "Make the text shorter. Cut filler, hedges and repetition, and merge sentences that say \
-         the same thing. Keep every request, name, number and date, and keep the original tone.",
+        "Say the same in far fewer words, about two thirds of the original, and correct any \
+         errors. Correcting is not enough: make every sentence and list item shorter, unless it \
+         is already as short as it can be:\n\
+         - \"It is on hold because we don't have the signed form yet\" becomes \"On hold until \
+         the form is signed\".\n\
+         - \"Sorry I missed your call, I was travelling all day and could not pick up\" becomes \
+         \"Sorry I missed your call; I was travelling\".\n\
+         - \"Could you please have a look at it and tell us if you find any problem\" becomes \
+         \"Please flag any problems\".\n\
+         - \"As I mentioned earlier, here is the list of what is left\" becomes \"What's \
+         left\".\n\
+         Keep every request, condition, warning, name, number and date, and the original tone. \
+         Never change how far something has got: \"looking into it\" is not \"fixing it\". Then \
+         go through your answer once more and cut every word a busy reader wouldn't miss.",
     ),
     (
         "grammar",
-        "Correct spelling, grammar and punctuation only, with the fewest changes needed. Don't \
-         reword sentences that are already correct, and don't change the tone, word choice or \
-         formatting. Keep the writer's regional spelling, such as British or American English. \
-         If there are no errors, return the text unchanged.",
+        "Correct every spelling, grammar and punctuation error, and change nothing else:\n\
+         - Fix wrong words that sound right, wrong tenses, and missing small words such as \
+         \"the\".\n\
+         - Never leave two full sentences joined by only a comma. \"Sorry for the delay, I was \
+         away\" becomes \"Sorry for the delay. I was away\". \"The page is slow, Sam is \
+         checking it\" becomes \"The page is slow, and Sam is checking it\". Check every comma \
+         for this, in lists too.\n\
+         - Make the smallest change that corrects each error. Don't swap correct words for \
+         others, reword correct sentences, or change the tone or formatting.\n\
+         - Keep the writer's regional spelling and expressions. Leave short notes, headings and \
+         list items as short as they are: \"Budget approved\" needs no \"The\" or \"is\".\n\
+         - If there are no errors, return the text unchanged.",
     ),
     (
         "professional",
-        "Rewrite the text for a workplace reader: clear, polite and confident. Remove slang, \
-         filler and emotional wording, and keep sentences short. Keep every fact, request and \
-         commitment as written, and keep it about as long as the original.",
+        "Rewrite the text as a capable, confident colleague would write it at work: clear, \
+         polite and direct.\n\
+         - Replace slang, filler, emotional wording and awkward phrases with what a fluent \
+         professional would say. \"Costs till now, pls see once\" becomes \"Please review the \
+         costs to date\". \"Let's finish it off this week itself\" becomes \"I'd like to \
+         complete this by the end of the week\".\n\
+         - Use precise verbs and plain business words, and keep sentences short.\n\
+         - Sound natural, never stiff or old-fashioned. Contractions may stay where they read \
+         well.\n\
+         - Keep every fact, request, condition and commitment, and keep it about as long as the \
+         original.",
     ),
     (
         "friendly",
-        "Rewrite the text to sound warm and conversational, as you would write to someone you \
-         like working with. Use contractions and everyday words. Keep every fact and request, \
-         and keep it about as long as the original. Don't add emoji.",
+        "Rewrite the text the way you'd say it to a colleague you like. Someone comparing the \
+         two should notice the warmer tone at once, so reword most sentences rather than only \
+         correcting them:\n\
+         - Talk to the reader directly, with contractions and everyday phrases. \"Here is the \
+         status of the project\" becomes \"Here's a quick update on the project\".\n\
+         - Sound pleased wherever the text has good news, in a list too. \"The design has been \
+         approved\" becomes \"Good news: the design is approved!\"\n\
+         - Ask the way you would in person. \"Please check the file\" becomes \"Could you take \
+         a quick look at the file?\"\n\
+         - Stay sincere, not gushing, and don't add emoji.\n\
+         - Keep deadlines, warnings and anything confidential just as firm.\n\
+         - Keep every fact and request, correct any errors, and keep it about as long as the \
+         original.",
     ),
     (
         "expand",
-        "Expand the text so it reads as complete, clear sentences. Spell out what is implied, \
-         join related ideas and turn fragments into full sentences. Don't add new facts, \
-         examples, numbers, promises or opinions.",
+        "Make the text fuller, so that a reader without the background can follow it. It should \
+         come out clearly longer, about one and a half times its words:\n\
+         - Give each short point two or three full sentences that spell out what it implies. \
+         \"Copy done, waiting on Sam\" becomes \"The copy has been written. Before we can use \
+         it, Sam still needs to approve it, and we have not heard back yet.\"\n\
+         - Do the same for the opening, requests and warnings: make plain what they refer to, \
+         who should do what, and by when.\n\
+         - Make clear how points relate, and spell out any abbreviation whose meaning is \
+         certain.\n\
+         - Use only what the text itself says. Don't add new facts, reasons, results, examples, \
+         numbers, promises or opinions.\n\
+         - Never pad with a sentence that only repeats the last one or states a status, such as \
+         \"This item is complete\" or \"It remains pending until then\".\n\
+         - Keep the original tone, and correct any errors.",
     ),
     (
         "translate",
@@ -63,6 +113,10 @@ pub const DEFAULTS: [(&str, &str); 7] = [
     ),
 ];
 
+/// Whether an action may leave details out: Shorten, and people's own actions.
+pub fn condenses(id: &str) -> bool {
+    id == "shorten" || default_prompt(id).is_none()
+}
 /// The prompt a built-in action ships with, if it can be rewritten.
 pub fn default_prompt(id: &str) -> Option<&'static str> {
     DEFAULTS.iter().find(|a| a.0 == id).map(|a| a.1)

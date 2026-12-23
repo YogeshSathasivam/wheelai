@@ -436,15 +436,20 @@ icons existed load unchanged; an icon outside the list fails validation.
 
 **Rewritten prompts.** The seven built-in actions in `wheelai_core::DEFAULTS` can have their
 prompt rewritten in Actions ▸ Library (`prompts.rs`). `DEFAULTS` holds each action's shipped prompt, which says only what to do with the text: `RULES` already says how to
-answer. Rephrase's is a list of editing rules, kept from a text-improver prompt a WheelAI user
+answer. Each asks for one distinct result (Shorten about two thirds of the words, Expand about one
+and a half times, Fix grammar the smallest change), and shows short before-and-after examples,
+since a small model at low effort follows those far better than a description. Keep the examples
+unlike the text you test with. Rephrase's is a list of editing rules, kept from a text-improver prompt a WheelAI user
 shared. Translate's is a template with `{language}`, and a rewritten one must keep `{language}`
-exactly once. The ignored `live_probe` test in `wheelai-ai` runs every default on a few samples
-with a signed-in AI (`WHEELAI_PROBE=codex`). `Preferences::prompts` holds only prompts that
+exactly once. The ignored `live_probe` test in `wheelai-ai` (`probe.rs`) runs every default on a few samples
+with a signed-in AI (`WHEELAI_PROBE=codex`) and prints the answers; `WHEELAI_PROBE_ACTIONS` picks
+actions and `WHEELAI_PROBE_FILE` your own text or HTML. Don't run several at once: Codex turns
+away too many requests. `Preferences::prompts` holds only prompts that
 differ from the default (`set_prompt` forgets one set back to it), so a person who never edits gets improved defaults
 with each release, and the field stays out of the file while empty. `Preferences::instruction`
 reads `prompt(id)`, so a rewritten prompt is the action's instruction everywhere it runs. Only
 that instruction changes: `wheelai-ai` still sends `RULES` around it, and the answer is checked by
-the action's id (`workflow::condense`), not its words. Ids are checked for form only, so a file
+the action's id (`wheelai_core::condenses`: only Shorten and saved actions may leave details out), not its words. Ids are checked for form only, so a file
 from a build that offers another action loads and keeps that prompt unused. Once rewritten, the
 wheel's tag and the Library row show the prompt's first line instead of the shipped one
 (Translate keeps naming its language). The field adds a line on Return and saves on ⌘Return or

@@ -529,3 +529,21 @@ fn a_picture_that_cannot_be_copied_is_never_written_over() {
     assert!(tx.apply(&"Look here".into(), 8).is_err());
     assert_eq!(r.get(), 0)
 }
+
+#[test]
+fn a_message_may_open_with_heres_but_an_ai_remark_may_not() {
+    let source = "this is where we are with the campaign";
+    let check = |out: &str| validate_output(source, out, false);
+    check("Here's a quick update on our campaign.").unwrap();
+    assert!(check("Here's the rewritten text:\nWe are on track.").is_err());
+    assert!(check("Sure, this is where we are.").is_err());
+    // What someone wrote themself isn't a remark.
+    validate_output("sure, heres the plan", "Sure, this is the plan.", false).unwrap();
+}
+#[test]
+fn only_shorten_and_own_actions_may_leave_details_out() {
+    for (id, _) in DEFAULTS {
+        assert_eq!(condenses(id), id == "shorten", "{id}");
+    }
+    assert!(condenses("my-own"));
+}
