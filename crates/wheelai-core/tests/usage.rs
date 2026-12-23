@@ -380,3 +380,33 @@ fn counts_with_apps_save_and_load_back() {
     s.save(&path).unwrap();
     assert_eq!(Stats::load(&path, DAY).unwrap(), s);
 }
+/// Dozens of apps every day for over a year still save: old days forget their apps, nothing else.
+#[test]
+fn heavy_use_for_over_a_year_still_saves() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("usage.json");
+    let last = day_number(DAY).unwrap();
+    let mut s = Stats::new(&day_key(last - 399));
+    let apps: Vec<_> = (0..40)
+        .map(|n| Source::new(&format!("com.example.application-{n}"), "An app"))
+        .collect();
+    for day in last - 399..=last {
+        for app in &apps {
+            let mut r = run("rephrase", Outcome::Replaced, Start::Wheel, 500);
+            r.app = Some(app);
+            s.record(&day_key(day), &r);
+        }
+    }
+    let (total, streak) = (s.total.clone(), s.streak(DAY));
+    assert!(serde_json::to_vec(&s).unwrap().len() as u64 > FILE_MAX);
+    s.save(&path).unwrap();
+    assert!(std::fs::metadata(&path).unwrap().len() < FILE_MAX);
+    let back = Stats::load(&path, DAY).unwrap();
+    assert_eq!(back, s);
+    // Totals, the streak, every day's actions and the last month's apps are all still there.
+    assert_eq!((&back.total, back.streak(DAY)), (&total, streak));
+    assert_eq!(back.days.len(), 400);
+    assert!(back.days.values().all(|d| d.used() == 40));
+    assert_eq!(back.span(DAY, Some(30)).apps.len(), 40);
+    assert!(back.days.values().next().unwrap().apps.is_empty());
+}

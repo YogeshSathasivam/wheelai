@@ -583,3 +583,15 @@ fn a_number_range_may_be_written_another_way_but_not_changed() {
     assert!(!check("due 2026-12-23", "Due 23-12-2026"));
     assert!(!check("we won 4-3", "We won 3 to 4"));
 }
+/// A link to nowhere isn't a missing file: settings behind it may come back, so it's left alone.
+#[cfg(unix)]
+#[test]
+fn a_broken_link_is_refused_and_kept() {
+    let d = tempfile::tempdir().unwrap();
+    let link = d.path().join("prefs");
+    std::os::unix::fs::symlink(d.path().join("gone"), &link).unwrap();
+    assert_eq!(read_capped(&link), Err(ReadError::Unsafe));
+    assert!(Preferences::load(&link).is_err());
+    assert!(link.is_symlink());
+    assert_eq!(read_capped(&d.path().join("nothing")), Ok(None));
+}

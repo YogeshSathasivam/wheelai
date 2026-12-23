@@ -436,14 +436,19 @@ pub fn installed_apps() -> Vec<crate::App> {
     for root in roots.into_iter().flatten() {
         collect_apps(&root, 1, &mut apps)
     }
-    apps.retain(|a| !a.id.is_empty() && !a.id.eq_ignore_ascii_case("app.WheelAI.WheelAI"));
+    listing(apps)
+}
+/// The apps to show: each bundle ID once, however many copies there are and whatever they're
+/// called, keeping the first folder's; sorted by name.
+fn listing(mut apps: Vec<crate::App>) -> Vec<crate::App> {
+    let mut seen = std::collections::HashSet::from(["app.wheelai.wheelai".to_string()]);
+    apps.retain(|a| !a.id.is_empty() && seen.insert(a.id.to_lowercase()));
     apps.sort_by(|a, b| {
         a.name
             .to_lowercase()
             .cmp(&b.name.to_lowercase())
             .then(a.id.cmp(&b.id))
     });
-    apps.dedup_by(|a, b| a.id == b.id);
     apps
 }
 /// The `.app` bundles in `dir`, looking `depth` more folders down but never inside a bundle.
@@ -539,6 +544,24 @@ fn draw_icon(path: &str, px: u32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn two_copies_of_an_app_are_listed_once() {
+        let app = |name: &str, id: &str| crate::App {
+            name: name.into(),
+            id: id.into(),
+            path: format!("/{name}.app"),
+        };
+        let shown = listing(vec![
+            app("Notes", "com.example.notes"),
+            app("Mail", "com.example.mail"),
+            app("Notes copy", "com.example.Notes"),
+            app("Alpha", "com.example.notes"),
+            app("No ID", ""),
+            app("WheelAI", "app.WheelAI.WheelAI"),
+        ]);
+        let names: Vec<_> = shown.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Mail", "Notes"]);
+    }
     #[test]
     fn installed_apps_come_from_the_applications_folders() {
         let started = std::time::Instant::now();

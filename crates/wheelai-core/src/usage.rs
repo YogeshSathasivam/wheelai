@@ -7,7 +7,7 @@
 //! change to it, even an added field, raises [`STATS_VERSION`], so an older WheelAI that meets a
 //! newer file leaves it alone instead of dropping what it doesn't know.
 use super::days::{day_key, day_number};
-use super::files::{ReadError, read_capped, write_atomic};
+use super::files::{FILE_MAX, ReadError, read_capped, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
 
@@ -431,10 +431,37 @@ impl Stats {
         stats.validate().map_err(|_| Unread::Damaged)?;
         Ok(stats)
     }
-    pub fn save(&self, path: &Path) -> Result<(), &'static str> {
+    /// Writes the counts, making room first when they've outgrown the largest file WheelAI
+    /// keeps ([`FILE_MAX`]).
+    pub fn save(&mut self, path: &Path) -> Result<(), &'static str> {
         self.validate()?;
-        let data = serde_json::to_vec(self).map_err(|_| "Invalid usage")?;
+        let bytes = |s: &Self| serde_json::to_vec(s).map_err(|_| "Invalid usage");
+        let mut data = bytes(self)?;
+        if data.len() as u64 > FILE_MAX {
+            self.slim(data.len());
+            data = bytes(self)?;
+        }
         write_atomic(path, &data).map_err(|_| "Couldn't save usage")
+    }
+    /// Brings counts of `size` bytes well under the limit, so it isn't needed again for weeks.
+    /// The oldest days first forget which apps they counted, by far the largest part and only
+    /// shown for the last 30 days; if that isn't enough, the oldest days go. All time stays whole.
+    fn slim(&mut self, size: usize) {
+        let len = |d: &Day| serde_json::to_vec(d).map_or(0, |v| v.len());
+        let mut over = size.saturating_sub(FILE_MAX as usize / 8 * 7);
+        for d in self.days.values_mut() {
+            if over == 0 {
+                return;
+            }
+            let before = len(d);
+            d.apps.clear();
+            over = over.saturating_sub(before - len(d))
+        }
+        while over > 0
+            && let Some((_, d)) = self.days.pop_first()
+        {
+            over = over.saturating_sub(len(&d))
+        }
     }
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.version != STATS_VERSION

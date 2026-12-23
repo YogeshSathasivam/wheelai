@@ -5,6 +5,7 @@
 //! version. Every step fails closed: anything unexpected leaves the installed app alone.
 use super::*;
 use crate::workflow::Stage;
+use std::sync::atomic::Ordering;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 mod progress;
 #[cfg(windows)]
@@ -279,8 +280,50 @@ fn supported() -> bool {
     #[cfg(not(any(target_os = "macos", windows)))]
     false
 }
+/// Raised as WheelAI quits: a download stops, and an update not in place yet is given up.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+fn quitting() -> bool {
+    QUITTING.load(Ordering::Acquire)
+}
+/// Held while an update's hidden folder is beside the app.
+#[cfg(target_os = "macos")]
+static STAGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(target_os = "macos")]
+const STAGED: &str = ".WheelAI-update-";
+/// Stops an update as WheelAI quits, and waits up to two seconds for its folder to go. Past
+/// that, the next launch clears it (`tidy`).
+pub fn stop() {
+    QUITTING.store(true, Ordering::Release);
+    #[cfg(target_os = "macos")]
+    for _ in 0..200 {
+        if !matches!(STAGE.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10))
+    }
+}
+/// Deletes the hidden folders updates left in `folder` when WheelAI was ended partway.
+#[cfg(target_os = "macos")]
+fn sweep(folder: &Path) {
+    let Ok(_free) = STAGE.try_lock() else { return };
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        // A link isn't a folder here, so nothing outside is ever touched.
+        if entry.file_name().to_string_lossy().starts_with(STAGED)
+            && entry.file_type().is_ok_and(|t| t.is_dir())
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
 /// Clears an update staged by an earlier run of WheelAI.
 pub fn tidy() {
+    #[cfg(target_os = "macos")]
+    if supported()
+        && let Some(folder) = bundle().as_deref().and_then(Path::parent)
+    {
+        sweep(folder)
+    }
     #[cfg(windows)]
     if supported() {
         win::tidy()
@@ -359,24 +402,28 @@ fn install(
     const MISSING: &str = "The latest release has no macOS download yet.";
     let (zip_url, size) = asset(&zip_name).ok_or(MISSING)?;
     let (sum_url, _) = asset(&format!("{zip_name}.sha256")).ok_or(MISSING)?;
+    let signer = signer(app)?;
+    const DOWNLOAD: &str = "The update didn't download. WheelAI will try again later.";
+    let sums = fetch(&sum_url).map_err(|_| DOWNLOAD)?;
 
+    // Declared before the folder, so it's let go of only once the folder is gone.
+    let _staged = STAGE.lock().map_err(|_| DOWNLOAD)?;
     // Stage beside the app so the final swap is a rename on one volume.
     let parent = app.parent().ok_or("WheelAI isn't installed in a folder")?;
     let stage = tempfile::Builder::new()
-        .prefix(".WheelAI-update-")
+        .prefix(STAGED)
         .tempdir_in(parent)
         .map_err(|_| "Can't write to the folder WheelAI is installed in.")?;
     let zip = stage.path().join(&zip_name);
-    const DOWNLOAD: &str = "The update didn't download. WheelAI will try again later.";
     progress::watch(
         curl(&zip_url, progress::PATIENT).arg("-o").arg(&zip),
         &zip,
         size,
         &|percent| tell(Update::Downloading(version.clone(), percent)),
+        &quitting,
     )
     .map_err(|_| DOWNLOAD)?;
     tell(Update::Installing(version.clone()));
-    let sums = fetch(&sum_url).map_err(|_| DOWNLOAD)?;
     let want = String::from_utf8_lossy(&sums)
         .split_whitespace()
         .next()
@@ -405,10 +452,13 @@ fn install(
     {
         return Err(FOREIGN);
     }
-    verify(app, &new)?;
+    verify(&new, signer.as_deref())?;
 
     // Swap: move the running app aside, put the new one in its place, and roll back on failure.
     // The running process keeps its open executable until the restart.
+    if quitting() {
+        return Err(DOWNLOAD);
+    }
     let old = stage.path().join("previous.app");
     std::fs::rename(app, &old).map_err(|_| "Can't replace WheelAI in its folder.")?;
     if std::fs::rename(&new, app).is_err() {
@@ -418,40 +468,41 @@ fn install(
     Ok(Some(version))
 }
 
-/// The update must pass `codesign`. When the installed app is signed with a certificate, the
-/// update must also satisfy the installed app's designated requirement, so only builds signed
-/// with the same certificate replace it. Ad hoc builds rely on HTTPS and the SHA-256.
+/// The signing rule of the installed app that updates must meet, or `None` for an ad hoc build,
+/// which has no certificate and relies on HTTPS and the SHA-256. A signature that can't be read
+/// stops the update: it can't be told which of the two it is.
 #[cfg(target_os = "macos")]
-fn verify(app: &Path, new: &Path) -> Result<(), &'static str> {
-    const UNSIGNED: &str = "The update isn't signed by WheelAI, so it wasn't installed.";
-    tool(
-        Command::new("/usr/bin/codesign")
-            .args(["--verify", "--deep", "--strict"])
-            .arg(new),
-    )
-    .ok_or(UNSIGNED)?;
+fn signer(app: &Path) -> Result<Option<String>, &'static str> {
+    const UNREADABLE: &str = "WheelAI couldn't read its own signature, so it didn't update. Reinstall WheelAI to get updates again.";
     let out = Command::new("/usr/bin/codesign")
         .args(["-d", "-r-"])
         .arg(app)
         .output()
-        .map_err(|_| UNSIGNED)?;
-    let text =
-        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
-    let requirement = text
+        .ok()
+        .filter(|out| out.status.success())
+        .ok_or(UNREADABLE)?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    // `codesign` puts "# " before a rule it worked out itself, as for an ad hoc build.
+    let rule = text
         .lines()
-        .find_map(|l| l.trim().strip_prefix("designated => "))
-        .map(str::to_string);
-    match requirement {
-        Some(r) if r.contains("certificate") => {
-            let test = format!("={r}");
-            tool(
-                Command::new("/usr/bin/codesign")
-                    .args(["--verify", "-R", &test])
-                    .arg(new),
-            )
-            .ok_or(UNSIGNED)
-        }
-        _ => Ok(()),
+        .find_map(|l| l.trim_start_matches("# ").strip_prefix("designated => "));
+    match rule {
+        Some(r) if r.contains("certificate") => Ok(Some(r.into())),
+        Some(r) if r.starts_with("cdhash ") => Ok(None),
+        _ => Err(UNREADABLE),
+    }
+}
+/// The update must pass `codesign` and, when the installed app is signed with a certificate,
+/// meet its rule (`signer`), so only builds signed with the same certificate replace it.
+#[cfg(target_os = "macos")]
+fn verify(new: &Path, signer: Option<&str>) -> Result<(), &'static str> {
+    const UNSIGNED: &str = "The update isn't signed by WheelAI, so it wasn't installed.";
+    let check =
+        |args: &[&str]| tool(Command::new("/usr/bin/codesign").args(args).arg(new)).ok_or(UNSIGNED);
+    check(&["--verify", "--deep", "--strict"])?;
+    match signer {
+        Some(rule) => check(&["--verify", "-R", &format!("={rule}")]),
+        None => Ok(()),
     }
 }
 
@@ -617,9 +668,46 @@ mod tests {
         );
         assert_eq!(*said.borrow(), ["download 0.2.0", "install 0.2.0"]);
         assert_eq!(read(), "0.2.0");
+        // As WheelAI quits, an update gives up before it's in place.
+        QUITTING.store(true, Ordering::Release);
+        let given_up = install(&feed, &prefix, &installed, "0.1.0");
+        QUITTING.store(false, Ordering::Release);
+        assert_eq!(
+            given_up,
+            Err("The update didn't download. WheelAI will try again later.")
+        );
+        assert_eq!(read(), "0.2.0");
+        // An installed app whose signature can't be read stops before anything is downloaded.
+        let sealed = installed.join("Contents/_CodeSignature");
+        std::fs::rename(&sealed, root.join("aside")).unwrap();
+        std::fs::write(installed.join("Contents/MacOS/wheelai"), "0.2.0").unwrap();
+        let unread = install(&feed, &prefix, &installed, "0.1.0").unwrap_err();
+        assert!(unread.starts_with("WheelAI couldn't read its own signature"));
+        assert!(said.borrow().is_empty());
         // Nothing is left beside the app.
         let left: Vec<_> = std::fs::read_dir(root.join("Apps")).unwrap().collect();
         assert_eq!(left.len(), 1);
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn folders_left_by_an_update_are_cleared_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        for name in [".WheelAI-update-a1/unpacked", "WheelAI.app", "Kept/file"] {
+            std::fs::create_dir_all(at(name)).unwrap()
+        }
+        std::os::unix::fs::symlink(at("Kept"), at(".WheelAI-update-link")).unwrap();
+        // Another test's update may hold the folder for a moment.
+        for _ in 0..100 {
+            sweep(dir.path());
+            if !at(".WheelAI-update-a1").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100))
+        }
+        assert!(!at(".WheelAI-update-a1").exists());
+        assert!(at("WheelAI.app").exists() && at("Kept/file").exists());
+        assert!(at(".WheelAI-update-link").is_symlink());
     }
 
     /// Downloads the latest release for real and installs it over a stand-in in a temporary
@@ -634,9 +722,14 @@ mod tests {
         std::fs::write(
             app.join("Contents/Info.plist"),
             "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>\
-             <key>CFBundleIdentifier</key><string>app.WheelAI.WheelAI</string></dict></plist>",
+             <key>CFBundleIdentifier</key><string>app.WheelAI.WheelAI</string>\
+             <key>CFBundleExecutable</key><string>wheelai</string></dict></plist>",
         )
         .unwrap();
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/wheelai")).unwrap();
+        let mut sign = Command::new("/usr/bin/codesign");
+        tool(sign.args(["--force", "-s", "-"]).arg(&app)).unwrap();
         let feed = format!("https://api.github.com/repos/{REPO}/releases/latest");
         let prefix = format!("https://github.com/{REPO}/releases/download/");
         let start = std::time::Instant::now();

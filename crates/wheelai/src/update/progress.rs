@@ -28,11 +28,13 @@ fn percent(len: u64, size: Option<u64>) -> Option<u8> {
 }
 
 /// Runs `curl`, which writes `to`, and tells `tell` each time its percentage of `size` goes up.
+/// Once `stop` says so, `curl` ends too.
 pub fn watch(
     curl: &mut Command,
     to: &Path,
     size: Option<u64>,
     tell: &dyn Fn(Option<u8>),
+    stop: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
     let mut child = curl
         .stdin(Stdio::null())
@@ -45,8 +47,8 @@ pub fn watch(
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success().then_some(()).ok_or(()),
-            Ok(None) => {}
-            Err(_) => {
+            Ok(None) if !stop() => {}
+            _ => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(());
@@ -85,7 +87,7 @@ mod tests {
             let said = std::cell::RefCell::new(vec![]);
             let mut c = Command::new("/bin/sh");
             c.args(["-c", script]).arg(&to);
-            let done = watch(&mut c, &to, size, &|p| said.borrow_mut().push(p));
+            let done = watch(&mut c, &to, size, &|p| said.borrow_mut().push(p), &|| false);
             (done, said.into_inner())
         };
         let script = "printf 12345 >\"$0\"; sleep 0.6; printf 12 >\"$0\"; sleep 0.6; \
@@ -95,5 +97,9 @@ mod tests {
         assert_eq!(said, [Some(0), Some(50), Some(80)]);
         assert_eq!(run(script, None), (Ok(()), vec![None]));
         assert_eq!(run("exit 1", Some(10)).0, Err(()));
+        let start = std::time::Instant::now();
+        let mut slow = Command::new("/bin/sleep");
+        assert_eq!(watch(slow.arg("20"), &to, None, &|_| {}, &|| true), Err(()));
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 }

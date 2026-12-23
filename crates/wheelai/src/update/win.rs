@@ -126,6 +126,7 @@ fn download(
         &zip,
         size,
         &|percent| tell(Update::Downloading(version.clone(), percent)),
+        &super::quitting,
     );
     let result = fetched.map_err(|_| DOWNLOAD).and_then(|()| {
         tell(Update::Installing(version.clone()));

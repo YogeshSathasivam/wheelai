@@ -283,6 +283,7 @@ impl State {
         self.cancel();
         self.save_usage(true);
         self.save_history();
+        update::stop();
         ai::shutdown();
         self.finish_update()
     }

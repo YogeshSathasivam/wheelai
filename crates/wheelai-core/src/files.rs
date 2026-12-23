@@ -1,6 +1,10 @@
 //! Reading and writing WheelAI's own JSON files (preferences, usage and history) safely: never
 //! through a link, never more than 1 MiB, and replaced whole or not at all.
-use std::{fs, io::Write, path::Path};
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::Path,
+};
 
 /// The largest file WheelAI reads or writes.
 pub const FILE_MAX: u64 = 1_048_576;
@@ -14,10 +18,12 @@ pub enum ReadError {
 }
 /// The file's bytes, or `None` when there's no file yet.
 pub fn read_capped(path: &Path) -> Result<Option<Vec<u8>>, ReadError> {
-    if !path.try_exists().map_err(|_| ReadError::Unreadable)? {
-        return Ok(None);
-    }
-    let meta = fs::symlink_metadata(path).map_err(|_| ReadError::Unreadable)?;
+    // Of the path itself, not what it points to: a broken link is a link, not a missing file.
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(ReadError::Unreadable),
+    };
     if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > FILE_MAX {
         return Err(ReadError::Unsafe);
     }
