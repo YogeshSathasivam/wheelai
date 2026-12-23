@@ -5,10 +5,7 @@
 //! `account/read` and `account/rateLimits/read`.
 use super::*;
 use serde_json::json;
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::{path::PathBuf, sync::Arc};
 
 /// Enabled features this build keeps. Every other enabled feature is turned off per request.
 const KEEP: [&str; 2] = ["enable_request_compression", "fast_mode"];
@@ -20,62 +17,52 @@ const SANDBOX: [&str; 2] = ["-c", "windows.sandbox=\"mxc\""];
 #[cfg(not(windows))]
 const SANDBOX: [&str; 0] = [];
 
-fn binary() -> Check<PathBuf> {
+/// The Codex on this computer, not checked yet.
+fn installed() -> Check<app::Build> {
     #[cfg(target_os = "macos")]
-    {
+    let places = {
         let home = std::env::var_os("HOME").ok_or("Home unavailable")?;
-        let path = [
+        [
             PathBuf::from(home).join(".local/bin/codex"),
             "/Applications/Codex.app/Contents/Resources/codex".into(),
             "/opt/homebrew/bin/codex".into(),
         ]
-        .into_iter()
-        .find_map(|p| p.canonicalize().ok())
-        .ok_or("Install the Codex CLI")?;
-        if signed(&path, "2DC432GLL2", "codex") {
-            return Ok(path);
-        }
-        Err("Codex signature verification failed")
-    }
+    };
     #[cfg(windows)]
-    {
+    let places = {
         if !crate::win::mxc() {
             return Err("Codex needs Windows 11 24H2 or later");
         }
         let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
         // OpenAI's installer, then WinGet's link to its portable package.
-        let path = [
+        [
             local.join(r"Programs\OpenAI\Codex\bin\codex.exe"),
             local.join(r"Microsoft\WinGet\Links\codex.exe"),
         ]
-        .into_iter()
-        .find_map(|p| p.canonicalize().ok())
-        .ok_or("Install the Codex CLI")?;
-        if crate::win::signed(&path, "OpenAI OpCo, LLC")? {
-            return Ok(path);
-        }
-        Err("Codex signature verification failed")
-    }
+    };
     #[cfg(not(any(target_os = "macos", windows)))]
-    Err("Provider blocked pending native signature verification")
+    let places: [PathBuf; 0] = [];
+    app::find(places).ok_or("Install the Codex CLI")
 }
 
 struct Provider {
     executable: PathBuf,
     disabled: Vec<String>,
 }
-/// Verified once per launch; a failure is retried on the next request.
-static PROVIDER: Mutex<Option<Arc<Provider>>> = Mutex::new(None);
+static PROVIDER: app::Checked<Provider> = app::Checked::new();
 
 fn provider(cancel: &AtomicBool) -> Check<Arc<Provider>> {
-    if let Some(p) = PROVIDER.lock().map_err(|_| "Provider unavailable")?.clone() {
-        return Ok(p);
+    PROVIDER.get(installed()?, |path| check(path, cancel))
+}
+/// Checks a build's signature and reads the features to switch off in it.
+fn check(executable: &Path, cancel: &AtomicBool) -> Check<Provider> {
+    if !made_by(executable, ("2DC432GLL2", "codex"), "OpenAI OpCo, LLC")? {
+        return Err("Codex signature verification failed");
     }
-    let executable = binary()?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
     // Any release runs: what keeps it safe is reading its own feature list and switching off
     // everything enabled, so a feature added later is off too.
-    let probe = Session::new(&executable, 15, cancel)?;
+    let probe = Session::new(executable, 15, cancel)?;
     let (ok, list) = probe.invoke(
         dir.path(),
         &[&SANDBOX[..], &["features", "list"]].concat(),
@@ -88,12 +75,10 @@ fn provider(cancel: &AtomicBool) -> Check<Arc<Provider>> {
             "Cannot read Codex features"
         });
     }
-    let p = Arc::new(Provider {
+    Ok(Provider {
         disabled: features(&list)?,
-        executable,
-    });
-    *PROVIDER.lock().map_err(|_| "Provider unavailable")? = Some(p.clone());
-    Ok(p)
+        executable: executable.into(),
+    })
 }
 /// Names of enabled features to switch off. Fails closed on any line it cannot read.
 fn features(raw: &[u8]) -> Check<Vec<String>> {

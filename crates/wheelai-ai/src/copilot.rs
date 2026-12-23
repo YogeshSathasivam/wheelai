@@ -7,10 +7,7 @@
 //! (`acp`), which keeps `copilot --acp` warm and also lists the models.
 use super::*;
 use serde_json::json;
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::{path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 
 /// The release line this build was tested against.
@@ -63,25 +60,19 @@ fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     })
 }
 
-fn binary() -> Check<PathBuf> {
+/// The Copilot on this computer, not checked yet.
+fn installed() -> Check<app::Build> {
     #[cfg(target_os = "macos")]
-    {
+    let places = {
         let home = std::env::var_os("HOME").ok_or("Home unavailable")?;
-        let path = [
+        [
             PathBuf::from(home).join(".local/bin/copilot"),
             "/opt/homebrew/bin/copilot".into(),
             "/usr/local/bin/copilot".into(),
         ]
-        .into_iter()
-        .find_map(|p| p.canonicalize().ok())
-        .ok_or("Install the GitHub Copilot CLI")?;
-        if signed(&path, "VEKTX9H2N7", "copilot") {
-            return Ok(path);
-        }
-        Err("Copilot signature verification failed")
-    }
+    };
     #[cfg(windows)]
-    {
+    let places = {
         let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
         // WinGet's per-user and per-machine installs, then its link.
         let mut places = vec![local.join(r"GitHubCopilotCLI\copilot.exe")];
@@ -89,32 +80,28 @@ fn binary() -> Check<PathBuf> {
             places.push(PathBuf::from(programs).join(r"GitHubCopilotCLI\copilot.exe"))
         }
         places.push(local.join(r"Microsoft\WinGet\Links\copilot.exe"));
-        let path = places
-            .into_iter()
-            .find_map(|p| p.canonicalize().ok())
-            .ok_or("Install the GitHub Copilot CLI")?;
-        if crate::win::signed(&path, "GitHub, Inc.")? {
-            return Ok(path);
-        }
-        Err("Copilot signature verification failed")
-    }
+        places
+    };
     #[cfg(not(any(target_os = "macos", windows)))]
-    Err("Provider blocked pending native signature verification")
+    let places: [PathBuf; 0] = [];
+    app::find(places).ok_or("Install the GitHub Copilot CLI")
 }
-/// Verified once per launch; a failure is retried on the next request.
-static EXECUTABLE: Mutex<Option<Arc<PathBuf>>> = Mutex::new(None);
+/// Checks that a build is GitHub's own.
+fn genuine(path: &Path) -> Check<()> {
+    made_by(path, ("VEKTX9H2N7", "copilot"), "GitHub, Inc.")?
+        .then_some(())
+        .ok_or("Copilot signature verification failed")
+}
+static EXECUTABLE: app::Checked<PathBuf> = app::Checked::new();
 
-pub(crate) fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
-    if let Some(p) = EXECUTABLE
-        .lock()
-        .map_err(|_| "Provider unavailable")?
-        .clone()
-    {
-        return Ok(p);
-    }
-    let path = binary()?;
+fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
+    EXECUTABLE.get(installed()?, |path| check(path, cancel))
+}
+/// Checks a build's signature and version.
+fn check(path: &Path, cancel: &AtomicBool) -> Check<PathBuf> {
+    genuine(path)?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (_, version) = session(&path, 15, cancel, dir.path())?.invoke(
+    let (_, version) = session(path, 15, cancel, dir.path())?.invoke(
         dir.path(),
         &["--version", "--no-auto-update"],
         "",
@@ -122,9 +109,7 @@ pub(crate) fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
     if !version.starts_with(TESTED.as_bytes()) {
         return Err("Copilot version outside the tested range");
     }
-    let p = Arc::new(path);
-    *EXECUTABLE.lock().map_err(|_| "Provider unavailable")? = Some(p.clone());
-    Ok(p)
+    Ok(path.into())
 }
 fn session<'a>(
     path: &'a Path,
@@ -254,7 +239,8 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
 }
 
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
-    let path = binary()?;
+    let path = installed()?.path;
+    genuine(&path)?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
     let (ok, _) = Session::new(&path, 300, cancel)?
         .signing_in()

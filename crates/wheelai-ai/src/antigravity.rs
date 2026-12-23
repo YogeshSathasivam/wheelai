@@ -10,10 +10,7 @@
 //! a process runs one action and is then replaced, its folder deleted.
 use super::*;
 use serde_json::json;
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::{path::PathBuf, sync::Arc};
 
 /// The release line this build was tested against.
 const TESTED: &str = "1.";
@@ -75,60 +72,37 @@ fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     })
 }
 
-fn binary() -> Check<PathBuf> {
+/// The Antigravity on this computer, not checked yet.
+fn installed() -> Check<app::Build> {
     #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var_os("HOME").ok_or("Home unavailable")?;
-        let path = PathBuf::from(home)
-            .join(".local/bin/agy")
-            .canonicalize()
-            .map_err(|_| "Install the Antigravity CLI")?;
-        if signed(&path, TEAM, IDENTIFIER) {
-            return Ok(path);
-        }
-        Err("Antigravity signature verification failed")
-    }
+    let place = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/agy"));
     #[cfg(windows)]
-    {
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
-        let path = local
-            .join(r"agy\bin\agy.exe")
-            .canonicalize()
-            .map_err(|_| "Install the Antigravity CLI")?;
-        if crate::win::signed(&path, "Google LLC")? {
-            return Ok(path);
-        }
-        Err("Antigravity signature verification failed")
-    }
+    let place = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join(r"agy\bin\agy.exe"));
     #[cfg(not(any(target_os = "macos", windows)))]
-    Err("Provider blocked pending native signature verification")
+    let place: Option<PathBuf> = None;
+    app::find(place).ok_or("Install the Antigravity CLI")
 }
-/// Google's Apple Developer ID and the CLI's code-signing identifier, read from Google's own
-/// builds for Apple silicon and Intel Macs.
-#[cfg(target_os = "macos")]
-const TEAM: &str = "EQHXZ8M8AV";
-#[cfg(target_os = "macos")]
-const IDENTIFIER: &str = "cli";
-/// Verified once per launch; a failure is retried on the next request.
-static EXECUTABLE: Mutex<Option<Arc<PathBuf>>> = Mutex::new(None);
+/// Checks that a build is Google's own, by the Apple Developer ID and code-signing identifier
+/// read from Google's builds for Apple silicon and Intel Macs.
+fn genuine(path: &Path) -> Check<()> {
+    made_by(path, ("EQHXZ8M8AV", "cli"), "Google LLC")?
+        .then_some(())
+        .ok_or("Antigravity signature verification failed")
+}
+static EXECUTABLE: app::Checked<PathBuf> = app::Checked::new();
 
 fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
-    if let Some(p) = EXECUTABLE
-        .lock()
-        .map_err(|_| "Provider unavailable")?
-        .clone()
-    {
-        return Ok(p);
-    }
-    let path = binary()?;
+    EXECUTABLE.get(installed()?, |path| check(path, cancel))
+}
+/// Checks a build's signature and version.
+fn check(path: &Path, cancel: &AtomicBool) -> Check<PathBuf> {
+    genuine(path)?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
-    let (_, version) = Session::new(&path, 15, cancel)?.invoke(dir.path(), &["--version"], "")?;
+    let (_, version) = Session::new(path, 15, cancel)?.invoke(dir.path(), &["--version"], "")?;
     if !version.starts_with(TESTED.as_bytes()) {
         return Err("Antigravity version outside the tested range");
     }
-    let p = Arc::new(path);
-    *EXECUTABLE.lock().map_err(|_| "Provider unavailable")? = Some(p.clone());
-    Ok(p)
+    Ok(path.into())
 }
 
 pub fn account(cancel: &AtomicBool) -> Check<Account> {
@@ -182,7 +156,8 @@ fn catalog(reply: &Value) -> Check<Account> {
 }
 
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
-    let path = binary()?;
+    let path = installed()?.path;
+    genuine(&path)?;
     let dir = tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?;
     let (ok, _) =
         Session::new(&path, 300, cancel)?

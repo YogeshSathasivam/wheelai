@@ -12,6 +12,7 @@ mod acp;
 mod ant;
 mod antigravity;
 mod api;
+mod app;
 mod codex;
 mod copilot;
 mod keys;
@@ -566,6 +567,21 @@ fn stop(child: &mut Proc) {
     child.job.stop();
     let _ = child.kill();
     let _ = child.wait();
+}
+/// Whether an executable is its maker's own build: signed with the Developer ID `team` as
+/// `identifier` on macOS, or by `publisher` on Windows.
+#[allow(unused_variables)]
+fn made_by(path: &Path, (team, identifier): (&str, &str), publisher: &str) -> Check<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        Ok(signed(path, team, identifier))
+    }
+    #[cfg(windows)]
+    {
+        win::signed(path, publisher)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    Err("Provider blocked pending native signature verification")
 }
 /// Checks a provider executable's Developer ID signature.
 #[cfg(target_os = "macos")]

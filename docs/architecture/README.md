@@ -79,7 +79,10 @@ costs (`Billing`), who sees the text and where to get a key. Adding an AI starts
 [CONTRIBUTING](../../CONTRIBUTING.md#adding-an-ai).
 
 **Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never reads their
-credential files:
+credential files. `app.rs` finds each app again for every use and remembers its signature and
+version checks only for that build (its real path, size and dates), so an app that updates while
+WheelAI is open is checked again before it runs. An app that's gone or can't be used hands the
+action to the next AI.
 
 - **Codex:** OpenAI's signed `codex` CLI, any version, in a temporary folder. WheelAI reads its
   `features list` and switches off everything enabled, so features a later release adds are off
