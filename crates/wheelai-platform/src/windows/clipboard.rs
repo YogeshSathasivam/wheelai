@@ -320,9 +320,9 @@ mod tests {
         assert!(data[..at("EndHTML:")].ends_with(b"</html>"));
         assert!(unwrap(&data).unwrap().contains("வணக்கம் 👋"));
         // Only the copied part, as some apps give it.
-        let part = "Version:0.9\r\nStartHTML:-1\r\nEndHTML:-1\r\nStartFragment:0000000081\r\n\
-                    EndFragment:0000000089\r\n";
-        let part = format!("{part}{}<b>x</b>", " ".repeat(81 - part.len()));
+        let part = "Version:0.9\r\nStartHTML:-1\r\nEndHTML:-1\r\nStartFragment:0000000100\r\n\
+                    EndFragment:0000000108\r\n";
+        let part = format!("{part}{}<b>x</b>", " ".repeat(100 - part.len()));
         assert_eq!(unwrap(part.as_bytes()).as_deref(), Some("<b>x</b>"));
         // Offsets past the end, backwards or missing.
         assert!(unwrap(b"StartHTML:900\r\nEndHTML:950\r\n<b>x</b>").is_none());
