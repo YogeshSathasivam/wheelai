@@ -1,0 +1,1 @@
+{"version":1,"next":3,"items":[{"id":2,"at":1800000000000,"action":"rephrase","name":"Rephrase","app":"com.tinyspeck.slackmacgap","app_name":"Slack","text":"Could we talk tomorrow?","placed":true},{"id":1,"at":1799990000000,"action":"shorten","name":"Shorten","text":"Three things we agreed","html":"<b>Three</b> things we agreed","placed":false}]}

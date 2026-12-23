@@ -1,5 +1,7 @@
 use super::files::{ReadError, WriteError, read_capped, write_atomic};
-use super::{ACTIONS, LANGUAGE, OLD_WAY_S, check_prompt, default_prompt, tidy_prompt};
+use super::{
+    ACTIONS, HISTORY_DAYS, LANGUAGE, OLD_WAY_S, check_prompt, default_prompt, tidy_prompt,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -127,6 +129,15 @@ pub struct Preferences {
     /// Whether WheelAI shows in the menu bar or system tray. Left out of the file while it does.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub menu_icon: bool,
+    /// Keep results on this computer for the History page. Left out of the file while on.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub keep_history: bool,
+    /// How many days they're kept: one of [`HISTORY_DAYS`]. Left out of the file while it's 30.
+    #[serde(default = "month", skip_serializing_if = "is_month")]
+    pub history_days: u64,
+    /// Whether Home still has to say that results are kept. Left out of the file until it has.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub history_note: bool,
 }
 fn yes() -> bool {
     true
@@ -154,6 +165,12 @@ fn old_way() -> u64 {
 }
 fn is_old_way(s: &u64) -> bool {
     *s == OLD_WAY_S
+}
+fn month() -> u64 {
+    30
+}
+fn is_month(days: &u64) -> bool {
+    *days == month()
 }
 /// One AI in the ordered list and the model chosen for it.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -236,6 +253,9 @@ impl Default for Preferences {
             count_apps: true,
             old_way_s: OLD_WAY_S,
             menu_icon: true,
+            keep_history: true,
+            history_days: month(),
+            history_note: true,
         }
     }
 }
@@ -383,6 +403,7 @@ impl Preferences {
             || !self.old_way_s.is_multiple_of(5)
             || !matches!(self.appearance.as_str(), "System" | "Dark" | "Light")
             || !matches!(self.personality.as_str(), "Lively" | "Calm" | "Minimal")
+            || !HISTORY_DAYS.contains(&self.history_days)
             || !SIDES.contains(&self.bubble.as_str())
             || (!self.language.is_empty() && !language(&self.language))
             || self.recent_languages.len() > 4
