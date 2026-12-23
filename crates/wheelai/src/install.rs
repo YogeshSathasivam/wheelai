@@ -221,7 +221,6 @@ fn command(p: Paint, way: &str, line: &'static str) -> El {
 }
 /// Under a provider WheelAI can't find: how to install it, and that WheelAI is watching for it.
 pub fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
-    let docs = setup.docs;
     let mut c = col()
         .key(format!("setup-{}", kind.id()))
         .transition(rise())
@@ -243,18 +242,12 @@ pub fn instructions(p: Paint, kind: Kind, setup: Setup) -> El {
                     .grow(1.)
                     .shrink(),
             )
-            .child(
-                text("Other ways to install")
-                    .font(LABEL)
-                    .color(p.accent_text)
-                    .role("link")
-                    .label(format!("Other ways to install {}", kind.name()))
-                    .focusable(true)
-                    .press_scale(0.97)
-                    .on_press(move |_: &mut State, tx: &mut Tx| {
-                        let _ = tx.open_url(docs);
-                    }),
-            ),
+            .child(web_link(
+                p,
+                "Other ways to install",
+                format!("Other ways to install {}", kind.name()),
+                setup.docs,
+            )),
     )
 }
 /// An app release outside the tested line; say so plainly. Codex runs any release.

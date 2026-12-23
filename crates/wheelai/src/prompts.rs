@@ -2,7 +2,7 @@
 //! action's instruction changes; WheelAI's rules and its checks on every answer stay.
 use super::*;
 use crate::ui::*;
-use rune::{El, Tx, col, el, row, text_input};
+use rune::{El, Tx, col, el, row};
 
 /// The pen that opens a built-in action's prompt, or closes it when it's open.
 pub fn pen(s: &State, p: Paint, id: &str, name: &str) -> El {
@@ -30,20 +30,15 @@ pub fn pen(s: &State, p: Paint, id: &str, name: &str) -> El {
 /// The open prompt: its field, the default to compare with, and Save, Cancel and Restore default.
 pub fn editor(s: &State, p: Paint, id: &str, name: &str) -> El {
     let default = wheelai_core::default_prompt(id).unwrap_or_default();
-    let field = text_input(&s.prompt_text, BODY.lh(20.))
-        .key("prompt-text")
-        .label(format!("{name} prompt"))
-        .color(p.t.text)
-        .padding(10.)
-        .min_h(72.)
-        .radius(8.)
-        .fill(p.t.control_track)
-        .border(1., p.edge())
-        .focus_border(p.accent)
-        // Return adds a line; ⌘Return or Ctrl+Enter saves, and Return still confirms an IME word.
-        .return_inserts_newline(true)
-        .on_submit(|s: &mut State, _: &mut Tx| s.save_prompt())
-        .on_edit(|s: &mut State| &mut s.prompt_text);
+    let field = instruction(
+        p,
+        "prompt-text",
+        &s.prompt_text,
+        format!("{name} prompt"),
+        |s| &mut s.prompt_text,
+        State::save_prompt,
+    )
+    .min_h(72.);
     let mut hints = col().gap(2.).child(note(p, format!("Default: {default}")));
     if id == "translate" {
         hints = hints.child(note(p, "{language} becomes the language you pick."))
@@ -101,6 +96,10 @@ impl State {
             self.status = e.into();
             return;
         }
+        self.keep_prompt(p)
+    }
+    /// Saves preferences with a prompt changed, and closes the editor once they're kept.
+    fn keep_prompt(&mut self, p: Preferences) {
         match self.commit(p) {
             Ok(()) => {
                 self.status = "Saved".into();
@@ -114,11 +113,8 @@ impl State {
         let Some(id) = self.prompt_for.clone() else {
             return;
         };
-        self.change(|p| {
-            p.prompts.remove(&id);
-        });
-        if self.status == "Saved" {
-            self.close_prompt()
-        }
+        let mut p = self.settings.clone();
+        p.prompts.remove(&id);
+        self.keep_prompt(p)
     }
 }

@@ -2,7 +2,7 @@
 //! page is open. The wheel's Add opens it too, with the action set to go on the wheel.
 use super::*;
 use crate::ui::*;
-use rune::{Color, El, Tx, col, el, icon, row, text, text_input};
+use rune::{Color, El, col, el, icon, row};
 use wheelai_core::WHEEL_MAX;
 
 /// Where the dialog was opened from.
@@ -166,38 +166,23 @@ pub fn dialog(s: &State, p: Paint) -> Option<El> {
         "Create action"
     };
     let name = field(p, "action-name", &s.name, "Name", |s| &mut s.name);
-    let instruction = text_input(&s.instruction, BODY.lh(20.))
-        .key("action-instruction")
-        .label("What should it do?")
-        .placeholder(
-            "Rewrite this as a short reply that says yes and asks one question.",
-            p.t.text_secondary,
-        )
-        .color(p.t.text)
-        .padding(10.)
-        .min_h(96.)
-        .radius(8.)
-        .fill(p.t.control_track)
-        .border(1., p.edge())
-        .focus_border(p.accent)
-        // Return adds a line; ⌘Return or Ctrl+Enter saves, and Return still confirms an IME word.
-        .return_inserts_newline(true)
-        .on_submit(|s: &mut State, _: &mut Tx| s.save_action())
-        .on_edit(|s: &mut State| &mut s.instruction);
-    let mut sheet = col()
-        .key("action-form")
+    let instruction = instruction(
+        p,
+        "action-instruction",
+        &s.instruction,
+        "What should it do?".into(),
+        |s| &mut s.instruction,
+        State::save_action,
+    )
+    .placeholder(
+        "Rewrite this as a short reply that says yes and asks one question.",
+        p.t.text_secondary,
+    )
+    .min_h(96.);
+    let mut sheet = sheet(p, "action-form", title, 520., State::close_form)
         .role("dialog")
         .label(title)
-        .modal(true, |s: &mut State| s.close_form())
-        .w(520.)
-        .padding(20.)
         .gap(14.)
-        .radius(14.)
-        .fill(p.t.bg)
-        .border(1., p.t.card_border)
-        .shadow(16., 40., p.t.shadow)
-        .transition(pop())
-        .child(text(title).font(HEADLINE).color(p.t.text))
         .child(col().gap(6.).child(label(p, "Name")).child(name))
         .child(
             col()
@@ -215,29 +200,16 @@ pub fn dialog(s: &State, p: Paint) -> Option<El> {
         .child(col().gap(6.).child(label(p, "Icon")).child(icons(s, p)))
         .child(wheel_switch(s, p, form));
     if let Some(e) = form.error {
-        sheet = sheet.child(text(e).font(SMALL).color(p.danger).role("alert").label(e))
+        sheet = sheet.child(problem(p, e))
     }
-    sheet = sheet.child(
-        row()
-            .gap(8.)
-            .center_y()
-            .child(el().grow(1.))
-            .child(button(p, "Cancel", |s: &mut State| s.close_form()))
-            .child(primary(
-                p,
-                if editing { "Save" } else { "Create action" },
-                |s: &mut State| s.save_action(),
-            )),
-    );
-    Some(scrim(p, sheet))
-}
-/// A dialog, centred over the window with everything behind it dimmed.
-pub fn scrim(p: Paint, sheet: El) -> El {
-    el().key("scrim")
-        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-        .fill(Color::BLACK.alpha(if p.dark { 0.45 } else { 0.25 }))
-        .center()
-        .child(sheet)
+    let save = if editing { "Save" } else { "Create action" };
+    Some(scrim(
+        p,
+        sheet.child(answers(
+            button(p, "Cancel", State::close_form),
+            primary(p, save, State::save_action),
+        )),
+    ))
 }
 /// Whether the action goes on the wheel. When the wheel is full and it isn't there, or it's
 /// switched off, the reason shows instead of the switch.

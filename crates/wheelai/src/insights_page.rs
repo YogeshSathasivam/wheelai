@@ -4,7 +4,10 @@ use super::*;
 use crate::mascot::{Mood, orbit};
 use crate::ui::*;
 use rune::{Align, Color, El, Tx, col, el, icon, row, text};
-use wheelai_core::{Act, Day, OLD_WAY_S, Unread, day_key, day_number, month_of, weekday};
+use wheelai_core::{
+    Act, DAYS, Day, OLD_WAY_S, Unread, day_key, day_name, day_number, month_of, month_short,
+    weekday,
+};
 
 /// The periods the page shows, and how many days each covers.
 pub const SPANS: [(&str, Option<i64>); 3] = [
@@ -24,18 +27,6 @@ const STEP: f32 = 17.;
 const NAMES_W: f32 = 36.;
 const BAR_W: f32 = 140.;
 const CONFIRM: &str = "Click Clear again to confirm";
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-const DAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
 
 /// `width` is the page's own, margins included: the room beside the sidebar, up to `PAGE_MAX`.
 pub fn page(s: &State, p: Paint, width: f32) -> Page {
@@ -93,7 +84,7 @@ pub fn page(s: &State, p: Paint, width: f32) -> Page {
 fn period(s: &State, p: Paint) -> El {
     let since = day_number(&s.tally.stats.since).map_or(String::new(), |n| {
         let (_, m, d) = civil(n);
-        format!("Counted since {d} {}", MONTHS[m as usize - 1])
+        format!("Counted since {d} {}", month_short(m))
     });
     line().child(note(p, since).grow(1.)).child(segmented(
         p,
@@ -181,10 +172,10 @@ fn tinted(p: Paint, value: String, what: &str, color: Color) -> El {
 /// A day before `now`, as people say it: by weekday within the week, else by its date.
 fn past_day(n: i64, now: i64) -> String {
     if now - n < 7 {
-        return format!("on {}", DAYS[weekday(n) as usize]);
+        return format!("on {}", day_name(n));
     }
     let (_, m, d) = civil(n);
-    format!("on {d} {}", MONTHS[m as usize - 1])
+    format!("on {d} {}", month_short(m))
 }
 /// The run of days in three figures, then a calendar as wide as the card, shaded by actions used,
 /// with the busiest day and a key.
@@ -259,7 +250,7 @@ fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
         let mut month = el().grow(1.).flex_basis(0.).min_w(0.).h(14.);
         if starts || first_named {
             month = month.child(
-                text(MONTHS[month_of(start) as usize - 1])
+                text(month_short(month_of(start)))
                     .font(SMALL)
                     .color(p.t.text_secondary)
                     .absolute(0., 0.),
@@ -302,8 +293,8 @@ fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
         let (_, m, d) = civil(busiest);
         format!(
             "Busiest day: {} {d} {}, {busy} {}",
-            DAYS[weekday(busiest) as usize],
-            MONTHS[m as usize - 1],
+            day_name(busiest),
+            month_short(m),
             plural(busy, "action", "actions")
         )
     } else {

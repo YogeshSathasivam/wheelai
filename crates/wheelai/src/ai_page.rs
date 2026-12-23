@@ -9,34 +9,14 @@ use ai::{Account, Kind, Why};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
 
 /// A link that opens a web page.
-fn web_link(p: Paint, words: &'static str, name: String, url: &'static str) -> El {
-    text(words)
-        .font(LABEL)
-        .color(p.accent_text)
-        .role("link")
-        .label(name)
-        .focusable(true)
-        .press_scale(0.97)
-        .on_press(move |_: &mut State, tx: &mut Tx| {
-            let _ = tx.open_url(url);
-        })
-}
 /// Under an AI that takes a key: a masked field to paste it into, and where to get one.
 fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
     let save = |s: &mut State| s.save_ai_key();
-    let secret = secret_input(&s.key.input, BODY)
+    let secret = one_line(p, secret_input(&s.key.input, BODY))
         .key("key-input")
         .label(format!("{} key", kind.name()))
         .placeholder("Paste your key", p.t.text_secondary)
-        .color(p.t.text)
-        .h(30.)
-        .px(10.)
-        .py(6.)
-        .radius(7.)
         .grow(1.)
-        .fill(p.t.control_track)
-        .border(1., p.edge())
-        .focus_border(p.accent)
         .on_secret_edit(|s: &mut State| &mut s.key.input)
         .on_submit(move |s: &mut State, _: &mut Tx| save(s));
     let act = if s.key.check.is_some() {

@@ -407,30 +407,34 @@ pub(crate) fn guide(size: f32, look: f32) -> El {
 pub(crate) fn hint(p: Paint, words: &str) -> El {
     text(words).font(KEY).color(p.t.text_secondary)
 }
-/// How many languages show at once; the list scrolls with the highlight.
-pub(crate) const SHOWN: usize = 6;
-/// Translate: search a language, or take the last one with Return.
-fn languages(panel: &Panel, p: Paint) -> El {
-    let search = row()
+/// The field above a list, with Orbit looking down at it: it narrows the list, and Return takes
+/// the highlighted row.
+pub(crate) fn picker(panel: &Panel, p: Paint, key: &'static str, name: &str) -> El {
+    let input = text_input(&panel.input, BODY)
+        .key(key)
+        .label(name.to_string())
+        .placeholder(format!("{name}…"), p.t.text_secondary)
+        .color(p.t.text)
+        .grow(1.)
+        .single_line()
+        .on_edit(|p: &mut Panel| &mut p.input)
+        // macOS gives Return and the arrows to a focused field as editing commands, so the
+        // picker takes them here, before the field does.
+        .on_physical_input(picker_key)
+        .on_submit(|p: &mut Panel, _: &mut Tx| p.submit());
+    row()
         .h(36.)
         .px(10.)
         .gap(8.)
         .center_y()
         .child(guide(26., std::f32::consts::PI))
-        .child(
-            text_input(&panel.input, BODY)
-                .key("instruction")
-                .label("Translate to")
-                .placeholder("Translate to…", p.t.text_secondary)
-                .color(p.t.text)
-                .grow(1.)
-                .single_line()
-                .on_edit(|p: &mut Panel| &mut p.input)
-                // macOS gives Return and the arrows to a focused field as editing commands, so
-                // the picker takes them here, before the field does.
-                .on_physical_input(picker_key)
-                .on_submit(|p: &mut Panel, _: &mut Tx| p.submit()),
-        );
+        .child(input)
+}
+/// How many languages show at once; the list scrolls with the highlight.
+pub(crate) const SHOWN: usize = 6;
+/// Translate: search a language, or take the last one with Return.
+fn languages(panel: &Panel, p: Paint) -> El {
+    let search = picker(panel, p, "instruction", "Translate to");
     let choices = panel.choices();
     let at = panel.picked().min(choices.len().saturating_sub(1));
     let first = at.saturating_sub(SHOWN - 1);

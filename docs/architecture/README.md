@@ -223,7 +223,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `tray.rs` | The menu-bar or tray icon's menu, what its items do, the switch that hides it, and whether the window opens at launch |
 | `logos.rs` | Each AI's own logo in its own colours, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and OpenRouter's brand page, with how to add one |
 | `icons.rs` | Every other icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
-| `ui.rs` | Orbit's palette, type scale, icons and shared controls |
+| `ui.rs` | The palette, type scale and icons, and every shared control: buttons, text boxes, links and dialogs |
 | `ui/contrast.rs` | On Windows, the contrast-theme and Transparency-off palette (`for_system`), and how switches, choices, fields and list rows are drawn there |
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
 | `beat.rs` | When Orbit blinks and its marks stir, so the window rests in between |

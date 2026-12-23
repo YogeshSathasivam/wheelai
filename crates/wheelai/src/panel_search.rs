@@ -1,8 +1,8 @@
 //! Search on the wheel: find any action by name and run it, or create one when none fits. It's
 //! the language picker's field, highlight and keys, listing actions instead of languages.
-use crate::panel::{Mode, Panel, SHOWN, glass, guide, hint, picker_key};
+use crate::panel::{Mode, Panel, SHOWN, glass, hint, picker};
 use crate::ui::*;
-use rune::{El, Tx, col, el, icon, row, text, text_input};
+use rune::{El, Tx, col, el, icon, row, text};
 
 /// An action Search can find: its id, its name and the short line under its name.
 pub type Entry = (String, String, String);
@@ -56,24 +56,7 @@ impl Panel {
 }
 /// The search field and what it finds.
 pub fn view(panel: &Panel, p: Paint) -> El {
-    let field = row()
-        .h(36.)
-        .px(10.)
-        .gap(8.)
-        .center_y()
-        .child(guide(26., std::f32::consts::PI))
-        .child(
-            text_input(&panel.input, BODY)
-                .key("search")
-                .label("Search actions")
-                .placeholder("Search actions…", p.t.text_secondary)
-                .color(p.t.text)
-                .grow(1.)
-                .single_line()
-                .on_edit(|p: &mut Panel| &mut p.input)
-                .on_physical_input(picker_key)
-                .on_submit(|p: &mut Panel, _: &mut Tx| p.submit()),
-        );
+    let field = picker(panel, p, "search", "Search actions");
     let found = panel.results();
     let at = panel.picked().min(found.len().saturating_sub(1));
     let first = at.saturating_sub(SHOWN - 1);

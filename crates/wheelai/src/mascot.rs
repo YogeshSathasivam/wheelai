@@ -13,7 +13,7 @@ pub fn ink() -> Color {
 pub fn mint() -> Color {
     oklch(0.85, 0.1, 177.)
 }
-fn cream() -> Color {
+pub fn cream() -> Color {
     oklch(0.97, 0.03, 84.)
 }
 pub fn coral() -> Color {

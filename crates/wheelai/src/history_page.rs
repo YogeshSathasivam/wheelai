@@ -1,37 +1,13 @@
 //! The History page: results WheelAI wrote, to copy again, with search, Delete, the switch and how
 //! long they're kept. Anything that deletes more than one result warns first.
 use super::*;
-use crate::action_form::scrim;
 use crate::history::{Ask, PAGE, now};
 use crate::mascot::{Mood, orbit};
 use crate::ui::*;
 use rune::{Color, El, HourCycle, LocalTime, Tx, col, el, row, text};
-use wheelai_core::{HISTORY_DAYS, Item, Unread, date_key, day_number, weekday};
+use wheelai_core::{HISTORY_DAYS, Item, Unread, date_key, day_name, day_number, month_name};
 
 const KEEP: [&str; 3] = ["1 day", "7 days", "30 days"];
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const DAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
 
 /// "30 days", as a sentence says it.
 pub fn days(n: u64) -> &'static str {
@@ -116,12 +92,7 @@ fn day(t: &LocalTime, today: &LocalTime) -> String {
     match now - n {
         0 => "Today".into(),
         1 => "Yesterday".into(),
-        _ => format!(
-            "{} {} {}",
-            DAYS[weekday(n) as usize % 7],
-            t.day,
-            MONTHS[(t.month as usize - 1) % 12]
-        ),
+        _ => format!("{} {} {}", day_name(n), t.day, month_name(t.month)),
     }
 }
 /// The time as this computer's clock shows it.
@@ -336,36 +307,21 @@ pub fn warning(s: &State, p: Paint) -> Option<El> {
         ),
     };
     let words = format!("This deletes {what} from this computer. You can't get them back.");
-    let mut sheet = col()
-        .key("warning")
+    let mut sheet = sheet(p, "warning", title, 420., State::dismiss)
         .role("alertdialog")
         .label(format!("{title} {words}"))
-        .modal(true, State::dismiss)
-        .w(420.)
-        .padding(20.)
         .gap(12.)
-        .radius(14.)
-        .fill(p.t.bg)
-        .border(1., p.t.card_border)
-        .shadow(16., 40., p.t.shadow)
-        .transition(pop())
-        .child(text(title).font(HEADLINE).color(p.t.text))
         .child(label(p, words).wrap());
     if let Some(e) = s.history.error {
-        sheet = sheet.child(text(e).font(SMALL).color(p.danger).role("alert").label(e))
+        sheet = sheet.child(problem(p, e))
     }
-    let buttons = row()
-        .mt(4.)
-        .gap(8.)
-        .center_y()
-        .child(el().grow(1.))
-        .child(
-            button(p, "Cancel", State::dismiss)
-                .key("cancel")
-                .autofocus(),
-        )
-        .child(danger(p, yes, move |s: &mut State| s.answer(ask)));
-    Some(scrim(p, sheet.child(buttons)))
+    let buttons = answers(
+        button(p, "Cancel", State::dismiss)
+            .key("cancel")
+            .autofocus(),
+        danger(p, yes, move |s: &mut State| s.answer(ask)),
+    );
+    Some(scrim(p, sheet.child(buttons.mt(4.))))
 }
 
 #[cfg(test)]

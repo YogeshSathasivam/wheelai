@@ -1,8 +1,9 @@
 //! Shared look for every WheelAI surface: Orbit's palette, one type scale, line icons, motion
 //! and a small set of controls.
+use crate::mascot::{cream, ink, mint};
 use rune::{
     Align, Color, El, Icon, IntoPressHandler, LiveText, LoopSpec, Spring, SpringPair, TextEdit,
-    Transition, col, el, icon, oklch, oklcha, row, text, text_input,
+    Transition, Tx, col, el, icon, oklch, oklcha, row, text, text_input,
     tok::{self, TextStyle, Theme, motion},
 };
 
@@ -69,9 +70,7 @@ pub fn paint(appearance: &str, system_dark: bool) -> Paint {
         "Light" => false,
         _ => system_dark,
     };
-    let ink = oklch(0.29, 0.042, INK_HUE);
-    let mint = oklch(0.85, 0.1, 177.);
-    let cream = oklch(0.97, 0.03, 84.);
+    let (ink, mint, cream) = (ink(), mint(), cream());
     let mut t = tok::theme(dark);
     if dark {
         t.bg = oklch(0.2, 0.026, INK_HUE);
@@ -453,19 +452,108 @@ pub fn field(
     placeholder: &str,
     edit: fn(&mut crate::State) -> &mut TextEdit,
 ) -> El {
-    text_input(value, BODY)
+    one_line(p, text_input(value, BODY))
         .key(key)
         .label(placeholder.to_string())
         .placeholder(placeholder.to_string(), p.t.text_secondary)
+        .on_edit(edit)
+}
+/// The look of a one-line text box.
+pub fn one_line(p: Paint, input: El) -> El {
+    well(p, input).h(30.).px(10.).py(6.).radius(7.)
+}
+fn well(p: Paint, input: El) -> El {
+    input
         .color(p.t.text)
-        .h(30.)
-        .px(10.)
-        .py(6.)
-        .radius(7.)
         .fill(p.t.control_track)
         .border(1., p.edge())
         .focus_border(p.accent)
+}
+/// A text box for an instruction, a few lines high. Return adds a line; ⌘Return or Ctrl+Enter
+/// runs `save`, and Return still confirms an IME word.
+pub fn instruction(
+    p: Paint,
+    key: &'static str,
+    value: &TextEdit,
+    label: String,
+    edit: fn(&mut crate::State) -> &mut TextEdit,
+    save: fn(&mut crate::State),
+) -> El {
+    well(p, text_input(value, BODY.lh(20.)))
+        .key(key)
+        .label(label)
+        .padding(10.)
+        .radius(8.)
+        .return_inserts_newline(true)
+        .on_submit(move |s: &mut crate::State, _: &mut Tx| save(s))
         .on_edit(edit)
+}
+/// Words that do something when pressed, drawn as a link. `name` says what, for screen readers.
+pub fn link(
+    p: Paint,
+    words: &'static str,
+    name: String,
+    press: impl Fn(&mut crate::State, &mut Tx) + 'static,
+) -> El {
+    text(words)
+        .font(LABEL)
+        .color(p.accent_text)
+        .role("link")
+        .label(name)
+        .focusable(true)
+        .press_scale(0.97)
+        .on_press(press)
+}
+/// A link to a web page.
+pub fn web_link(p: Paint, words: &'static str, name: String, url: &'static str) -> El {
+    link(p, words, name, move |_, tx| {
+        let _ = tx.open_url(url);
+    })
+}
+/// A dialog's surface with its title on top, for `scrim`. Escape runs `close`.
+pub fn sheet(
+    p: Paint,
+    key: &'static str,
+    title: &'static str,
+    width: f32,
+    close: fn(&mut crate::State),
+) -> El {
+    col()
+        .key(key)
+        .modal(true, close)
+        .w(width)
+        .padding(20.)
+        .radius(14.)
+        .fill(p.t.bg)
+        .border(1., p.t.card_border)
+        .shadow(16., 40., p.t.shadow)
+        .transition(pop())
+        .child(text(title).font(HEADLINE).color(p.t.text))
+}
+/// A dialog, centred over the window with everything behind it dimmed.
+pub fn scrim(p: Paint, sheet: El) -> El {
+    el().key("scrim")
+        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+        .fill(Color::BLACK.alpha(if p.dark { 0.45 } else { 0.25 }))
+        .center()
+        .child(sheet)
+}
+/// Why what a dialog was asked for didn't happen.
+pub fn problem(p: Paint, words: &'static str) -> El {
+    text(words)
+        .font(SMALL)
+        .color(p.danger)
+        .role("alert")
+        .label(words)
+}
+/// A dialog's buttons, at its right edge.
+pub fn answers(cancel: El, yes: El) -> El {
+    row()
+        .gap(8.)
+        .center_y()
+        .child(el().grow(1.))
+        .child(cancel)
+        .child(yes)
 }
 /// A search box: the magnifier inside one rounded field that rings when focused, and a clear
 /// button once something is typed.

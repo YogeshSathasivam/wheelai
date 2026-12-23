@@ -417,18 +417,12 @@ fn tray_tip(p: Paint, footer: El) -> El {
                 p,
                 "Keep Orbit in view: Settings ▸ Personalization ▸ Taskbar ▸ Other system tray icons.",
             ))
-            .child(
-                text("Show me")
-                    .font(LABEL)
-                    .color(p.accent_text)
-                    .role("link")
-                    .label("Show taskbar settings")
-                    .focusable(true)
-                    .press_scale(0.97)
-                    .on_press(|_: &mut State, _: &mut rune::Tx| {
-                        wheelai_platform::open_settings("ms-settings:taskbar")
-                    }),
-            ),
+            .child(link(
+                p,
+                "Show me",
+                "Show taskbar settings".into(),
+                |_, _| wheelai_platform::open_settings("ms-settings:taskbar"),
+            )),
     )
 }
 

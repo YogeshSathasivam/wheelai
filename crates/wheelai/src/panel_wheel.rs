@@ -1,10 +1,9 @@
 //! The wheel and its list form: the actions, then Add and Search, round Orbit or down a menu.
-use crate::mascot::{Mood, angle, orbit};
+use crate::mascot::{Mood, angle, ink, orbit};
 use crate::panel::{Panel, glass, guide, hint};
 use crate::ui::*;
 use rune::{
-    Color, El, Spring, SpringPair, SystemMaterial, Transition, col, el, icon, oklch, oklcha, row,
-    text,
+    Color, El, Spring, SpringPair, SystemMaterial, Transition, col, el, icon, oklcha, row, text,
 };
 
 const DISC: f32 = 300.;
@@ -50,7 +49,7 @@ pub(crate) fn radial(panel: &Panel, p: Paint) -> El {
         .radius(c)
         .hit()
         .system_material(SystemMaterial::Popover)
-        .fill(oklch(0.29, 0.042, 224.).alpha(if p.solid { 1. } else { 0.97 }))
+        .fill(ink().alpha(if p.solid { 1. } else { 0.97 }))
         .border(
             1.,
             if p.solid {
@@ -78,7 +77,7 @@ pub(crate) fn radial(panel: &Panel, p: Paint) -> El {
                 .absolute(c - ART / 2., c - ART / 2.)
                 .a11y_hidden(),
         );
-    let ink = oklch(0.29, 0.042, 224.);
+    let ink = ink();
     for i in 0..n {
         let (x, y) = slot(i, n);
         let on = panel.at == i;
