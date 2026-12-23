@@ -19,5 +19,8 @@ wheelai-core = { path = "crates/wheelai-core" }
 [profile.dev]
 debug = 0
 
+# Slower to build, for an app a quarter smaller.
 [profile.release]
 strip = "symbols"
+lto = "fat"
+codegen-units = 1

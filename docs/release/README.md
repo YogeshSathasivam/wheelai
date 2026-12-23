@@ -12,7 +12,8 @@ Releases are automatic. Every push to `main` that changes the app runs
    must be newer than the last release, or the release stops.
 3. **Build:** [`scripts/bundle-macos.sh --universal`](../../scripts/bundle-macos.sh) builds one app
    for Apple silicon and Intel, with the version in `Info.plist` and in the binary
-   (`WHEELAI_VERSION`), and signs it. At the same time the `build-windows` job builds `wheelai.exe`
+   (`WHEELAI_VERSION`), and signs it. Release builds are optimised as a whole (`lto` in
+   `Cargo.toml`), which takes minutes longer and makes the app about a quarter smaller. At the same time the `build-windows` job builds `wheelai.exe`
    for x64 and arm64 with the same version and packs each with `rune bundle` (from `rune-cli` at
    the Rune revision in `Cargo.lock`) as a zip and a `setup.exe`, signed when the Windows secrets
    exist.

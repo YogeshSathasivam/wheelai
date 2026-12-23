@@ -20,7 +20,10 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
    that embed Chromium, such as Teams with Edge WebView2, through `AXEnhancedUserInterface`
    (`wheelai-platform/src/chromium.rs`). They also hide their focus while the overlay has the
    keyboard, so the selection still counts as current then. An edit, Undo included, first hands
-   the keyboard back to the app and waits for the field to be focused again.
+   the keyboard back to the app and waits for the field to be focused again. On a Mac each question
+   to another app may take 1.5 seconds, and half a second for the floating button, which then leaves
+   that app alone for three (`macos/answer.rs`). No answer counts as a refusal, never as "not a
+   password field". The floating button never reads a field's text.
 2. **Choose.** The wheel's window (`panel.rs`), at the pointer, shows the wheel or its list form, and from there Search
    or, for Translate, the language picker. Quick Rephrase and per-action shortcuts skip this step.
 3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to
@@ -83,8 +86,9 @@ costs (`Billing`), who sees the text and where to get a key. Adding an AI starts
 **Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never reads their
 credential files. `app.rs` finds each app again for every use and remembers its signature and
 version checks only for that build (its real path, size and dates), so an app that updates while
-WheelAI is open is checked again before it runs. An app that's gone or can't be used hands the
-action to the next AI.
+WheelAI is open is checked again before it runs. A build with the wrong signature is remembered too, for ten minutes
+or until it changes, as checking one reads the whole file. An app that's gone or can't be used
+hands the action to the next AI.
 
 - **Codex:** OpenAI's signed `codex` CLI, any version, in a temporary folder. WheelAI reads its
   `features list` and switches off everything enabled, so features a later release adds are off

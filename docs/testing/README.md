@@ -185,6 +185,10 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   focus while it looks, and the search box never takes it.
 - **An AI app that updates.** Run an action with Codex or Copilot, update that app without quitting
   WheelAI, and run it again: it works. Uninstall it: the next AI takes over.
+- **An app that hangs (Mac).** With the floating button on, run `kill -STOP` on a test app's process
+  id with that app in front: WheelAI's window still scrolls and switches pages, and the wheel's
+  shortcut says "This app isn't answering". `kill -CONT` brings the app back. The ignored test
+  `a_stopped_app_holds_nothing_up` times the same thing.
 - **Slow answers.** With the wheel open, wait half a minute before picking an action: it still
   runs. Change the text while it works: the bubble says "Text changed" and nothing is written.
 - **The menu bar icon.** A click and a right-click both open the menu. Turn off **Settings ▸
