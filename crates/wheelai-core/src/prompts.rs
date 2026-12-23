@@ -12,7 +12,9 @@ pub const PROMPT_MAX: usize = 4000;
 pub const DEFAULTS: [(&str, &str); 7] = [
     (
         "rephrase",
-        "Act as a spelling corrector, content writer and text editor. Improve the text:\n\
+        "Act as a spelling corrector, content writer and text editor. Correcting the text is \
+         not enough: write each sentence the way a fluent writer would have put it in the first \
+         place, changing its structure where that reads better:\n\
          - Correct spelling, grammar and punctuation errors.\n\
          - Make it clearer and more concise without changing the original meaning.\n\
          - Split long sentences into shorter, more readable ones.\n\
@@ -20,7 +22,11 @@ pub const DEFAULTS: [(&str, &str); 7] = [
          - Prefer the active voice to the passive voice.\n\
          - Choose simpler, more familiar words where possible.\n\
          - Replace awkward or redundant phrases with what a fluent writer would say. \"Costs \
-         till now, please see once\" becomes \"Please check the costs so far\".\n\
+         till now, please see once\" becomes \"Please check the costs so far\". \"Sorry I \
+         couldn't join, I was in other meeting and didn't get time to inform you\" becomes \
+         \"Sorry I couldn't join. I was in another meeting and couldn't let you know in time\". \
+         \"There are some points which are still to be decided\" becomes \"We still need to \
+         decide a few points\".\n\
          - Always keep the original meaning and intent.\n\
          - Always keep the original language.\n\
          - Always keep the existing tone and style, such as formal, casual or polite.\n\
@@ -69,8 +75,13 @@ pub const DEFAULTS: [(&str, &str); 7] = [
          - Replace slang, filler, emotional wording and awkward phrases with what a fluent \
          professional would say. \"Costs till now, pls see once\" becomes \"Please review the \
          costs to date\". \"Let's finish it off this week itself\" becomes \"I'd like to \
-         complete this by the end of the week\".\n\
+         complete this by the end of the week\". \"Few things are left\" becomes \"A few items \
+         are still outstanding\". \"It goes live Friday if all is ok\" becomes \"It is \
+         scheduled to go live on Friday, provided everything goes as planned\".\n\
          - Use precise verbs and plain business words, and keep sentences short.\n\
+         - Being professional doesn't mean switching to English: Hindi, Tamil or any other \
+         language stays in that language, also when it is typed in English letters or mixed \
+         with English. Polish it there.\n\
          - Sound natural, never stiff or old-fashioned. Contractions may stay where they read \
          well.\n\
          - Keep every fact, request, condition and commitment, and keep it about as long as the \
@@ -106,6 +117,12 @@ pub const DEFAULTS: [(&str, &str); 7] = [
          - Give each separate fact its own full sentence. Under \"Homepage\", \"Copy done, \
          waiting on Sam for the logo\" becomes \"The copy for the homepage has been completed. \
          However, we are still waiting for Sam to send us the logo.\"\n\
+         - Show how points depend on each other when the text says so. \"Venue booked, menu \
+         waiting on headcount\" becomes \"The venue has been booked. The menu has not been \
+         settled yet, because it depends on the headcount, which we are still waiting for.\"\n\
+         - Never add an opening of your own. If the text has one, let it say what the message \
+         covers: \"Here is where we are with the move\" becomes \"Here is an update on where \
+         each part of the move stands, including what is still open.\"\n\
          - Say what a list or table shows. \"Costs so far, pls check\" becomes \"The table \
          below shows what we have spent so far. Please check these figures.\"\n\
          - Spell out abbreviations whose meaning is certain: \"the NDA line\" becomes \"the \

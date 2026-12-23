@@ -2,7 +2,8 @@
 use super::*;
 
 /// Every built-in prompt on every message of a file, for judging the prompts side by side.
-/// `WHEELAI_PROBE` names one AI and `WHEELAI_PROBE_ACTIONS` some actions, as `expand,friendly`.
+/// `WHEELAI_PROBE` names one AI, `WHEELAI_PROBE_MODEL` one of its models instead of the cheapest,
+/// and `WHEELAI_PROBE_ACTIONS` some actions, as `expand,friendly`.
 /// `WHEELAI_PROBE_FILE` is an HTML file, read as an app's copy, or plain messages with a line of
 /// `===` between them; without it, the samples below are used. Use text of your own making.
 #[test]
@@ -35,7 +36,17 @@ fn live_probe() {
         let Ok(account) = account(kind, &cancel) else {
             continue;
         };
-        let model = cheapest(&account.models).unwrap();
+        let model = match var("WHEELAI_PROBE_MODEL") {
+            Some(id) => account
+                .models
+                .iter()
+                .find(|m| m.id == id)
+                .unwrap_or_else(|| {
+                    let ids = account.models.iter().map(|m| (&m.id, m.cost));
+                    panic!("Choose one of {:?}", ids.collect::<Vec<_>>())
+                }),
+            None => cheapest(&account.models).unwrap(),
+        };
         for (id, _) in wheelai_core::DEFAULTS {
             if actions
                 .as_ref()
@@ -48,7 +59,15 @@ fn live_probe() {
             let texts = plain.iter().map(|t| (*t, None));
             for (text, rich) in texts.chain(rich.iter().map(|r| (r.text(), Some(r)))) {
                 let start = Instant::now();
-                let out = rewrite(kind, model, &instruction, text, rich, condense, &cancel);
+                let ask = || rewrite(kind, model, &instruction, text, rich, condense, &cancel);
+                // An AI that asks for a pause gets one.
+                let out = match ask() {
+                    Err(e) if e.contains("too many requests") => {
+                        thread::sleep(Duration::from_secs(60));
+                        ask()
+                    }
+                    out => out,
+                };
                 let count = |t: &str| t.split_whitespace().count();
                 let (words, kept) = out.as_ref().map_or((0, false), |e| {
                     (count(&e.text), e.html.is_some() == rich.is_some())

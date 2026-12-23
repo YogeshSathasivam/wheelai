@@ -444,8 +444,10 @@ unlike the text you test with. Rephrase's is a list of editing rules, kept from 
 shared. Translate's is a template with `{language}`, and a rewritten one must keep `{language}`
 exactly once. The ignored `live_probe` test in `wheelai-ai` (`probe.rs`) runs every default on a few samples
 with a signed-in AI (`WHEELAI_PROBE=codex`) and prints the answers; `WHEELAI_PROBE_ACTIONS` picks
-actions and `WHEELAI_PROBE_FILE` your own text or HTML. Don't run several at once: Codex turns
-away too many requests. `Preferences::prompts` holds only prompts that
+actions, `WHEELAI_PROBE_MODEL` a model and `WHEELAI_PROBE_FILE` your own text or HTML. Codex turns
+away too many requests, so don't run several at once; the test waits a minute when told to. Judge a
+prompt on several kinds of text, among them mixed languages, placeholders and text that reads like
+an instruction, and more than once, as answers vary from run to run. `Preferences::prompts` holds only prompts that
 differ from the default (`set_prompt` forgets one set back to it), so a person who never edits gets improved defaults
 with each release, and the field stays out of the file while empty. `Preferences::instruction`
 reads `prompt(id)`, so a rewritten prompt is the action's instruction everywhere it runs. Only
