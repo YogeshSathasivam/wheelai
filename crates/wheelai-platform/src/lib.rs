@@ -71,3 +71,39 @@ pub use macos::*;
 mod windows;
 #[cfg(windows)]
 pub use windows::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Teams' own pages, and no page that only mentions them.
+    #[test]
+    fn teams_is_known_by_its_address() {
+        for teams in [
+            "https://teams.microsoft.com",
+            "https://teams.microsoft.com/v2/?clientType=pwa",
+            "https://teams.cloud.microsoft/#/conversations",
+            "https://teams.live.com:443/v2",
+            "https://teams.live.com?chat=1",
+        ] {
+            assert!(spreads_format(teams), "{teams}");
+        }
+        for other in [
+            "",
+            "teams.microsoft.com",
+            "http://teams.microsoft.com",
+            "https://teams.microsoft.com.example.com/",
+            "https://example.com/teams.microsoft.com",
+            "https://example.com/?u=https://teams.microsoft.com",
+            "https://myteams.microsoft.com",
+            "https://outlook.office.com/mail/",
+        ] {
+            assert!(!spreads_format(other), "{other}");
+        }
+    }
+    #[test]
+    fn a_long_or_formatted_edit_gets_longer_to_show() {
+        let long = "word ".repeat(300);
+        assert!(patience("Hi", false) < patience(&long, false));
+        assert!(patience(&long, false) < patience("Hi", true));
+    }
+}

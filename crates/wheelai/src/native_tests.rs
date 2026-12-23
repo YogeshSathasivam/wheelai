@@ -129,6 +129,13 @@ pub(crate) fn scratch_state() -> (State, tempfile::TempDir) {
     (s, dir)
 }
 #[test]
+fn tests_never_open_the_real_settings() {
+    let s = State::new();
+    assert!(s.location.is_none() && s.settings == Preferences::default());
+    let (s, dir) = scratch_state();
+    assert!(s.location.unwrap().starts_with(dir.path()));
+}
+#[test]
 fn a_rewritten_prompt_is_saved_runs_and_restores() {
     let (mut s, dir) = scratch_state();
     s.open_prompt("friendly");

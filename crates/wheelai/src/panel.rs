@@ -245,19 +245,20 @@ impl Panel {
     }
     /// Translates into the highlighted language, or runs the highlighted action Search found.
     pub(crate) fn submit(&self) {
+        if let Some((action, input)) = self.chosen() {
+            self.run(action, input)
+        }
+    }
+    /// The action the highlighted row runs, and what's typed for it.
+    fn chosen(&self) -> Option<(String, String)> {
         let at = self.picked();
         match &self.mode {
-            Mode::Input(id) => {
-                if let Some(lang) = self.choices().get(at) {
-                    self.run(id.clone(), lang.clone())
-                }
-            }
+            Mode::Input(id) => Some((id.clone(), self.choices().get(at)?.clone())),
             Mode::Search => {
-                if let Some(&i) = self.results().get(at) {
-                    self.run(self.library[i].0.clone(), String::new())
-                }
+                let i = *self.results().get(at)?;
+                Some((self.library[i].0.clone(), String::new()))
             }
-            _ => {}
+            _ => None,
         }
     }
     pub(crate) fn run(&self, action: String, input: String) {
@@ -572,112 +573,4 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn each_search_starts_at_its_best_match() {
-        let spec = rune::AppSpec::new("Test", (1., 1.), State::new, crate::views::view);
-        let app = rune::App::new(spec);
-        let mut p = Panel::new(app.handle(), Mode::Input("translate".into()));
-        p.recent = vec!["Tamil".into(), "Spanish".into()];
-        p.step(true);
-        p.step(true);
-        assert_eq!(p.picked(), 2);
-        // Typing highlights the best match again.
-        p.input = TextEdit::new("fr");
-        assert_eq!(p.picked(), 0);
-        p.input = TextEdit::new("");
-        assert_eq!(p.picked(), 2);
-        // Opened again, or as Search, it starts from the top.
-        p.search_for("");
-        assert_eq!(p.picked(), 0);
-        assert_eq!(p.choices()[p.picked()], "Tamil");
-    }
-    #[test]
-    fn every_step_key_goes_all_the_way_round() {
-        let press = |key, shift| KeyEvent {
-            key,
-            mods: rune::Mods {
-                shift,
-                ..rune::Mods::NONE
-            },
-        };
-        for n in [3, 7, 9] {
-            for (key, shift, on) in [
-                (Key::Right, false, true),
-                (Key::Down, false, true),
-                (Key::Tab, false, true),
-                (Key::Left, false, false),
-                (Key::Up, false, false),
-                (Key::Tab, true, false),
-            ] {
-                // Pressed n times from the top, a key visits every place once and comes back,
-                // never stopping at a side.
-                let (mut at, mut seen) = (0, vec![]);
-                for _ in 0..n {
-                    let next = around(&press(key.clone(), shift), at, n);
-                    assert_eq!(next, if on { (at + 1) % n } else { (at + n - 1) % n });
-                    at = next;
-                    seen.push(at);
-                }
-                assert_eq!(at, 0, "{key:?} {n}");
-                seen.sort();
-                assert_eq!(seen, (0..n).collect::<Vec<_>>(), "{key:?} {n}");
-            }
-        }
-    }
-    #[test]
-    fn typing_on_the_wheel_searches_but_shortcuts_dont() {
-        let with = |t: &str, mods| KeyEvent {
-            key: Key::Text(t.into()),
-            mods,
-        };
-        assert_eq!(typed(&with("r", rune::Mods::NONE)), Some("r"));
-        assert_eq!(typed(&with("É", rune::Mods::NONE)), Some("É"));
-        let cmd = rune::Mods {
-            cmd: true,
-            ..rune::Mods::NONE
-        };
-        let ctrl = rune::Mods {
-            ctrl: true,
-            ..rune::Mods::NONE
-        };
-        // ⌘C, the wheel shortcut's Space, a bare Space and arrows type nothing.
-        assert_eq!(typed(&with("c", cmd)), None);
-        assert_eq!(typed(&with(" ", ctrl)), None);
-        assert_eq!(typed(&with(" ", rune::Mods::NONE)), None);
-        assert_eq!(
-            typed(&KeyEvent {
-                key: Key::Left,
-                mods: rune::Mods::NONE
-            }),
-            None
-        );
-    }
-    #[test]
-    fn any_deliberate_key_closes_a_wheel_message() {
-        let plain = |key| KeyEvent {
-            key,
-            mods: rune::Mods::NONE,
-        };
-        let ctrl = rune::Mods {
-            ctrl: true,
-            cmd: true,
-            ..rune::Mods::NONE
-        };
-        assert!(closes_note(&plain(Key::Enter)));
-        assert!(closes_note(&plain(Key::Text("1".into()))));
-        assert!(closes_note(&plain(Key::Down)));
-        // The shortcut repeating while held, or its Space after the modifier is let go.
-        assert!(!closes_note(&KeyEvent {
-            key: Key::Text(" ".into()),
-            mods: ctrl
-        }));
-        assert!(!closes_note(&plain(Key::Text(" ".into()))));
-        assert!(!closes_note(&plain(Key::Command('r'))));
-        assert!(!closes_note(&KeyEvent {
-            key: Key::Enter,
-            mods: ctrl
-        }));
-    }
-}
+mod tests;

@@ -361,4 +361,66 @@ mod tests {
         let late = run("read x; sleep 5", 0);
         assert_eq!(late, Err(Why::Late.say("The AI took too long. Try again.")));
     }
+    /// Every way of talking to an app, each running `script`.
+    fn each(script: &str, seconds: u64, cancel: &AtomicBool) -> [Check<()>; 3] {
+        let dir = || tempfile::tempdir().unwrap();
+        let session = || Session::new(Path::new("/bin/sh"), seconds, cancel);
+        let args = ["-c", script];
+        thread::scope(|s| {
+            let invoke = s.spawn(|| session()?.invoke(dir().path(), &args, "hi").map(|_| ()));
+            let ask = s.spawn(|| session()?.ask(dir(), &args, "hi", |_| false).map(|_| ()));
+            let talk = s.spawn(|| {
+                let hello = serde_json::json!({"id": 1});
+                let said = session()?.converse(dir().path(), &args, &[hello], &[1]);
+                said.map(|_| ())
+            });
+            [invoke, ask, talk].map(|t| t.join().unwrap())
+        })
+    }
+    #[test]
+    fn an_app_that_never_answers_runs_out_of_time() {
+        let start = Instant::now();
+        let late = Err(Why::Late.say("The AI took too long. Try again."));
+        let never = AtomicBool::new(false);
+        assert_eq!(each("sleep 30", 1, &never), [late; 3]);
+        let took = start.elapsed();
+        assert!(took >= Duration::from_secs(1) && took < Duration::from_secs(10));
+    }
+    #[test]
+    fn cancelling_stops_an_app_at_once() {
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        let ended = thread::scope(|s| {
+            s.spawn(|| {
+                thread::sleep(Duration::from_millis(300));
+                cancel.store(true, Ordering::Release)
+            });
+            each("sleep 30", 60, &cancel)
+        });
+        assert_eq!(ended, [Err(CANCELLED); 3]);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        // Already cancelled, nothing starts.
+        let ran = tempfile::tempdir().unwrap().path().join("ran");
+        let script = format!("touch '{}'", ran.display());
+        assert_eq!(each(&script, 60, &cancel), [Err(CANCELLED); 3]);
+        assert!(!ran.exists());
+    }
+    /// An app's own helpers end with it, so nothing goes on reading the text or using the plan.
+    #[test]
+    fn stopping_an_app_stops_what_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let session = Session::new(Path::new("/bin/sh"), 1, &cancel).unwrap();
+        let script = "sleep 30 & echo $! > helper; wait";
+        assert!(session.invoke(dir.path(), &["-c", script], "").is_err());
+        let pid = std::fs::read_to_string(dir.path().join("helper")).unwrap();
+        let pid: i32 = pid.trim().parse().unwrap();
+        // SAFETY: signal 0 only asks whether the process is there.
+        let there = || unsafe { libc::kill(pid, 0) == 0 };
+        let gone = (0..100).any(|_| {
+            thread::sleep(Duration::from_millis(20));
+            !there()
+        });
+        assert!(gone, "its helper went on running");
+    }
 }

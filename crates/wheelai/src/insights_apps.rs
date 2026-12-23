@@ -290,7 +290,7 @@ mod tests {
         for dark in [false, true] {
             let p = paint(if dark { "Dark" } else { "Light" }, false);
             for k in Kind::ALL {
-                let r = crate::ui::paint::tests::contrast(kind_colour(p, k), p.t.card, p.t.card);
+                let r = crate::ui::tests::contrast(kind_colour(p, k), p.t.card, p.t.card);
                 assert!(r >= 3., "{} ({dark}): {r:.2}", k.name());
             }
         }

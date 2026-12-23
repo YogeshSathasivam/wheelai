@@ -517,6 +517,54 @@ mod tests {
         assert!(!running());
         end(FAKE.slot, Instant::now());
     }
+    /// An app that starts, then takes a prompt and says nothing more.
+    #[cfg(unix)]
+    static MUTE: Recipe = Recipe {
+        launch: |_| {
+            let script = r#"for n in 1 2; do read -r _; echo "{\"id\":$n,\"result\":{\"sessionId\":\"s$n\"}}"; done; cat > heard"#;
+            Ok(Launch {
+                path: Arc::new("/bin/sh".into()),
+                args: vec!["-c".into(), script.into()],
+                env: vec![],
+                home: tempfile::tempdir().map_err(|_| "Temporary directory unavailable")?,
+                login: "me".into(),
+            })
+        },
+        ..FAKE
+    };
+    #[cfg(unix)]
+    #[test]
+    fn a_warm_app_keeps_to_the_time_limit_and_is_told_when_cancelled() {
+        let cancel = AtomicBool::new(false);
+        let mut warm = Warm::start(&MUTE, &cancel).unwrap();
+        let mut prompt = |deadline, cancel: &AtomicBool| {
+            let mut text = String::new();
+            let said = Some(("s2", &mut text));
+            warm.call("session/prompt", json!({}), deadline, cancel, said)
+        };
+        let soon = Instant::now() + Duration::from_millis(200);
+        let late = Err(Why::Late.say("The AI took too long. Try again."));
+        assert_eq!(prompt(soon, &cancel), late);
+        let start = Instant::now();
+        let ended = thread::scope(|s| {
+            s.spawn(|| {
+                thread::sleep(Duration::from_millis(200));
+                cancel.store(true, Ordering::Release)
+            });
+            prompt(start + Duration::from_secs(60), &cancel)
+        });
+        assert_eq!(ended, Err(CANCELLED));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        // The app hears which session to stop.
+        let heard = warm.home.path().join("heard");
+        let told = (0..100).any(|_| {
+            thread::sleep(Duration::from_millis(20));
+            std::fs::read_to_string(&heard).is_ok_and(|h| {
+                h.contains(r#""method":"session/cancel""#) && h.contains(r#""sessionId":"s2""#)
+            })
+        });
+        assert!(told, "the app wasn't told");
+    }
     /// Quitting while an app starts, which can take half a minute, waits for neither.
     #[cfg(unix)]
     #[test]

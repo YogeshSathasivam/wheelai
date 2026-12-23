@@ -470,6 +470,14 @@ mod tests {
             })
         );
     }
+    /// Homebrew installs in a different folder on Intel Macs.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn codex_is_found_in_homebrew_on_any_mac() {
+        for place in ["/opt/homebrew/bin/codex", "/usr/local/bin/codex"] {
+            assert!(APP.places.contains(&place), "{place}");
+        }
+    }
     /// Every way OpenAI says there's no room hands the action to the next AI.
     #[test]
     fn a_busy_codex_lets_the_next_ai_try() {

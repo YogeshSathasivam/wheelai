@@ -180,6 +180,78 @@ mod tests {
         assert!(newer("v1.0.0", "0.99.0"));
         assert!(!newer("0.1.0", "0.1.0"));
         assert!(!newer("garbage", "0.1.0"));
+        // Each part is a number: 10 comes after 9.
+        assert!(newer("2.0.10", "2.0.9") && !newer("2.0.9", "2.0.10"));
+        assert!(newer("10.0.0", "9.9.9"));
+        // An older or equal release never replaces this one, whatever is after its number.
+        assert!(!newer("1.9.9", "2.0.0") && !newer("2.0.0-beta", "2.0.0"));
+        for bad in [
+            "",
+            "v",
+            "1..3",
+            "1.2.x",
+            "1.2.-3",
+            "1.2.99999999999999999999",
+        ] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
+    /// The number CI gives a release, from the commits since the last one.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn commits_decide_the_next_release_number() {
+        let next = |last: Option<&str>, commits: &[&str]| {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let git = |args: &[&str]| {
+                let mut c = Command::new("/usr/bin/git");
+                for set in [
+                    "user.name=Test",
+                    "user.email=test@example.invalid",
+                    "commit.gpgsign=false",
+                    "tag.gpgsign=false",
+                    "core.hooksPath=/dev/null",
+                ] {
+                    c.args(["-c", set]);
+                }
+                let done = c.current_dir(root).args(args).output().unwrap();
+                assert!(done.status.success(), "{args:?}");
+            };
+            let commit = |m: &str| git(&["commit", "-q", "--allow-empty", "-m", m]);
+            std::fs::create_dir(root.join("scripts")).unwrap();
+            let script = root.join("scripts/next-version.sh");
+            std::fs::write(&script, include_str!("../../../../scripts/next-version.sh")).unwrap();
+            std::fs::write(root.join("Cargo.toml"), "version = \"0.1.0\"\n").unwrap();
+            git(&["init", "-q"]);
+            commit("feat: start");
+            if let Some(tag) = last {
+                git(&["tag", tag])
+            }
+            commits.iter().for_each(|m| commit(m));
+            let out = Command::new("/bin/bash").arg(&script).output().unwrap();
+            let said = String::from_utf8(out.stdout).unwrap().trim().to_string();
+            out.status.success().then_some(said)
+        };
+        let is = |v: &str| Some(v.to_string());
+        assert_eq!(next(None, &[]), is("0.1.0"));
+        // Nothing new, no release.
+        assert_eq!(next(Some("v1.4.2"), &[]), is(""));
+        assert_eq!(next(Some("v1.4.2"), &["fix: a", "docs: b"]), is("1.4.3"));
+        assert_eq!(
+            next(Some("v1.4.2"), &["fix: a", "feat(ui): b"]),
+            is("1.5.0")
+        );
+        assert_eq!(
+            next(Some("v1.4.2"), &["feat: a", "fix(ai)!: b"]),
+            is("2.0.0")
+        );
+        let breaking = "feat: a\n\nBREAKING CHANGE: b";
+        assert_eq!(next(Some("v1.4.2"), &[breaking]), is("2.0.0"));
+        assert_eq!(next(Some("v0.4.2"), &["feat!: a"]), is("0.5.0"));
+        // A number asked for by name, but never an older one.
+        let asks = |v: &str| format!("feat: a\n\nRelease-As: {v}");
+        assert_eq!(next(Some("v0.9.9"), &[&asks("1.0.0")]), is("1.0.0"));
+        assert_eq!(next(Some("v1.4.2"), &[&asks("1.4.2")]), None);
     }
     /// A made-up release in a folder: only a newer one, with both files at the expected address,
     /// is offered, and only the zip its checksum names is let through.

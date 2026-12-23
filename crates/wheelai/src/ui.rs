@@ -28,7 +28,7 @@ pub const LEAVE: Spring = Spring::new(0.16, 0.);
 mod action_icons;
 mod contrast;
 mod dialog;
-pub(crate) mod paint;
+mod paint;
 pub use crate::icons::*;
 pub use action_icons::*;
 pub use contrast::for_system;
