@@ -46,6 +46,9 @@ Windows contrast themes ask apps to use the system's colours.
 - Orbit stays in its own colours on its ink plate. It's an illustration, so it's exempt, but its
   plate gets a 1 px system-colour border so it stays outlined.
 - Overlay glass becomes an opaque Window colour.
+- ButtonFace and Window are often the same colour, so nothing rests on a soft fill: switches,
+  buttons and fields get a WindowText edge, the chosen option is filled with Highlight and the
+  row the arrow keys are on gets a Highlight ring (`ui/contrast.rs`).
 - Add `--prefer increase-contrast` snapshots for each page on Windows.
 
 ### 10.4 Haptics

@@ -201,7 +201,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
 | `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
 | `wheel_editor.rs` | Actions ▸ Your wheel: a model of the wheel beside its actions in order, which drag, move with ↑ ↓ and remove. The model turns to the row being dragged or under the pointer (`State::wheel_at`) |
-| `reorder.rs` | Dragging a row of a list by its handle, or moving it with the arrow keys: shared by the AI list and the wheel's actions |
+| `reorder.rs` | Dragging a row of a list by its handle past rows of any height, or moving it with the arrow keys: shared by the AI list and the wheel's actions |
 | `action_form.rs` | The Create action dialog (a Rune `.modal`), drawn once at the window's root so it opens over any page: from Library's **Create action**, a saved action's pen, or the wheel's Add |
 | `bubble.rs` | The wheel's and the bubble's windows, where each goes and handing over between them |
 | `bubble/carry.rs` | Dragging the bubble between the bottom and top of the screen, and the marks for its places |
@@ -217,7 +217,8 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `tray.rs` | The menu-bar or tray icon's menu, what its items do, the switch that hides it, and whether the window opens at launch |
 | `logos.rs` | Each AI's own logo in its own colours, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and OpenRouter's brand page, with how to add one |
 | `icons.rs` | Every other icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
-| `ui.rs` | Orbit's palette, type scale, icons and shared controls; on Windows, the contrast-theme and Transparency-off palette (`for_system`) |
+| `ui.rs` | Orbit's palette, type scale, icons and shared controls |
+| `ui/contrast.rs` | On Windows, the contrast-theme and Transparency-off palette (`for_system`), and how switches, choices, fields and list rows are drawn there |
 | `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
 | `beat.rs` | When Orbit blinks and its marks stir, so the window rests in between |
 | `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
@@ -324,7 +325,10 @@ sweat drop, the z's) start fully shown and stay readable.
 `ui::tests::colours_meet_wcag_contrast` checks every text colour against every surface in both
 themes: 4.5:1 for text, including secondary text on a control's track, and 3:1 for the accent
 as a ring or icon. Translucent fills are blended in display values, as Rune draws them; the
-results match pixels read from snapshots. Every control is focusable and shows the system focus
+results match pixels read from snapshots. Windows contrast themes draw buttons and pages on one
+ground, so there `Paint::forced` gives switches, buttons and fields an edge, fills the chosen
+option and rings the row the arrow keys are on; `contrast_themes_keep_wcag_contrast` checks those
+pairs in Windows 11's four themes. Every control is focusable and shows the system focus
 ring; opening **Choose apps…** puts the cursor in its search box, and **Done** returns to the
 button.
 
@@ -382,7 +386,8 @@ calls `set_dock_icon(true)` before opening the window, which also brings in the 
 ⌘Q; closing the window (`on_close`) and finishing the first run switch back. `standard_menus`
 adds Window ▸ Close ⌘W and the Edit keys, which Rune hands to text fields first. Every quit, from
 ⌘Q, the Dock, the tray, Settings or a restart, runs `State::wind_down` (cancel the action, stop
-the AI) through `on_quit`.
+the AI) through `on_quit`. An AI app that's still starting, or an update partway, doesn't hold it
+up: both are told to stop and waited for at most a second and two seconds.
 
 Either click on the icon opens its menu (`tray.rs`), which `State::update_menu` rebuilds when
 pausing or updates change: Pause or Resume, and Check for Updates and Restart, or Restart to
@@ -549,7 +554,9 @@ zero per action. The old way defaults to 30 s (`OLD_WAY_S`); people set their ow
 recalculates all of history. Choosing is capped at 120 s per action.
 
 **The file** is `usage.json` beside `preferences.json`, written by the same guarded atomic write
-(`files.rs`: no links, at most 1 MiB, replaced whole). The page was first called Usage; saved
+(`files.rs`: no links, at most 1 MiB, replaced whole). A link that leads nowhere is refused too,
+not taken for a missing file. When the counts outgrow 1 MiB, `Stats::save` makes room: the oldest
+days forget which apps they counted, then, only if that isn't enough, go; the totals stay. The page was first called Usage; saved
 names such as `usage.json` and `keep_usage` stay, so counts already kept still load. It's saved at most every 15 s from the
 tick, and on quit. Days older than 400 are pruned; the total keeps everything. A damaged file is
 never overwritten: counting stops and the page offers **Start over**, which keeps it as
@@ -627,11 +634,13 @@ WheelAI's appearance differs from the system's.
 `update.rs` runs only in release builds (`WHEELAI_VERSION` set at build time) that run from an
 installed `.app` (or, on Windows, from `%LOCALAPPDATA%\Programs\WheelAI`). Every few hours it:
 
-1. asks `api.github.com` for the latest release and compares versions;
+1. asks `api.github.com` for the latest release and compares versions. With a newer one, it reads
+   the installed app's own signature (`signer`) and stops if it can't;
 2. downloads `WheelAI-<version>-macos.zip` and its `.sha256`, only from this repository's release
    URLs, into a temporary folder beside the app. `curl` writes the file and `progress::watch`
    compares its size with the one GitHub lists to report `Update::Downloading`'s percentage. It
-   gives up when the download stalls for 30 seconds or after 30 minutes;
+   gives up when the download stalls for 30 seconds or after 30 minutes, or when WheelAI quits. A
+   folder left by a WheelAI that was ended partway is cleared after the next launch (`tidy`);
 3. checks the SHA-256, the bundle ID and version in `Info.plist`, and `codesign --verify`. If the
    installed app is signed with a certificate, the update must meet the installed app's
    designated requirement;

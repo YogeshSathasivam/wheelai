@@ -173,6 +173,14 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   then the AIs you're signed in to are on the AI page, free ones first, and one that's signed out
   shows **Sign in…**. Remove them all and restart: the list stays empty. **Check this computer**
   finds them again. Update or reinstall with AIs on the list: they, their order and models stay.
+- **Quitting is quick.** Open the wheel, which starts Copilot or Antigravity, and quit from the menu
+  within a second: WheelAI is gone within about a second, and so is the AI app soon after.
+- **Two keys at once.** Save a key for one AI and, while it's checked, open another's key box and
+  type: the box stays as it is when the first answer arrives.
+- **Dragging past a tall row.** With an AI on the list that shows its install steps, drag another
+  past it: it follows the pointer and trades places halfway.
+- **No wheel shortcut.** Switch the wheel's shortcut off: Home, the tips and Insights say to use the
+  floating button, or to set a shortcut, and never "press Not set".
 - **An AI app that updates.** Run an action with Codex or Copilot, update that app without quitting
   WheelAI, and run it again: it works. Uninstall it: the next AI takes over.
 - **Slow answers.** With the wheel open, wait half a minute before picking an action: it still
