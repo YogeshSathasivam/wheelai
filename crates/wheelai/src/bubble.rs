@@ -187,14 +187,7 @@ impl State {
             && w != now
             && let Some(o) = self.overlay_for(before).cloned()
         {
-            if w {
-                // The next wheel arrives afresh.
-                o.release_keys();
-                o.fade_out(FADE);
-                o.after_hidden(|p, _| p.mode = Mode::Gone)
-            } else {
-                self.leave(&o)
-            }
+            self.leave(&o, w);
             self.let_go()
         }
         let o = self.shown()?.clone();
@@ -213,27 +206,35 @@ impl State {
         Some(o)
     }
     pub(crate) fn fade_shown(&mut self) {
-        if let Some(o) = self.shown() {
+        if let Some(wheel) = on_wheel(self.stage)
+            && let Some(o) = self.shown()
+        {
             wheelai_platform::return_keys();
-            if on_wheel(self.stage) == Some(false) {
-                self.leave(o)
-            } else {
-                o.release_keys();
-                o.fade_out(FADE)
-            }
+            self.leave(o, wheel)
         }
         self.let_go();
     }
-    /// Sends the bubble `o` away, and forgets what it said once it's gone.
-    fn leave(&self, o: &Overlay) {
+    /// Sends `o`, the wheel's window or the bubble's, away, and forgets what it showed once it's
+    /// gone, so the next thing it shows arrives afresh.
+    fn leave(&self, o: &Overlay, wheel: bool) {
         o.release_keys();
-        slide_out(o, self.side());
-        o.after_hidden(|p, _| {
-            p.app.update(|s, _| {
+        if wheel {
+            o.fade_out(FADE)
+        } else {
+            slide_out(o, self.side())
+        }
+        o.after_hidden(move |p, _| {
+            p.app.update(move |s, _| {
                 // It may be on its way back already, somewhere else.
-                if on_wheel(s.stage) != Some(false)
-                    && let Some(o) = &s.overlays.bubble
-                {
+                if on_wheel(s.stage) == Some(wheel) {
+                    return;
+                }
+                let o = if wheel {
+                    &s.overlays.wheel
+                } else {
+                    &s.overlays.bubble
+                };
+                if let Some(o) = o {
                     o.update(|p, _| p.mode = Mode::Gone)
                 }
             })

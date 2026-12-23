@@ -221,3 +221,40 @@ fn return_in_the_language_picker_takes_the_highlighted_or_typed_language() {
         assert_eq!(p.chosen(), runs("Klingon"));
     });
 }
+
+/// Where each frame of the first half second draws the element `key` as `p` turns to `mode`.
+fn opening(p: Panel, mode: Mode, key: &str) -> Vec<f32> {
+    let env = rune::Env::new(true, 1.);
+    let mut r = rune::Runtime::new(p, view, (440., 440.), env);
+    let step = 1. / 120.;
+    r.frame(step);
+    r.update(|p, tx| {
+        tx.animated();
+        p.mode = mode
+    });
+    let mut at = vec![];
+    for _ in 0..60 {
+        r.frame(step);
+        let e = r.elements().into_iter().find(|e| e.path.ends_with(key));
+        at.push(e.unwrap().rect[0]);
+    }
+    at
+}
+#[test]
+fn the_wheel_grows_in_its_own_place_each_time_it_opens() {
+    // The first time it's hidden behind the floating button; then nothing is left of the last.
+    for before in [Mode::Floating, Mode::Gone] {
+        let at = opening(panel(before), Mode::Wheel, "disc");
+        let (first, last) = (at[0], at[59]);
+        assert!((last - 70.).abs() < 0.5, "it rests at {last}");
+        // It starts a little smaller, round the same centre, and never flies in.
+        assert!(
+            first - last > 10. && first - last < 25.,
+            "starts at {first}"
+        );
+    }
+    let mut p = panel(Mode::Gone);
+    p.list = true;
+    let at = opening(p, Mode::Wheel, "list");
+    assert!(at.iter().all(|x| (x - at[59]).abs() < 25.), "{at:?}");
+}

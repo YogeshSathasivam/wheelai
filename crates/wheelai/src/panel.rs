@@ -565,8 +565,9 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
             .child(tool(p, &CLOSE, "Hide", |p: &mut Panel| {
                 p.app.update(|s, _| s.dismiss_button())
             })),
-        Mode::Gone => el(),
-        _ if panel.away => el(),
+        // Keyed, so what comes next grows in its own place, not out of this empty one.
+        Mode::Gone => el().key("gone"),
+        _ if panel.away => el().key("gone"),
         _ => crate::bubble::slide(panel.edge, crate::bubble::hold(status::capsule(panel, p))),
     };
     col().w_full().h_full().center().child(content)
