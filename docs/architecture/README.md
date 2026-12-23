@@ -32,7 +32,9 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
    Only one AI ever gets the text at a time. When a backup answers, the done capsule names it
    ("· via OpenRouter").
 4. **Replace.** A `Transaction` (`wheelai-core/src/transaction.rs`) checks that the field
-   still holds the captured text, writes the result and confirms it landed. On a Mac
+   still holds the captured text, writes the result and confirms it landed. An action has three
+   minutes from when it's chosen, more than two tries of the slowest AI; each AI's own limit is
+   shorter. Text that changed and an answer that came too late are told apart. On a Mac
    `wheelai-platform/src/place.rs` writes and checks. Apps that ignore Accessibility edits, and all
    formatted text, get a paste (`paste.rs`) that restores the clipboard. See
    [Formatting](#formatting).
