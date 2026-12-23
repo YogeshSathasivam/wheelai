@@ -17,12 +17,23 @@ use std::fmt::Write;
 pub struct Edit {
     pub text: String,
     pub html: Option<String>,
+    /// The words as the field will read them, when its app reads a table as one [`OBJECT`].
+    pub read: Option<String>,
+}
+/// What apps give in place of something that isn't text: a picture, or in Notes a table.
+pub const OBJECT: char = '\u{fffc}';
+impl Edit {
+    /// The words the field should read once the edit is in.
+    pub fn reads(&self) -> &str {
+        self.read.as_deref().unwrap_or(&self.text)
+    }
 }
 impl From<&str> for Edit {
     fn from(text: &str) -> Self {
         Self {
             text: text.into(),
             html: None,
+            read: None,
         }
     }
 }
@@ -132,6 +143,8 @@ pub struct Rich {
     blocks: Vec<Block>,
     text: String,
     marked: String,
+    /// The app reads each table as one [`OBJECT`].
+    apart: bool,
 }
 impl Rich {
     /// Reads an app's HTML. `None` when it holds no formatting worth keeping, or can't be read.
@@ -142,7 +155,16 @@ impl Rich {
     /// of something else, as when an app copies the whole line.
     pub fn of(html: &str, words: &str) -> Option<Self> {
         let own = crate::same::untailed(words);
-        Self::read(html).filter(|r| crate::alike(r.text(), words) || crate::alike(r.text(), own))
+        let alike = |text: &str| crate::alike(text, words) || crate::alike(text, own);
+        let mut rich = Self::read(html)?;
+        let objects = words.matches(OBJECT).count();
+        let tables = rich.blocks.iter().filter(|b| b.tag() == "table").count();
+        if objects > 0 && objects == tables && alike(&text(&rich.blocks, true)) {
+            rich.apart = true;
+            return Some(rich);
+        }
+        // An object the copy hasn't got would be lost.
+        (alike(rich.text()) && objects <= rich.kept.len()).then_some(rich)
     }
     /// Leaves out an empty line at the end, which editors copy when a selection reaches the start
     /// of the next line, as a triple click does, and would add when it's pasted back.
@@ -150,16 +172,36 @@ impl Rich {
         let extra = self.blocks.len() > 1 && self.blocks.last().is_some_and(Block::is_empty);
         if extra {
             self.blocks.pop();
-            self.text = text(&self.blocks);
+            self.text = text(&self.blocks, false);
             self.marked = marked(&self.blocks);
         }
         extra
+    }
+    /// Whether it starts or ends in a table. Unless that's the whole field, the selection stops
+    /// inside a cell, and pasting there puts a table in the cell instead of replacing anything.
+    pub fn cuts_table(&self) -> bool {
+        let mut seen = self.blocks.iter().filter(|b| !b.is_empty());
+        let first = seen.next();
+        [first, seen.next_back().or(first)]
+            .into_iter()
+            .flatten()
+            .any(|b| b.tag() == "table")
+    }
+    /// Whether it's one list item's words and nothing more, so they can change without its list.
+    pub fn one_item(&self) -> bool {
+        let runs = runs(&self.blocks);
+        count(&self.blocks, "li") == 1
+            && !self.text.contains('\n')
+            && runs.iter().all(|r| {
+                r.marks.is_empty() && r.link.is_none() && r.style.is_none() && r.kept.is_none()
+            })
     }
     /// The selection as it was.
     pub fn original(&self) -> Edit {
         Edit {
             text: self.text.clone(),
             html: Some(self.html(&self.blocks)),
+            read: self.apart.then(|| text(&self.blocks, true)),
         }
     }
     /// The words, with a list's numbers written out.
@@ -176,8 +218,9 @@ impl Rich {
         let (blocks, faded) = answer::build(self, answer)?;
         Ok((
             Edit {
-                text: text(&blocks),
+                text: text(&blocks, false),
                 html: Some(self.html(&blocks)),
+                read: self.apart.then(|| text(&blocks, true)),
             },
             faded,
         ))
@@ -306,14 +349,19 @@ fn close(out: &mut String, raw: &Raw) {
 }
 
 /// The words of `blocks` as plain text: a line per paragraph, and numbers and dashes for lists.
-fn text(blocks: &[Block]) -> String {
+/// With `apart`, a table is one [`OBJECT`].
+fn text(blocks: &[Block], apart: bool) -> String {
     let mut out = String::new();
-    lines(&mut out, blocks, 0);
+    lines(&mut out, blocks, 0, apart);
     out.trim_end_matches('\n').to_string()
 }
-fn lines(out: &mut String, blocks: &[Block], depth: usize) {
+fn lines(out: &mut String, blocks: &[Block], depth: usize, apart: bool) {
     for b in blocks {
         match b {
+            Block::Group { tag: "table", .. } if apart => {
+                out.push(OBJECT);
+                out.push('\n')
+            }
             Block::Para { runs, .. } => {
                 for r in runs {
                     out.push_str(&r.text)
@@ -324,7 +372,7 @@ fn lines(out: &mut String, blocks: &[Block], depth: usize) {
                 let mut n = 0;
                 for k in kids {
                     if k.tag() != "li" {
-                        lines(out, std::slice::from_ref(k), depth + 1);
+                        lines(out, std::slice::from_ref(k), depth + 1, apart);
                         continue;
                     }
                     n += 1;
@@ -334,7 +382,7 @@ fn lines(out: &mut String, blocks: &[Block], depth: usize) {
                     } else {
                         out.push_str("- ")
                     }
-                    lines(out, std::slice::from_ref(k), depth + 1)
+                    lines(out, std::slice::from_ref(k), depth + 1, apart)
                 }
             }
             Block::Group {
@@ -344,11 +392,11 @@ fn lines(out: &mut String, blocks: &[Block], depth: usize) {
                     if i > 0 {
                         out.push('\t')
                     }
-                    out.push_str(&text(std::slice::from_ref(k)))
+                    out.push_str(&text(std::slice::from_ref(k), apart))
                 }
                 out.push('\n')
             }
-            Block::Group { kids, .. } => lines(out, kids, depth),
+            Block::Group { kids, .. } => lines(out, kids, depth, apart),
         }
     }
 }

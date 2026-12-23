@@ -181,6 +181,13 @@ pub(super) fn paste(
     }
 }
 
+/// Whether Notes copied a checklist. Only its private format has the ticks: pasting `html` would
+/// make them bullets, which it draws as discs, and a checklist as circles.
+pub(super) fn checklist(copied: &Saved, html: &str) -> bool {
+    let mut kinds = copied.iter().flatten().map(|(t, _)| t.to_string());
+    kinds.any(|t| t == "com.apple.notes.richtext") && html.contains("list-style-type: circle")
+}
+
 /// What `pid`'s own Copy makes of its selection. The user's clipboard is put back at once.
 pub(super) fn copy(pid: i32) -> Option<Saved> {
     let step = || std::thread::sleep(std::time::Duration::from_millis(10));

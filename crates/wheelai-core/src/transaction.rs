@@ -63,6 +63,9 @@ pub struct Transaction<S> {
     /// The formatted original's words, line by line. Some apps run a list's items together when
     /// a selection is read, which joins an address to the next item's number.
     lines: Option<String>,
+    /// It holds a picture, table or other object that couldn't be copied, so nothing can go in
+    /// its place without losing it.
+    stuck: bool,
 }
 pub struct Undo<S> {
     target: S,
@@ -79,6 +82,7 @@ impl<S: Selection> Transaction<S> {
             target,
             started: Instant::now(),
             lines: None,
+            stuck: false,
         })
     }
     pub fn current(&self) -> bool {
@@ -90,12 +94,16 @@ impl<S: Selection> Transaction<S> {
     /// The selection's formatting, when it has any that an edit should keep. Asks the app, so
     /// only once someone has chosen an action.
     pub fn rich(&mut self) -> Option<Rich> {
-        let rich = self.writable().then(|| self.target.rich()).flatten()?;
-        self.lines = Some(rich.text().into());
-        Some(rich)
+        if !self.writable() {
+            return None;
+        }
+        let rich = self.target.rich();
+        self.stuck = rich.is_none() && self.text().contains(crate::rich::OBJECT);
+        self.lines = rich.as_ref().map(|r| r.text().into());
+        rich
     }
     pub fn writable(&self) -> bool {
-        self.target.writable()
+        !self.stuck && self.target.writable()
     }
     pub fn source(&self) -> Option<&Source> {
         self.target.source().filter(|s| !s.id.is_empty())
@@ -103,6 +111,9 @@ impl<S: Selection> Transaction<S> {
     pub fn apply(self, result: &Edit, seconds: u64) -> Check<Undo<S>> {
         let before = self.lines.as_deref().unwrap_or(self.text());
         validate_output(before, &result.text, true)?;
+        if self.stuck {
+            return Err("This has something WheelAI can't put back");
+        }
         if !self.current() {
             return Err("Selection changed or timed out");
         }

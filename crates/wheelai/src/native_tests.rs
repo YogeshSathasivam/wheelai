@@ -1,36 +1,60 @@
 //! App flow tests. The ignored one edits a real document and needs a foreground TextEdit window.
 use super::*;
 
+/// What someone gets: the selection in the frontmost app goes to a signed-in AI, the answer goes in
+/// and Undo takes it back. `WHEELAI_TEST_HOLDS` is a phrase the selection must hold, so nothing else
+/// is ever touched. `WHEELAI_PROBE` picks the AI, `WHEELAI_TEST_ACTION` the action, and
+/// `WHEELAI_TEST_PAUSE` the seconds to look at the edit before it is undone.
 #[test]
-#[ignore = "Rewrites the selected text in the frontmost TextEdit document, then undoes it"]
-fn textedit_round_trip() {
-    let tx = Transaction::begin(wheelai_platform::capture(&[]).unwrap()).unwrap();
-    let original = tx.text().to_string();
-    let start = Instant::now();
-    let model = ai::Model {
-        id: "gpt-6-luna".into(),
-        name: String::new(),
-        detail: String::new(),
-        cost: 0,
-        efforts: vec![],
-    };
-    let answer = ai::rewrite(
-        ai::Kind::Copilot,
-        &model,
-        "Improve clarity and natural wording.",
-        &original,
-        None,
-        false,
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    let inference = start.elapsed();
-    let undo = tx.apply(&answer, 8).unwrap();
-    undo.restore().unwrap();
+#[ignore = "Rewrites the selected text in the frontmost app, then undoes it"]
+fn frontmost_round_trip() {
+    let var = |k: &str, or: &str| std::env::var(k).unwrap_or(or.into());
+    let holds = std::env::var("WHEELAI_TEST_HOLDS").expect("WHEELAI_TEST_HOLDS");
+    let mut tx = Transaction::begin(wheelai_platform::capture(&[]).unwrap()).unwrap();
+    assert!(tx.text().contains(&holds), "another text is selected");
+    let rich = tx.rich();
+    let marked = |r: &wheelai_core::Rich| r.marked().to_string();
     eprintln!(
-        "Rewrite {inference:?}, apply and undo {:?}",
-        start.elapsed() - inference
+        "Read:\n{}",
+        rich.as_ref().map_or("as plain text".into(), marked)
     );
+    let cancel = AtomicBool::new(false);
+    let ai = var("WHEELAI_PROBE", "codex");
+    let kind = ai::Kind::ALL.into_iter().find(|k| k.id() == ai).unwrap();
+    let account = ai::account(kind, &cancel).unwrap();
+    let action = var("WHEELAI_TEST_ACTION", "rephrase");
+    let instruction = Preferences::default()
+        .instruction(&action, "French")
+        .unwrap();
+    let start = Instant::now();
+    let answer = ai::rewrite(
+        kind,
+        ai::cheapest(&account.models).unwrap(),
+        &instruction,
+        tx.text(),
+        rich.as_ref(),
+        workflow::condense(&action),
+        &cancel,
+    );
+    let answer = answer.unwrap();
+    eprintln!("Answered in {:?}:\n{}", start.elapsed(), answer.text);
+    assert_eq!(
+        answer.html.is_some(),
+        rich.is_some(),
+        "its formatting is gone"
+    );
+    assert!(tx.writable(), "offered to copy instead");
+    let start = Instant::now();
+    let undo = tx.apply(&answer, 60).unwrap();
+    eprintln!("Placed in {:?}", start.elapsed());
+    std::thread::sleep(Duration::from_secs(
+        var("WHEELAI_TEST_PAUSE", "0").parse().unwrap(),
+    ));
+    let start = Instant::now();
+    let back = undo.restore();
+    eprintln!("Undone in {:?}: {back:?}", start.elapsed());
+    ai::shutdown();
+    back.unwrap();
 }
 
 fn local(s: &mut State, text: &str, from: usize, to: usize) {

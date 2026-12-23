@@ -279,6 +279,38 @@ fn a_triple_click_adds_no_line() {
     assert!(!r.original().html.unwrap().contains("<p"));
 }
 #[test]
+fn a_selection_that_stops_inside_a_table_is_known() {
+    let table = "<table><tr><td>Paid</td><td>5</td></tr></table>";
+    let cuts = |html: &str| rich(html).cuts_table();
+    assert!(cuts(table));
+    assert!(cuts(&format!("{table}<p>After</p>")));
+    assert!(cuts(&format!("<p>Before</p>{table}")));
+    assert!(!cuts(&format!("<p>Before</p>{table}<p>After</p>")));
+    assert!(!cuts("<p>one <b>cell</b></p>"));
+}
+#[test]
+fn a_table_read_as_one_character_is_kept() {
+    let html = "<p>Our trip</p><table><tr><td>Hotel</td><td>4,200</td></tr></table><p>Book it</p>";
+    let r = Rich::of(html, "Our trip\n\u{fffc}\nBook it").unwrap();
+    assert_eq!(r.original().reads(), "Our trip\n\u{fffc}\nBook it");
+    assert_eq!(r.text(), "Our trip\nHotel\t4,200\nBook it");
+    let edit = r
+        .fill(&r.marked().replace("Book it", "Book soon"))
+        .unwrap()
+        .0;
+    assert_eq!(edit.reads(), "Our trip\n\u{fffc}\nBook soon");
+    assert!(edit.text.contains("Hotel") && edit.html.unwrap().contains("<table>"));
+    // The copy lacks one of the two objects.
+    assert!(Rich::of(html, "Our trip\n\u{fffc}\n\u{fffc}\nBook it").is_none());
+    assert!(Rich::of("<p>a <b>b</b></p>", "a \u{fffc}b").is_none());
+}
+#[test]
+fn one_items_words_are_told_from_a_list() {
+    assert!(rich("<ul><ul><li>recharge it</li></ul></ul>").one_item());
+    assert!(!rich("<ul><li>recharge <b>it</b></li></ul>").one_item());
+    assert!(!rich("<ul><li>recharge it</li><li>go</li></ul>").one_item());
+}
+#[test]
 fn part_of_a_line_from_word_has_nothing_around_it() {
     let r = rich(
         "<html xmlns:w=\"urn:schemas-microsoft-com:office:word\"><head><meta name=Generator \

@@ -513,3 +513,19 @@ fn an_eight_action_wheel_and_custom_are_upgraded_on_load() {
     let nine = [&eight[..], &["rephrase"]].concat();
     assert!(load(&nine, None).is_err());
 }
+
+#[test]
+fn a_picture_that_cannot_be_copied_is_never_written_over() {
+    let (mut tx, r) = start();
+    assert!(tx.rich().is_none() && tx.writable());
+    drop(tx);
+    let mut tx = Transaction::begin(Draft {
+        revision: r.clone(),
+        at: 0,
+        text: "See \u{fffc} here".into(),
+    })
+    .unwrap();
+    assert!(tx.rich().is_none() && !tx.writable());
+    assert!(tx.apply(&"Look here".into(), 8).is_err());
+    assert_eq!(r.get(), 0)
+}

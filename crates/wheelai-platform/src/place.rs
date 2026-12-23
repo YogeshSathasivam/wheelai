@@ -249,6 +249,7 @@ impl Snapshot {
         let nothing = Edit {
             text: String::new(),
             html: Some(crate::NOTHING.into()),
+            read: None,
         };
         let emptied = || {
             let since = Instant::now();
@@ -356,7 +357,7 @@ impl Selection for Snapshot {
             && read(&self.source.field, self.span).is_ok_and(|v| plain(&v) == plain(&self.content))
     }
     fn replace(&self, value: &Edit) -> Check<Self> {
-        self.put(&value.text, Payload::Edit(value))
+        self.put(value.reads(), Payload::Edit(value))
     }
     fn restore(&self, original: &str) -> Check<Self> {
         match &self.copied {
@@ -373,16 +374,27 @@ impl Selection for Snapshot {
             return None;
         }
         let copied = paste::copy(self.source.pid)?;
-        let mut rich = Rich::of(&paste::html(&copied)?, &self.content)?;
+        let html = paste::html(&copied)?;
+        let mut rich = Rich::of(&html, &self.content)?;
         // More of the field follows, so an empty line at the copy's end is the next line's start.
         // Browsers count one character more than a field holds.
         let end = self.span.location + self.span.length;
         let more = total(&self.source.field).is_some_and(|n| n - end > 1);
+        let checklist = paste::checklist(&copied, &html);
+        if checklist && rich.one_item() {
+            // Its words alone keep the tick box.
+            return None;
+        }
+        let cut = rich.cuts_table() && (more || self.span.location > 0);
+        if cut || checklist {
+            // The answer is offered to copy instead.
+            self.source.writable = false
+        }
         self.copied = Some(match more && rich.trim() {
             true => paste::copied(&rich.original()),
             false => copied,
         });
-        self.words = Some(rich.text().into());
+        self.words = Some(rich.original().reads().into());
         Some(rich)
     }
 }

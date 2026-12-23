@@ -407,8 +407,13 @@ fn ready(w: &Worker, held: &Held, content: &str) -> bool {
     intact(w, held, content)
 }
 /// The held selection's formatting, from the app's own Copy: Ctrl+C on exactly the captured
-/// selection. The person's clipboard is put back at once.
-pub(super) fn rich(w: &mut Worker, id: u64, content: &str, gone: &AtomicBool) -> Option<Rich> {
+/// selection. The person's clipboard is put back at once. The flag says whether an edit can go in.
+pub(super) fn rich(
+    w: &mut Worker,
+    id: u64,
+    content: &str,
+    gone: &AtomicBool,
+) -> Option<(Rich, bool)> {
     let held = w.get(id).cloned()?;
     // Classic edit windows give no HTML, and code editors copy their colours.
     let classes = unsafe { held.element.CurrentClassName() }
@@ -444,13 +449,15 @@ pub(super) fn rich(w: &mut Worker, id: u64, content: &str, gone: &AtomicBool) ->
     }
     let copied = copied?;
     let mut rich = Rich::of(&copied.html()?, content)?;
+    let whole = held.before.is_empty() && held.after.is_empty();
+    let fits = whole || !rich.cuts_table();
     // More of the field follows, so an empty line at the copy's end is the next line's start.
     let copied = match !held.after.is_empty() && rich.trim() {
         true => Saved::of(&rich.original()),
         false => copied,
     };
     w.note_copy(id, Arc::new(copied));
-    Some(rich)
+    Some((rich, fits))
 }
 
 /// Replaces the held selection, which must still read `content`. Returns the held handle of the
@@ -470,7 +477,7 @@ pub(super) fn replace(
         return Err(BUSY);
     }
     let (value, html, copied) = match what {
-        Payload::Edit(e) => (e.text.as_str(), e.html.as_deref(), None),
+        Payload::Edit(e) => (e.reads(), e.html.as_deref(), None),
         Payload::Original(text) => (text.as_str(), None, held.copied.as_deref()),
     };
     let change = Change {

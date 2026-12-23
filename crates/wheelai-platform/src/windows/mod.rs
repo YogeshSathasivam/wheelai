@@ -277,11 +277,13 @@ impl Selection for Snapshot {
         self.front();
         let (id, content) = (self.id, self.content.clone());
         let gone = Arc::new(AtomicBool::new(false));
-        worker::run_until(Duration::from_secs(4), gone, move |w, gone| {
+        let (rich, fits) = worker::run_until(Duration::from_secs(4), gone, move |w, gone| {
             Ok(write::rich(w, id, &content, gone))
         })
-        .ok()
-        .flatten()
+        .ok()??;
+        // The answer is offered to copy instead when it can't go in.
+        self.writable &= fits;
+        Some(rich)
     }
 }
 impl Snapshot {

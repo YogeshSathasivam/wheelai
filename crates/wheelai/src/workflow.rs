@@ -40,7 +40,7 @@ pub enum Stage {
     Updating,
 }
 /// Actions allowed to drop details, as a summary does. They still cannot invent any.
-fn condense(id: &str) -> bool {
+pub(crate) fn condense(id: &str) -> bool {
     !matches!(
         id,
         "rephrase" | "grammar" | "professional" | "friendly" | "translate"

@@ -629,7 +629,8 @@ pub(super) fn read(html: &str) -> Option<Rich> {
         return None;
     }
     Some(Rich {
-        text: text(&blocks),
+        text: text(&blocks, false),
+        apart: false,
         marked,
         raws: r.raws,
         kept: r.kept,
