@@ -520,7 +520,7 @@ macOS.
 | F11 | Focus can't be returned after the wheel | "Text changed. Original kept." plus Copy result |
 | F12 | Clipboard holds something that can't be restored (an Explorer file copy, an Office object) | R3 is skipped; Copy result with the explanation |
 | F13 | The user copies something while R3 is settling | Their clipboard is left alone |
-| F14 | A modifier is held down when R3 would fire | Waits up to 500 ms, then "Edit uncertain. Check your text." |
+| F14 | A modifier is held down when R3 would fire | Waits up to 500 ms, then "This app didn't take the edit" |
 | F15 | Undo after more edits | "Text changed. Original kept." and the newer edits survive |
 | F16 | Undo after it expires | The button has gone; same |
 | F17 | Chromium app before accessibility wakes | Up to 1.5 s wait, then success or "Click into some text first" |

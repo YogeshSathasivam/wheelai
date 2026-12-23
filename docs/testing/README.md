@@ -27,6 +27,15 @@ text and run:
 cargo test -p wheelai -- --ignored --test-threads=1
 ```
 
+`frontmost_formatting` rewrites everything in one app's focused field through its formatting, checks it,
+undoes it and checks again. It names the app and only touches a field holding the word `QQTEST`, so
+type a list with a link, that word and the word "item" into a scratch document, and click into it
+while the test waits. `WHEELAI_TEST_PART='first words|last words'` rewrites only from one to the other:
+
+```bash
+WHEELAI_TEST_APP=TextEdit cargo test -p wheelai-platform frontmost_formatting -- --ignored --nocapture
+```
+
 On Windows, `fixture_round_trip` captures, replaces and restores the selection in whatever app
 is in front. Open a WPF or WinUI text box (or Notepad) holding only `WheelAI synthetic draft
 80761`, select it, and from a desktop session run:
@@ -112,7 +121,7 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   for p in $(pgrep -x wheelai; pgrep -P "$(pgrep -x wheelai)"); do footprint "$p" | grep phys_footprint:; done
   ```
 - **Don't test in messaging apps you use.** WheelAI never presses Enter, but test edits belong in
-  TextEdit or the Home page's Try it box.
+  TextEdit or the Home page's Try it box. For Teams, use a draft in your chat with yourself.
 - **Try each way to an AI.** Sign in to OpenRouter with a free account, paste a Groq or Gemini
   key, and check that a wrong key says so, that removing the AI deletes its key (Keychain Access,
   or Credential Manager's `WheelAI/<id>` entries) and that the next AI takes over when the first
@@ -175,6 +184,23 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   Installing, and ends with **Restart**. **Hide** it, and the menu item brings it back. Run an
   action meanwhile: its bubble comes first, and the progress returns afterwards. Settings ▸ Updates
   shows the same words with a spinner.
+
+### Formatting, app by app
+
+Checked on macOS on 23 December 2026 with `frontmost_formatting`: a numbered list, bold, a link and
+blank lines, then Undo. Teams also had bullets and long lists. Teams, Safari and Word were checked on
+part of a message as well as all of it. Nested lists, mentions and tables are covered by unit tests
+only, so try them by hand.
+
+| App | Result |
+| --- | --- |
+| Teams | Kept, Undo exact. A link's words are cut to 100 characters by Teams itself, as on any paste |
+| Brave (Chromium editor) | Kept, Undo exact |
+| Safari (WebKit editor) | Kept, Undo exact, in about 0.7 s |
+| TextEdit | Kept, Undo exact. Its first formatted paste after opening can take a few seconds |
+| Word | Kept, Undo exact. A selection that stops partway through a list's last line loses that line's number, as Word's own HTML does; whole items keep theirs. Rewriting the whole document adds an empty line at its end |
+
+Not tried yet: Outlook, Mail, Notes, OneNote, Google Docs, Gmail, Slack and every app on Windows.
 
 ### On Windows
 

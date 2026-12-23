@@ -39,5 +39,6 @@ changes: the Usage page they mention, for one, is now called Insights.
 | [Memory](product/memory-plan.md) | Using little memory and no CPU while waiting, with measurements |
 | [Logos and menu bar](product/logos-and-menu-plan.md) | Each AI's logo, and the menu bar icon's menu and switch |
 | [Update progress and the bubble](product/update-progress-and-bubble-plan.md) | Showing an update download, and the bubble at the bottom of the screen |
+| [Keep formatting](product/keep-formatting-plan.md) | Keeping lists, bold and links in every app, and no false "uncertain" messages |
 | [Design and experience review](testing/wheelai-design-experience-review-2026-12-20.md) | A review of 1.0 and its suggestions |
 | [Windows hands-on findings](testing/windows-hands-on-findings-2026-12-20.md) | A first round of testing by hand on Windows |

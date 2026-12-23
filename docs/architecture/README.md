@@ -32,9 +32,10 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
    Only one AI ever gets the text at a time. When a backup answers, the done capsule names it
    ("· via OpenRouter").
 4. **Replace.** A `Transaction` (`wheelai-core/src/transaction.rs`) checks that the field
-   still holds the captured text, writes the result and confirms it landed. Apps that ignore
-   Accessibility edits get a paste fallback (`wheelai-platform/src/paste.rs`) that restores the
-   clipboard.
+   still holds the captured text, writes the result and confirms it landed. On a Mac
+   `wheelai-platform/src/place.rs` writes and checks. Apps that ignore Accessibility edits, and all
+   formatted text, get a paste (`paste.rs`) that restores the clipboard. See
+   [Formatting](#formatting).
 5. **Undo.** The bubble's Undo writes the original back under the same checks, for a few
    seconds (Settings ▸ Undo available for). A coral ring round Orbit's face drains over that
    time, and the button counts the seconds down (`State::tick` updates its `LiveText`, so the view
@@ -383,6 +384,35 @@ On Windows each image is drawn at 16, 20, 24 and 32 px, since the tray takes the
 small-icon size without scaling it, and the unlit wedges are less faint so the hop reads at
 16 px. Windows tints the template white or black to suit the taskbar.
 
+## Formatting
+
+A selection with formatting is copied by the app itself before the AI is asked (`Selection::rich`),
+and the edit is pasted as HTML. Plain text never goes this way.
+
+- **Reading** (`wheelai-core/src/rich.rs`, `rich/read.rs`): the copy's HTML, or on a Mac its RTF
+  made into HTML, becomes a small tree. A copy of anything but the selected words is refused.
+  Code editors are skipped, since they copy their colours.
+- **Asking:** the AI gets the words with plain tags (`<ol>`, `<li>`, `<b>`, `<a id="1">`). Link
+  addresses, mentions, pictures and styles stay in the tree, by number.
+- **Rebuilding** (`rich/answer.rs`): the answer is untrusted. Only those tags are read, each link
+  and mention must come back once, and the HTML is written from the tree. A damaged answer gets one
+  more try; after that the text is left alone and the bubble offers **Copy result**.
+- **Checking** (`same.rs`): before an edit the field must match exactly. After it, the words must be
+  there with the text either side untouched, however the app spaces, numbers or quotes them. The
+  bubble says "This app didn't take the edit" when the field still holds the original, and "Check
+  your text" when it changed some other way.
+- **Undo** pastes the app's own copy back, and nothing may be added or missing afterwards.
+
+Apps differ, and these are handled where they show:
+
+| App | What it does | What WheelAI does |
+| --- | --- | --- |
+| Teams, in its app and browsers | A pasted link goes on the selected words instead of replacing them | Pastes an empty paragraph over the selection, then the edit at the caret; the original goes back if that fails (`spreads_links`) |
+| Chromium | Reads a list item with the next one's number; leaves blank lines out | `same::untailed`; words are compared, not lengths |
+| Safari | Counts a selection with a list a character short | Asks the app's Copy what is selected |
+| Chromium editors | A triple click copies an empty line after the text | `Rich::trim` |
+| Office | Its clipboard points back into its own app | Those pointers are left out when a clipboard is saved |
+
 ## Your actions
 
 Your own actions are made and changed in the Create action dialog: a name of up to 40
@@ -575,11 +605,11 @@ The exe is its own installer and uninstaller (`setup.rs`).
   editor that may be cut short (`monaco.rs`, shared with macOS) is refused, and one that shows
   nothing because VS Code's accessibility support is off says how to turn it on.
 - `write.rs`: rung R1 sends `EM_REPLACESEL` to classic edit windows, an undoable edit; anything
-  else gets rung R3, a paste. Before writing, the selection must still be the captured one; after,
+  else, and all formatted text, gets rung R3, a paste. Before writing, the selection must still be the captured one; after,
   the field is read back, and for a paste read again a moment later to make sure it stayed.
-  WheelAI's own Ctrl+V carries a marker (`INJECTED`) and waits for the
+  WheelAI's own Ctrl+C (to read formatting) and Ctrl+V carry a marker (`INJECTED`) and wait for the
   person to let go of modifier keys; if they're still held after half a second, nothing is
-  pasted.
+  copied or pasted.
 - `clipboard.rs`: the paste saves the clipboard first and restores it once the edit is
   confirmed, unless something new was copied meanwhile. A clipboard that can't be put back
   exactly isn't touched: the result is offered to copy instead.

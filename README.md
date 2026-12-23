@@ -44,6 +44,8 @@ subscription.
 - **Quick rephrase.** Double-tap <kbd>Right ⇧ Shift</kbd> to rephrase the selection straight away.
 - **In-place replacement with Undo.** The result replaces your selection. WheelAI checks that the
   text it replaces is still the text you selected, and Undo puts the original back.
+- **Keeps your formatting.** Lists, bold, links, mentions and blank lines stay as they were in
+  Teams, Word, browsers and other apps with formatted text.
 - **Your own actions.** Create an action with its own instruction and icon, put it on the wheel
   and give any action its own shortcut.
 - **Your own prompts.** Rewrite the prompt behind any built-in action, such as Rephrase or
@@ -217,6 +219,8 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
 
 - WheelAI reads text only when you run an action, and sends only that text and the action's
   instruction to the AI running it.
+- For formatted text it uses the app's own Copy and Paste, then puts your clipboard back. The AI
+  sees the words and simple tags such as "list" and "bold"; link addresses stay on your computer.
 - It keeps no history of your text and does no clipboard monitoring, keystroke logging or
   analytics. The Insights page counts actions and AIs on this computer only, as ids and numbers per
   day (`usage.json` beside the preferences), with the name and ID of each app you used WheelAI in.

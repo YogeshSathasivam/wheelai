@@ -42,9 +42,13 @@ Checked on Windows 11 build 26300, x64, on 19 December 2026.
   and read back). R2 (`ValuePattern.SetValue`) is left out: it replaces the whole value, and R3
   already covers those fields.
 - **Held modifiers:** WheelAI waits up to 500 ms for Ctrl, Shift, Alt and Win to be released before
-  pasting. If they're still held, it reports "Edit uncertain. Check your text." and doesn't paste.
+  pasting. If they're still held, it reports "This app didn't take the edit" and doesn't paste.
 - **Clipboard:** if the clipboard's contents can't be saved and restored, WheelAI doesn't paste.
   It offers Copy instead.
+- **Formatting:** formatted text is read with a guarded Ctrl+C on the checked selection and pasted as
+  `HTML Format`. Written to match the macOS build, whose results are in
+  [docs/testing](../testing/README.md#formatting-app-by-app). **Not tried on Windows yet:** Teams,
+  Outlook, Word and the browsers need a round by hand, with Undo.
 - **Overlay focus:** Rune's panel window is made non-activating, and the shortcut's key-up is
   given back to the source app, so the selection survives.
 - **Store (UWP) apps** that don't expose a `TextPattern` fail closed.

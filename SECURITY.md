@@ -26,6 +26,13 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
 - **Edits:** WheelAI replaces text only after checking that the field still holds what you
   selected, and fails closed on anything unexpected. It never sends messages or presses Enter,
   and never edits terminals, where a line break would run a command.
+- **Formatting:** to keep it, WheelAI has the app copy the checked selection, then pastes the result
+  over it. On macOS it presses the app's own Copy and Paste menu items; on Windows it sends
+  Ctrl+C and Ctrl+V, and no other keys. Your clipboard is saved first and put back afterwards.
+  What WheelAI puts there is marked private, so clipboard managers skip it, but the first copy is
+  the app's own and a clipboard manager may record it. The AI gets the words with plain tags; link
+  addresses, mention details and styles stay on your computer, and its answer is rebuilt from the
+  original's formatting, so it can't add links, scripts or anything else of its own.
 - **Windows:** WheelAI can't reach apps running as administrator and never runs elevated. When
   an app needs a paste, your clipboard is saved first and put back afterwards; if it holds
   something that can't be put back exactly, WheelAI pastes nothing and offers the result to copy.

@@ -150,7 +150,7 @@ It runs only after `current()` is true at the write boundary, and only while all
 1. **Foreground and focus:** the source window is foreground and its focused element's runtime ID
    is the captured one. Our overlay has given the foreground back (§7.1).
 2. **Keys up:** no modifier key is held down physically (`GetAsyncKeyState` for Shift, Ctrl, Alt
-   and Win). Otherwise wait up to 500 ms, then fail with "Edit uncertain. Check your text."
+   and Win). Otherwise wait up to 500 ms, then fail with "This app didn't take the edit".
 3. **Clipboard staging:**
    - save the current clipboard: text, HTML, RTF, images and files through Rune's clipboard
      formats, plus the sequence number (`GetClipboardSequenceNumber`);
@@ -163,19 +163,24 @@ It runs only after `current()` is true at the write boundary, and only while all
    - Never Enter, Tab, Shift or anything else.
    - The keys are virtual keys, so the keyboard layout doesn't matter.
    - Our own hook ignores them (§8.3).
-5. **Settle:** poll the read-back (§6.4) for up to 60 × 25 ms, as on macOS. Once it shows, check
+5. **Settle:** poll the read-back (§6.4) for 1.5 s, 4 s for long text or 8 s for formatted text, as
+   on macOS. Once it shows, check
    again 250 ms later (up to 8 more polls) that the result stayed: some editors, VS Code among
    them, finish a paste asynchronously and can still drop it. If it's gone, the paste is
    unconfirmed.
 6. **Restore the clipboard** only if the sequence number still matches what we wrote. Otherwise the
    user copied something meanwhile, so leave it alone.
-   - Pasted but not confirmed → "Edit uncertain. The result is on the clipboard." (same as macOS),
-     and leave the result on the clipboard.
-   - Paste not taken → "This app didn't take the edit".
+   - The field changed, but not into the edit → "Check your text" (same as macOS).
+   - Paste not taken → "This app didn't take the edit", and leave the result on the clipboard, since
+     the paste may still be on its way.
 7. **Formats that can't be saved** (delayed rendering, private formats): if the clipboard holds a
    format we can't round-trip, the restore would lose data, so say so and take the safe path:
    "Copied the result instead. Your clipboard had something WheelAI can't put back." The paste
    never happens. **(verify how often this shows up: Office copies, Explorer file copies)**
+
+**Formatted text.** The same guard presses Ctrl+C on the captured selection, reads `HTML Format` and
+puts the clipboard back at once. The edit goes on the clipboard as `HTML Format` with
+`CF_UNICODETEXT`, and Undo pastes the app's own copy. Terminals never get either key.
 
 ### 6.4 Read-back verification (mirrors macOS `shows()`)
 
@@ -184,9 +189,11 @@ After any rung:
 - Build the expected range: for R1 and R3, the caret is at the end of the inserted text; for R2,
   use the range just selected. Widen the start by the result's length, checked by text and not by
   units.
-- It must read exactly `result`, and the 32-character context on each side must still match the
-  captured context.
-- If the document length was recorded, it must equal old − span + new.
+- It must hold the result's words, and the 32-character context on each side must still match the
+  captured context. Spacing, list numbers and quote style may differ, since apps report them their
+  own way (`wheelai-core/src/same.rs`).
+- If no range reads as the edit alone, the whole field must read as before with only the edit
+  changed.
 
 Only then is the edit confirmed, `Transaction::apply` succeeds and the Done capsule shows.
 

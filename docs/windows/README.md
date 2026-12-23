@@ -244,7 +244,7 @@ it affects.
 
 | ID | Question | Decided | Why |
 | --- | --- | --- | --- |
-| **D1** | Allow a guarded synthetic **Ctrl+V** (R3)? Today's `windows.rs` says "No clipboard or synthetic keyboard fallback" | **Yes**, exactly as §6.3: four key events, never Enter, focus and identity checks, a clipboard that doesn't record or sync, read-back | It's the Windows counterpart of macOS pressing the app's own Paste menu item, which is also a clipboard paste. Without it Teams, Slack, Outlook, Chrome editors and Word would be Copy-only, unlike macOS. R3 never presses Enter or sends anything (AGENTS.md). The PRD allows a "controlled keyboard/clipboard fallback" |
+| **D1** | Allow a guarded synthetic **Ctrl+V** (R3)? Today's `windows.rs` says "No clipboard or synthetic keyboard fallback" | **Yes**, exactly as §6.3: four key events, never Enter (Ctrl+C was added in December 2026, to read formatting), focus and identity checks, a clipboard that doesn't record or sync, read-back | It's the Windows counterpart of macOS pressing the app's own Paste menu item, which is also a clipboard paste. Without it Teams, Slack, Outlook, Chrome editors and Word would be Copy-only, unlike macOS. R3 never presses Enter or sends anything (AGENTS.md). The PRD allows a "controlled keyboard/clipboard fallback" |
 | **D2** | Windows default shortcut | **Ctrl+Space**, as on macOS. Where a Chinese, Japanese or Korean IME is installed, propose Ctrl+Shift+Space at first run (§8.1) | Same shortcut, without silently breaking IME switching |
 | **D3** | Minimum Windows | **Windows 11 22H2 or later**, x64 and arm64. Windows 10 isn't supported; the installer says so and stops | Only Windows 11 draws the same glass overlay (Acrylic). Windows 10 is out of support, and leaving it out takes a test target out of every phase |
 | **D4** | Code signing | **SignPath Foundation**. WheelAI is MIT-licensed, which qualifies. If SignPath declines, an **OV certificate with a cloud-held key** | Signing lets installs pass SmartScreen and Smart App Control; self-signing, as on macOS, doesn't help on Windows. Azure Artifact Signing is limited to US and Canadian individuals |
@@ -284,7 +284,7 @@ Also done, outside the phases, on both systems:
   is used.
 
 Also done on Windows: a paste is read again 250 ms after it shows, so an editor that drops it
-(VS Code finishes pastes asynchronously) gets "Edit uncertain" rather than a false success.
+(VS Code finishes pastes asynchronously) gets "This app didn't take the edit" or "Check your text" rather than a false success.
 
 ### W0: Feasibility spikes (go/no-go), about 1–2 weeks
 
