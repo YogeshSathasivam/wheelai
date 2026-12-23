@@ -17,33 +17,36 @@ const SANDBOX: [&str; 2] = ["-c", "windows.sandbox=\"mxc\""];
 #[cfg(not(windows))]
 const SANDBOX: [&str; 0] = [];
 
+/// Codex's app. On Windows: OpenAI's installer, then WinGet's link to its portable package.
+const APP: app::App = app::App {
+    places: if cfg!(windows) {
+        &[
+            r"%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe",
+            r"%LOCALAPPDATA%\Microsoft\WinGet\Links\codex.exe",
+        ]
+    } else {
+        &[
+            "~/.local/bin/codex",
+            "/Applications/Codex.app/Contents/Resources/codex",
+            "/opt/homebrew/bin/codex",
+            "/usr/local/bin/codex",
+        ]
+    },
+    maker: app::Maker {
+        team: "2DC432GLL2",
+        identifier: Some("codex"),
+        publisher: "OpenAI OpCo, LLC",
+    },
+    missing: Why::Missing.say("Install the Codex CLI"),
+    unsigned: Why::Unsigned.say("Codex signature verification failed"),
+};
 /// The Codex on this computer, not checked yet.
 fn installed() -> Check<app::Build> {
-    #[cfg(target_os = "macos")]
-    let places = {
-        let home = std::env::var_os("HOME").ok_or("Home unavailable")?;
-        [
-            PathBuf::from(home).join(".local/bin/codex"),
-            "/Applications/Codex.app/Contents/Resources/codex".into(),
-            "/opt/homebrew/bin/codex".into(),
-            "/usr/local/bin/codex".into(),
-        ]
-    };
     #[cfg(windows)]
-    let places = {
-        if !crate::win::mxc() {
-            return Err(Why::Broken.say("Codex needs Windows 11 24H2 or later"));
-        }
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
-        // OpenAI's installer, then WinGet's link to its portable package.
-        [
-            local.join(r"Programs\OpenAI\Codex\bin\codex.exe"),
-            local.join(r"Microsoft\WinGet\Links\codex.exe"),
-        ]
-    };
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let places: [PathBuf; 0] = [];
-    app::find(places).ok_or(Why::Missing.say("Install the Codex CLI"))
+    if !crate::win::mxc() {
+        return Err(Why::Broken.say("Codex needs Windows 11 24H2 or later"));
+    }
+    APP.find()
 }
 
 struct Provider {
@@ -57,9 +60,7 @@ fn provider(cancel: &AtomicBool) -> Check<Arc<Provider>> {
 }
 /// Checks a build's signature and reads the features to switch off in it.
 fn check(executable: &Path, cancel: &AtomicBool) -> Check<Provider> {
-    if !made_by(executable, ("2DC432GLL2", "codex"), "OpenAI OpCo, LLC")? {
-        return Err(Why::Unsigned.say("Codex signature verification failed"));
-    }
+    APP.genuine(executable)?;
     let dir = scratch()?;
     // Any release runs: what keeps it safe is reading its own feature list and switching off
     // everything enabled, so a feature added later is off too.
@@ -197,12 +198,11 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
 
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     let p = provider(cancel)?;
-    let dir = scratch()?;
-    let (ok, _) = Session::new(&p.executable, 300, cancel)?
-        .signing_in()
-        .invoke(dir.path(), &[&SANDBOX[..], &["login"]].concat(), "")?;
-    ok.then_some(())
-        .ok_or(Why::Broken.say("Codex sign-in did not finish"))
+    app::sign_in(
+        Session::new(&p.executable, 300, cancel)?,
+        &[&SANDBOX[..], &["login"]].concat(),
+        Why::Broken.say("Codex sign-in did not finish"),
+    )
 }
 
 /// What Codex says when OpenAI is limiting requests or has no room for one.

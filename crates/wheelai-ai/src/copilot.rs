@@ -10,8 +10,6 @@ use serde_json::json;
 use std::{path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 
-/// The release line this build was tested against.
-const TESTED: &str = "GitHub Copilot CLI 1.0.";
 /// Flags every Copilot run takes.
 const ISOLATION: [&str; 5] = [
     "--no-auto-update",
@@ -60,56 +58,44 @@ fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     })
 }
 
-/// The Copilot on this computer, not checked yet.
-fn installed() -> Check<app::Build> {
-    #[cfg(target_os = "macos")]
-    let places = {
-        let home = std::env::var_os("HOME").ok_or("Home unavailable")?;
-        [
-            PathBuf::from(home).join(".local/bin/copilot"),
-            "/opt/homebrew/bin/copilot".into(),
-            "/usr/local/bin/copilot".into(),
+/// Copilot's app. On Windows: WinGet's per-user and per-machine installs, then its link.
+const APP: app::App = app::App {
+    places: if cfg!(windows) {
+        &[
+            r"%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe",
+            r"%ProgramFiles%\GitHubCopilotCLI\copilot.exe",
+            r"%LOCALAPPDATA%\Microsoft\WinGet\Links\copilot.exe",
         ]
-    };
-    #[cfg(windows)]
-    let places = {
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Home unavailable")?);
-        // WinGet's per-user and per-machine installs, then its link.
-        let mut places = vec![local.join(r"GitHubCopilotCLI\copilot.exe")];
-        if let Some(programs) = std::env::var_os("ProgramFiles") {
-            places.push(PathBuf::from(programs).join(r"GitHubCopilotCLI\copilot.exe"))
-        }
-        places.push(local.join(r"Microsoft\WinGet\Links\copilot.exe"));
-        places
-    };
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let places: [PathBuf; 0] = [];
-    app::find(places).ok_or(Why::Missing.say("Install the GitHub Copilot CLI"))
-}
-/// Checks that a build is GitHub's own.
-fn genuine(path: &Path) -> Check<()> {
-    made_by(path, ("VEKTX9H2N7", "copilot"), "GitHub, Inc.")?
-        .then_some(())
-        .ok_or(Why::Unsigned.say("Copilot signature verification failed"))
-}
+    } else {
+        &[
+            "~/.local/bin/copilot",
+            "/opt/homebrew/bin/copilot",
+            "/usr/local/bin/copilot",
+        ]
+    },
+    maker: app::Maker {
+        team: "VEKTX9H2N7",
+        identifier: Some("copilot"),
+        publisher: "GitHub, Inc.",
+    },
+    missing: Why::Missing.say("Install the GitHub Copilot CLI"),
+    unsigned: Why::Unsigned.say("Copilot signature verification failed"),
+};
+/// The release line this build was tested against.
+const TESTED: (&str, Fault) = (
+    "GitHub Copilot CLI 1.0.",
+    Why::Untested.say("Copilot version outside the tested range"),
+);
 static EXECUTABLE: app::Checked<PathBuf> = app::Checked::new();
 
+/// The Copilot on this computer, checked.
 fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
-    EXECUTABLE.get(installed()?, |path| check(path, cancel))
-}
-/// Checks a build's signature and version.
-fn check(path: &Path, cancel: &AtomicBool) -> Check<PathBuf> {
-    genuine(path)?;
-    let dir = scratch()?;
-    let (_, version) = session(path, 15, cancel, dir.path())?.invoke(
-        dir.path(),
-        &["--version", "--no-auto-update"],
-        "",
-    )?;
-    if !version.starts_with(TESTED.as_bytes()) {
-        return Err(Why::Untested.say("Copilot version outside the tested range"));
-    }
-    Ok(path.into())
+    EXECUTABLE.get(APP.find()?, |path| {
+        APP.tested(path, TESTED, |dir| {
+            let args = ["--version", "--no-auto-update"];
+            session(path, 15, cancel, dir)?.invoke(dir, &args, "")
+        })
+    })
 }
 fn session<'a>(
     path: &'a Path,
@@ -242,15 +228,13 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
 }
 
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
-    let path = installed()?.path;
-    genuine(&path)?;
-    let dir = scratch()?;
-    let (ok, _) = Session::new(&path, 300, cancel)?
-        .signing_in()
-        .env("COPILOT_AUTO_UPDATE", "false")
-        .invoke(dir.path(), &["login", "--web-flow"], "")?;
-    ok.then_some(())
-        .ok_or(Why::Broken.say("Copilot sign-in did not finish"))
+    let path = APP.find()?.path;
+    APP.genuine(&path)?;
+    app::sign_in(
+        Session::new(&path, 300, cancel)?.env("COPILOT_AUTO_UPDATE", "false"),
+        &["login", "--web-flow"],
+        Why::Broken.say("Copilot sign-in did not finish"),
+    )
 }
 
 /// Copilot's own failure, from its lowercased message, in words for the user.

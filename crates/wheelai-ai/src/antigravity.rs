@@ -12,8 +12,6 @@ use super::*;
 use serde_json::json;
 use std::{path::PathBuf, sync::Arc};
 
-/// The release line this build was tested against.
-const TESTED: &str = "1.";
 /// Antigravity on the shared engine.
 pub(crate) static RECIPE: acp::Recipe = acp::Recipe {
     slot: 1,
@@ -72,37 +70,36 @@ fn launch(cancel: &AtomicBool) -> Check<acp::Launch> {
     })
 }
 
-/// The Antigravity on this computer, not checked yet.
-fn installed() -> Check<app::Build> {
-    #[cfg(target_os = "macos")]
-    let place = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/agy"));
-    #[cfg(windows)]
-    let place = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join(r"agy\bin\agy.exe"));
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let place: Option<PathBuf> = None;
-    app::find(place).ok_or(Why::Missing.say("Install the Antigravity CLI"))
-}
-/// Checks that a build is Google's own, by the Apple Developer ID and code-signing identifier
-/// read from Google's builds for Apple silicon and Intel Macs.
-fn genuine(path: &Path) -> Check<()> {
-    made_by(path, ("EQHXZ8M8AV", "cli"), "Google LLC")?
-        .then_some(())
-        .ok_or(Why::Unsigned.say("Antigravity signature verification failed"))
-}
+/// Antigravity's app. The Developer ID team and identifier were read from Google's builds for
+/// Apple silicon and Intel Macs.
+const APP: app::App = app::App {
+    places: if cfg!(windows) {
+        &[r"%LOCALAPPDATA%\agy\bin\agy.exe"]
+    } else {
+        &["~/.local/bin/agy"]
+    },
+    maker: app::Maker {
+        team: "EQHXZ8M8AV",
+        identifier: Some("cli"),
+        publisher: "Google LLC",
+    },
+    missing: Why::Missing.say("Install the Antigravity CLI"),
+    unsigned: Why::Unsigned.say("Antigravity signature verification failed"),
+};
+/// The release line this build was tested against.
+const TESTED: (&str, Fault) = (
+    "1.",
+    Why::Untested.say("Antigravity version outside the tested range"),
+);
 static EXECUTABLE: app::Checked<PathBuf> = app::Checked::new();
 
+/// The Antigravity on this computer, checked.
 fn executable(cancel: &AtomicBool) -> Check<Arc<PathBuf>> {
-    EXECUTABLE.get(installed()?, |path| check(path, cancel))
-}
-/// Checks a build's signature and version.
-fn check(path: &Path, cancel: &AtomicBool) -> Check<PathBuf> {
-    genuine(path)?;
-    let dir = scratch()?;
-    let (_, version) = Session::new(path, 15, cancel)?.invoke(dir.path(), &["--version"], "")?;
-    if !version.starts_with(TESTED.as_bytes()) {
-        return Err(Why::Untested.say("Antigravity version outside the tested range"));
-    }
-    Ok(path.into())
+    EXECUTABLE.get(APP.find()?, |path| {
+        APP.tested(path, TESTED, |dir| {
+            Session::new(path, 15, cancel)?.invoke(dir, &["--version"], "")
+        })
+    })
 }
 
 pub fn account(cancel: &AtomicBool) -> Check<Account> {
@@ -157,15 +154,13 @@ fn catalog(reply: &Value) -> Check<Account> {
 }
 
 pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
-    let path = installed()?.path;
-    genuine(&path)?;
-    let dir = scratch()?;
-    let (ok, _) =
-        Session::new(&path, 300, cancel)?
-            .signing_in()
-            .invoke(dir.path(), &["login"], "")?;
-    ok.then_some(())
-        .ok_or(Why::Broken.say("Antigravity sign-in did not finish"))
+    let path = APP.find()?.path;
+    APP.genuine(&path)?;
+    app::sign_in(
+        Session::new(&path, 300, cancel)?,
+        &["login"],
+        Why::Broken.say("Antigravity sign-in did not finish"),
+    )
 }
 
 /// Antigravity's own failure, from its lowercased message, in words for the user.
