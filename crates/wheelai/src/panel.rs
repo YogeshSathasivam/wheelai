@@ -206,6 +206,12 @@ impl Panel {
             _ => (SEARCH_NAME.into(), "Find any action, or just type".into()),
         }
     }
+    /// Forgets what it showed, once its window is hidden. At once, as a hidden window plays no
+    /// motion: what was still leaving would come back fully open, instead of arriving.
+    pub(crate) fn clear(&mut self, tx: &mut Tx) {
+        tx.settle();
+        self.mode = Mode::Gone
+    }
     fn select(&mut self, i: usize) {
         self.turn = turn_to(self.turn, i, self.places());
         self.at = i

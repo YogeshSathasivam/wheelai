@@ -224,10 +224,16 @@ fn return_in_the_language_picker_takes_the_highlighted_or_typed_language() {
 
 /// Where each frame of the first half second draws the element `key` as `p` turns to `mode`.
 fn opening(p: Panel, mode: Mode, key: &str) -> Vec<f32> {
+    open(&mut window(p), mode, key)
+}
+fn window(p: Panel) -> rune::Runtime<Panel> {
     let env = rune::Env::new(true, 1.);
     let mut r = rune::Runtime::new(p, view, (440., 440.), env);
+    r.frame(0.);
+    r
+}
+fn open(r: &mut rune::Runtime<Panel>, mode: Mode, key: &str) -> Vec<f32> {
     let step = 1. / 120.;
-    r.frame(step);
     r.update(|p, tx| {
         tx.animated();
         p.mode = mode
@@ -257,4 +263,15 @@ fn the_wheel_grows_in_its_own_place_each_time_it_opens() {
     p.list = true;
     let at = opening(p, Mode::Wheel, "list");
     assert!(at.iter().all(|x| (x - at[59]).abs() < 25.), "{at:?}");
+}
+#[test]
+fn a_wheel_closed_without_a_pick_opens_again_from_the_start() {
+    let mut r = window(panel(Mode::Gone));
+    let first = open(&mut r, Mode::Wheel, "disc");
+    for _ in 0..2 {
+        // Its window is hidden by now, so no time passes for it until it shows again.
+        r.update(Panel::clear);
+        r.frame(0.);
+        assert_eq!(open(&mut r, Mode::Wheel, "disc"), first);
+    }
 }

@@ -235,7 +235,7 @@ impl State {
                     &s.overlays.bubble
                 };
                 if let Some(o) = o {
-                    o.update(|p, _| p.mode = Mode::Gone)
+                    o.update(Panel::clear)
                 }
             })
         })
