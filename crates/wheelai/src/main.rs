@@ -3,6 +3,7 @@ mod action_form;
 mod ai_page;
 mod apps;
 mod beat;
+mod bubble;
 mod glyph;
 mod icons;
 mod insights_apps;
@@ -65,7 +66,10 @@ const SAMPLE: &str = "hey, i looked at the new designs and they mostly look fine
 
 struct State {
     app: Option<AppHandle<State>>,
-    overlay: Option<OverlayHandle<Panel>>,
+    /// The wheel's window, at the pointer.
+    overlay: Option<bubble::Overlay>,
+    /// The bubble's window, at the bottom of the screen.
+    bubble: Option<bubble::Overlay>,
     settings: Preferences,
     location: Option<PathBuf>,
     tab: Tab,
@@ -189,6 +193,7 @@ impl State {
         Self {
             app: None,
             overlay: None,
+            bubble: None,
             location: path,
             tab: Tab::Home,
             status,
@@ -658,25 +663,7 @@ fn main() {
     });
     let h = app.handle();
     h.set_color_scheme(ui::scheme(&state.settings.appearance));
-    let overlay = app.overlay(
-        OverlaySpec::new("WheelAI actions", (440., 440.), panel::view)
-            .options(OverlayOptions {
-                display: DisplayTarget::UnderPointer,
-                placement: Some(OverlayPlacement::AtPointer {
-                    offset: (-220., -220.),
-                }),
-                input: OverlayInput::Regions,
-                keys: KeyPolicy::OnDemand,
-                // Debug builds may opt in to screen recording for visual testing.
-                exclude_from_capture: !cfg!(debug_assertions)
-                    || std::env::var_os("WHEELAI_CAPTURE").is_none(),
-                prewarm: true,
-                ..Default::default()
-            })
-            .animate_reveal()
-            .on_key(panel::key),
-        Panel::new(h.clone()),
-    );
+    let (wheel, bubble) = bubble::overlays(&mut app, &h);
     let tray = if snapshot() || !state.settings.menu_icon {
         None
     } else {
@@ -699,7 +686,8 @@ fn main() {
         }
         State {
             app: Some(init),
-            overlay: Some(overlay),
+            overlay: Some(wheel),
+            bubble: Some(bubble),
             tray,
             ..state
         }

@@ -108,6 +108,12 @@ pub fn work_area() -> Option<(f32, f32)> {
     })
 }
 
+/// How far the taskbar reaches up from the bottom of the mouse's screen, for placing the bubble:
+/// nothing to add, since Rune already measures from above it on Windows.
+pub fn bottom_inset() -> f32 {
+    0.
+}
+
 /// Opens a page of the Settings app, such as `ms-settings:taskbar`. Only `ms-settings:` pages.
 pub fn open_settings(page: &'static str) {
     let Some(name) = page.strip_prefix("ms-settings:") else {

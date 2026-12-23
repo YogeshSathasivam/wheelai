@@ -127,6 +127,9 @@ puts that app under Other.
 - What was added after 1.0, by hand on Windows 11: the wheel with Add and Search, the Create
   action dialog, editable prompts, the Insights page, the AI logos, the tray menu on a left click, and
   hiding the tray icon (L21–L23).
+- The bubble in its own window at the bottom of the mouse's screen: above the taskbar, shown and
+  auto-hidden, and that Undo, Cancel and Copy result leave typing in the person's app.
+- An update's progress in the bubble, the tray menu and Settings.
 - Each Windows id in the kinds table, on a real install, with the app showing under its kind.
 - Windows 11 arm64, 22H2, and two monitors at different scales.
 - 100 %, 150 % and 200 % scaling; a contrast theme; Animation effects and Transparency off.

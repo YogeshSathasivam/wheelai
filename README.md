@@ -172,7 +172,7 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 | Select text, double-tap <kbd>Right ⇧</kbd> | Rephrase right away |
 | On the wheel: arrows or <kbd>Tab</kbd>, <kbd>1</kbd>–<kbd>9</kbd>, <kbd>Return</kbd> | Go round the wheel (→ and ↓ clockwise, ← and ↑ back, past the last place to the first), run a place by its number, run the picked one |
 | On the wheel: type a letter | Search every action by name, starting with that letter |
-| Click **Undo** in the toast | Put the original text back while the button counts down. The toast says what changed, like "8 words shorter" or "3 fixes" |
+| Click **Undo** in Orbit's bubble | Put the original text back while the button counts down. The bubble sits at the bottom centre of the screen your mouse is on, and says what changed, like "8 words shorter" or "3 fixes" |
 | **Shortcuts** page | Change or add shortcuts, including one per action, and turn on the floating button |
 | **Actions** page | **Your wheel**: drag the wheel's actions into order by their handles (or use ↑ and ↓ on a handle) and remove them; point at one to see its place on the wheel. **Library**: actions off the wheel show an outlined icon and **Add to wheel**, which adds them in one step; **Create action** makes your own, each with its own icon. **Options**: show the wheel as a list and pick a translation language |
 | **Insights** page | See what WheelAI did for you. Time saved is an estimate: each result you keep counts your old way (copying text into an AI chat and back, 30 s unless you change it on the page) minus the time you spent choosing; the AI's wait, undone results, failures and Try it count nothing |
@@ -194,7 +194,7 @@ After that, Home greets you and shows a new tip each time you open it.
 The menu-bar icon shows what WheelAI is doing: a wedge hops round while it works, a check
 appears when the text is replaced, and Orbit's eyes close while it's paused.
 
-If the shortcut can't open the wheel, a short message says why, and any key closes it without
+If the shortcut can't open the wheel, a short message at the bottom of the screen says why, and any key closes it without
 touching your text. In VS Code, set **Editor: Accessibility Support** to **on** in Settings so
 WheelAI can read your selection; WheelAI tells you when it's off.
 

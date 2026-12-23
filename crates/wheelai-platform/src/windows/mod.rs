@@ -11,7 +11,8 @@ mod write;
 
 pub use apps::{app_icon, installed_apps};
 pub use system::{
-    alert, cjk_input, keyboard_layout, open_settings, set_app_user_model_id, types_with, work_area,
+    alert, bottom_inset, cjk_input, keyboard_layout, open_settings, set_app_user_model_id,
+    types_with, work_area,
 };
 pub use text::Marker;
 
@@ -37,8 +38,8 @@ use windows::{
     core::BOOL,
 };
 
-/// The title of WheelAI's overlay window (`OverlaySpec` in the app).
-const OVERLAY: &str = "WheelAI actions";
+/// The titles of WheelAI's overlay windows, the wheel's and the bubble's (`bubble.rs` in the app).
+const OVERLAYS: [&str; 2] = ["WheelAI actions", "WheelAI status"];
 
 /// Windows needs no permission for UI Automation.
 pub fn trusted() -> bool {
@@ -60,43 +61,51 @@ fn ours(h: HWND) -> bool {
 fn alive(h: HWND) -> bool {
     !h.is_invalid() && unsafe { IsWindow(Some(h)) }.as_bool()
 }
-fn is_overlay(h: HWND) -> bool {
+/// Which of `OVERLAYS` a window is.
+fn which(h: HWND) -> Option<usize> {
     if !ours(h) {
-        return false;
+        return None;
     }
     let mut buf = [0u16; 32];
     // Reads the title without sending a message, so it never waits on a window.
     let n = unsafe { InternalGetWindowText(h, &mut buf) };
-    String::from_utf16_lossy(&buf[..n.max(0) as usize]) == OVERLAY
+    let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+    OVERLAYS.iter().position(|o| *o == title)
 }
-/// The overlay window, once Rune has made it.
-static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
-fn overlay() -> Option<HWND> {
-    let cached = hwnd(OVERLAY_HWND.load(Ordering::Relaxed));
-    if alive(cached) && is_overlay(cached) {
-        return Some(cached);
+fn is_overlay(h: HWND) -> bool {
+    which(h).is_some()
+}
+/// The overlay windows, once Rune has made them.
+static OVERLAY_HWNDS: [AtomicIsize; 2] = [const { AtomicIsize::new(0) }; 2];
+fn overlays() -> [Option<HWND>; 2] {
+    let cached = || {
+        std::array::from_fn(|i| {
+            let h = hwnd(OVERLAY_HWNDS[i].load(Ordering::Relaxed));
+            (alive(h) && which(h) == Some(i)).then_some(h)
+        })
+    };
+    let known: [Option<HWND>; 2] = cached();
+    if known.iter().all(Option::is_some) {
+        return known;
     }
-    unsafe extern "system" fn each(h: HWND, found: LPARAM) -> BOOL {
-        if is_overlay(h) {
-            unsafe { *(found.0 as *mut isize) = h.0 as isize };
-            return false.into();
+    unsafe extern "system" fn each(h: HWND, _: LPARAM) -> BOOL {
+        if let Some(i) = which(h) {
+            OVERLAY_HWNDS[i].store(h.0 as isize, Ordering::Relaxed)
         }
         true.into()
     }
-    let mut found = 0isize;
-    // Stopping early reports an error; `found` says whether it was ours.
-    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut isize as isize)) };
-    OVERLAY_HWND.store(found, Ordering::Relaxed);
-    (found != 0).then(|| hwnd(found))
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(0)) };
+    cached()
 }
-/// Keeps clicks on the overlay from taking the foreground, and with it the caret, from the
-/// person's app. Rune clears this style whenever it redraws the overlay the layered way.
+/// Keeps clicks on an overlay from taking the foreground, and with it the caret, from the
+/// person's app. Rune clears this style whenever it redraws an overlay the layered way.
 fn calm() {
-    let Some(o) = overlay() else { return };
-    let ex = unsafe { GetWindowLongPtrW(o, GWL_EXSTYLE) };
-    let no = WS_EX_NOACTIVATE.0 as isize;
-    if ex != 0 && ex & no == 0 {
-        unsafe { SetWindowLongPtrW(o, GWL_EXSTYLE, ex | no) };
+    for o in overlays().into_iter().flatten() {
+        let ex = unsafe { GetWindowLongPtrW(o, GWL_EXSTYLE) };
+        let no = WS_EX_NOACTIVATE.0 as isize;
+        if ex != 0 && ex & no == 0 {
+            unsafe { SetWindowLongPtrW(o, GWL_EXSTYLE, ex | no) };
+        }
     }
 }
 
@@ -114,17 +123,17 @@ pub fn note_keys() {
     calm();
     let fg = foreground();
     seen(fg);
-    if !fg.is_invalid() && overlay() != Some(fg) {
+    if !fg.is_invalid() && !is_overlay(fg) {
         HANDBACK.store(fg.0 as isize, Ordering::Relaxed)
     }
 }
 /// Gives the foreground back to the window that had it before the wheel took the keyboard.
-/// Rune's `release_keys` doesn't on Windows. Only while the overlay is in front, which is what
+/// Rune's `release_keys` doesn't on Windows. Only while an overlay is in front, which is what
 /// allows it.
 pub fn return_keys() {
     calm();
     let back = hwnd(HANDBACK.load(Ordering::Relaxed));
-    if overlay().is_some_and(|o| o == foreground()) && alive(back) {
+    if is_overlay(foreground()) && alive(back) {
         unsafe {
             let _ = SetForegroundWindow(back);
         }
@@ -135,7 +144,7 @@ pub fn return_keys() {
 fn hand_back() {
     let fg = foreground();
     let back = hwnd(LAST_FOREIGN.load(Ordering::Relaxed));
-    if overlay() != Some(fg) || !alive(back) {
+    if !is_overlay(fg) || !alive(back) {
         return;
     }
     unsafe {

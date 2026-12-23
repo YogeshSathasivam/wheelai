@@ -10,6 +10,8 @@ use rune::{
 };
 
 pub enum Mode {
+    /// Nothing, while the window is hidden.
+    Gone,
     Floating,
     Wheel,
     Input(String),
@@ -58,10 +60,10 @@ pub struct Panel {
     pub undo_left: Option<rune::LiveText>,
 }
 impl Panel {
-    pub fn new(app: AppHandle<State>) -> Self {
+    pub fn new(app: AppHandle<State>, mode: Mode) -> Self {
         let panel = Self {
             app,
-            mode: Mode::Floating,
+            mode,
             input: TextEdit::new(""),
             actions: vec![],
             blurbs: vec![],

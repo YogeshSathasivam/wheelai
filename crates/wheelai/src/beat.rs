@@ -60,7 +60,7 @@ impl State {
         }
         self.beaten = Instant::now();
         start();
-        if showing && let Some(o) = &self.overlay {
+        if let Some(o) = self.shown() {
             o.update(|_, _| {})
         }
         self.active

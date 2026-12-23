@@ -2,8 +2,18 @@
 
 **Show an update downloading, and give Orbit's bubble one fixed place, on Mac and Windows**
 
-*Written 23 December 2026 from user feedback. Status: **waiting for approval**, nothing built. Read
-from `feat/usage-and-prompts` at `dbd626c` and Rune at the pinned `a2945c9`.*
+*Written 23 December 2026 from user feedback, read from `feat/usage-and-prompts` at `dbd626c` and
+Rune at the pinned `a2945c9`. Status: **approved and built** the same day, with both recommendations
+in section 6. A record of the plan: for how it works today, see
+[the architecture](../architecture/README.md).*
+
+> **As built**, it differs from the plan in a few ways:
+> - **Hide** is on the bubble at every step, not only while downloading.
+> - Progress gives way to the floating button when new text is selected, and comes back after it.
+> - The bubble's window is 576 × 166.
+> - On Windows, the platform crate looked for one overlay window by title; it now knows both.
+>
+> Still to test by hand: two screens, Dock positions, full-screen apps, and everything on Windows.
 
 ## 1. What's wrong today
 

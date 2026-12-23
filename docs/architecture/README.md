@@ -21,7 +21,7 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
    (`wheelai-platform/src/chromium.rs`). They also hide their focus while the overlay has the
    keyboard, so the selection still counts as current then. An edit, Undo included, first hands
    the keyboard back to the app and waits for the field to be focused again.
-2. **Choose.** The overlay (`panel.rs`) shows the wheel or its list form, and from there Search
+2. **Choose.** The wheel's window (`panel.rs`), at the pointer, shows the wheel or its list form, and from there Search
    or, for Translate, the language picker. Quick Rephrase and per-action shortcuts skip this step.
 3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to
    the first AI in the person's list (`Preferences::ais`), and moves down the list when one is
@@ -35,11 +35,19 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
    still holds the captured text, writes the result and confirms it landed. Apps that ignore
    Accessibility edits get a paste fallback (`wheelai-platform/src/paste.rs`) that restores the
    clipboard.
-5. **Undo.** The toast's Undo writes the original back under the same checks, for a few
+5. **Undo.** The bubble's Undo writes the original back under the same checks, for a few
    seconds (Settings ▸ Undo available for). A coral ring round Orbit's face drains over that
    time, and the button counts the seconds down (`State::tick` updates its `LiveText`, so the view
    isn't rebuilt). Status capsules show Orbit close up (`Orbit::close_up`), its face filling the
    circle with the wedges' tips round the rim, so its expression reads at capsule size.
+
+Two overlay windows draw the same `Panel` (`bubble.rs`). The wheel's opens at the pointer for the
+floating button and everything that picks. The bubble's holds the status capsules, 24 points above
+the Dock or taskbar at the bottom centre of the screen the mouse is on, looked up each time one
+shows (`State::hand_over`). They're apart so the wheel fades where it is while the bubble opens in
+its own place. Rune measures from above the taskbar on Windows but from the bottom of the whole
+screen on macOS, so `wheelai_platform::bottom_inset` adds the Dock. On Windows the platform crate
+finds both windows by title, to keep clicks on them from taking the foreground.
 
 A message that has a known way forward offers it as a button and stays up for seven seconds:
 **Open AI settings** when an AI is missing, signed out, out of usage or unreachable, **Allow…**
@@ -161,7 +169,8 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `wheel_editor.rs` | Actions ▸ Your wheel: a model of the wheel beside its actions in order, which drag, move with ↑ ↓ and remove. The model turns to the row being dragged or under the pointer (`State::wheel_at`) |
 | `reorder.rs` | Dragging a row of a list by its handle, or moving it with the arrow keys: shared by the AI list and the wheel's actions |
 | `action_form.rs` | The Create action dialog (a Rune `.modal`), drawn once at the window's root so it opens over any page: from Library's **Create action**, a saved action's pen, or the wheel's Add |
-| `panel.rs` | The overlay: its state, its keys and the language picker |
+| `bubble.rs` | The wheel's and the bubble's windows, where each goes and handing over between them |
+| `panel.rs` | What both windows show: its state, its keys and the language picker |
 | `panel_wheel.rs`, `panel_search.rs` | The overlay's wheel and its list form; Search, which ranks every action by name |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |

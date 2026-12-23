@@ -62,10 +62,9 @@ impl State {
             Mode::Updating(_) => Stage::Updating,
             _ => Stage::Note,
         };
-        let fresh = self.stage == Stage::Hidden || stage == Stage::Floating;
-        self.stage = stage;
+        let before = std::mem::replace(&mut self.stage, stage);
+        let fresh = before == Stage::Hidden || stage == Stage::Floating;
         self.since = Instant::now();
-        let Some(overlay) = &self.overlay else { return };
         let keys = stage == Stage::Picking || hold;
         let input = matches!(mode, Mode::Input(_));
         let actions = self
@@ -104,6 +103,9 @@ impl State {
         let undo_left = matches!(mode, Mode::Done(..))
             .then(|| rune::LiveText::new(crate::status::undo_words(undo)));
         self.undo_left = undo_left.clone();
+        let Some(overlay) = self.hand_over(before) else {
+            return;
+        };
         overlay.update(move |panel, tx| {
             tx.animated();
             if fresh {
@@ -127,14 +129,6 @@ impl State {
                 tx.focus("instruction", true)
             }
         });
-        if fresh {
-            let shift = if stage == Stage::Floating {
-                (-196., -196.)
-            } else {
-                (-220., -220.)
-            };
-            overlay.set_placement(Some(OverlayPlacement::AtPointer { offset: shift }));
-        }
         overlay.show();
         if keys {
             wheelai_platform::note_keys();
@@ -175,13 +169,7 @@ impl State {
         self.display(Mode::Wheel)
     }
     pub fn hide(&mut self) {
-        if let Some(o) = &self.overlay
-            && self.stage != Stage::Hidden
-        {
-            o.release_keys();
-            wheelai_platform::return_keys();
-            o.fade_out(Duration::from_millis(140))
-        }
+        self.fade_shown();
         self.stage = Stage::Hidden;
         self.floating_visible = false;
     }
@@ -491,7 +479,7 @@ impl State {
         if self.stage == Stage::Busy {
             let phase = crate::reaction::busy_phase(shown.as_secs_f32());
             if phase != self.busy_phase
-                && let Some(o) = &self.overlay
+                && let Some(o) = self.shown().cloned()
             {
                 self.busy_phase = phase;
                 o.update(move |p, tx| {

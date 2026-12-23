@@ -128,16 +128,18 @@ pub fn capsule(panel: &Panel, p: Paint) -> El {
         _ => el(),
     }
 }
+/// A capsule's height.
+pub const PILL: f32 = 54.;
 /// A compact status capsule: a mark, a few words and at most one action.
 fn pill(p: Paint, key: &str, mark: El, words: El, action: Option<El>) -> El {
     let mut r = glass(p, row())
         .key(key)
         .role("status")
-        .h(54.)
+        .h(PILL)
         .pl(5.)
         .pr(if action.is_some() { 9. } else { 18. })
         .gap(10.)
-        .radius(27.)
+        .radius(PILL / 2.)
         .center_y()
         .transition(pop())
         .child(mark)

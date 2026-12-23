@@ -14,7 +14,9 @@ use wheelai_core::{Check, Selection, Source, validate_text};
 mod chromium;
 #[path = "paste.rs"]
 mod paste;
+mod screen;
 use chromium::{unfocused, wake};
+pub use screen::bottom_inset;
 
 unsafe extern "C" {
     fn proc_pidpath(pid: i32, buffer: *mut std::ffi::c_void, size: u32) -> i32;
