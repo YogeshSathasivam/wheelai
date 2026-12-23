@@ -129,6 +129,8 @@ puts that app under Other.
   hiding the tray icon (L21–L23).
 - The bubble in its own window at the bottom of the mouse's screen: above the taskbar, shown and
   auto-hidden, and that Undo, Cancel and Copy result leave typing in the person's app.
+- Dragging the bubble to each side and to another screen, also with the taskbar at a side: the
+  outlines line up with where it lands, and the app below keeps the foreground.
 - An update's progress in the bubble, the tray menu and Settings.
 - Each Windows id in the kinds table, on a real install, with the app showing under its kind.
 - Windows 11 arm64, 22H2, and two monitors at different scales.

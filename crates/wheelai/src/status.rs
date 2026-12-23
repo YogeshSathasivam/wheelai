@@ -1,5 +1,6 @@
 //! The overlay's status capsules: how an action went, with Orbit's mood, and the one step that
 //! moves on from it (Undo, Copy result, or the fix for a message).
+use crate::bubble::Side;
 use crate::mascot::{Cheer, Mood, coral, ink, mint, orbit};
 use crate::panel::{Mode, Panel, glass};
 use crate::ui::*;
@@ -64,8 +65,18 @@ impl Fix {
         }
     }
 }
+/// The capsule in its window, against the side of the screen it shows at, so it grows inwards.
+pub fn beside(panel: &Panel, p: Paint) -> El {
+    let room = row().w_full().h_full().center_y().px(crate::bubble::ROOM);
+    let room = match panel.side {
+        Side::Left => room,
+        Side::Right => room.child(rune::spacer()),
+        Side::Bottom | Side::Top => room.justify_center(),
+    };
+    room.child(crate::bubble::hold(capsule(panel, p)))
+}
 /// The capsule for a status mode: Orbit, a few words and at most one action.
-pub fn capsule(panel: &Panel, p: Paint) -> El {
+fn capsule(panel: &Panel, p: Paint) -> El {
     match &panel.mode {
         Mode::Busy(id, name) => pill(
             p,

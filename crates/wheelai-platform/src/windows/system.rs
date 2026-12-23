@@ -1,10 +1,14 @@
 //! Small questions for Windows itself: the keyboard layouts installed, what a chord types on
 //! the current one, the screen's room for windows, and opening a page of the Settings app.
 //! Also the process's taskbar identity and a plain message box for setup.
+use crate::{Screen, Taken};
 use windows::{
     Win32::{
         Foundation::POINT,
-        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint},
+        Graphics::Gdi::{
+            GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+            MONITORINFO, MonitorFromPoint,
+        },
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
@@ -15,7 +19,7 @@ use windows::{
             },
             Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW},
             WindowsAndMessaging::{
-                GetForegroundWindow, GetWindowThreadProcessId, MB_ICONERROR, MB_OK,
+                GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, MB_ICONERROR, MB_OK,
                 MB_SETFOREGROUND, MessageBoxW, SW_SHOWNORMAL,
             },
         },
@@ -86,9 +90,8 @@ pub fn types_with(key: &str, ctrl: bool, alt: bool, shift: bool) -> Option<char>
     char::from_u32(out[0] as u32).filter(|c| !c.is_control())
 }
 
-/// The primary display's room for windows, the taskbar left out, in points.
-pub fn work_area() -> Option<(f32, f32)> {
-    let monitor = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+/// A display's bounds and room for windows, in pixels, and its scale.
+fn monitor(monitor: HMONITOR) -> Option<(MONITORINFO, f32)> {
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         ..Default::default()
@@ -99,19 +102,38 @@ pub fn work_area() -> Option<(f32, f32)> {
     let (mut dpi, mut _y) = (0u32, 0u32);
     unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut _y) }.ok()?;
     let scale = dpi as f32 / 96.;
-    let r = info.rcWork;
-    (scale > 0.).then(|| {
-        (
-            (r.right - r.left) as f32 / scale,
-            (r.bottom - r.top) as f32 / scale,
-        )
-    })
+    (scale > 0.).then_some((info, scale))
 }
 
-/// How far the taskbar reaches up from the bottom of the mouse's screen, for placing the bubble:
-/// nothing to add, since Rune already measures from above it on Windows.
-pub fn bottom_inset() -> f32 {
-    0.
+/// The primary display's room for windows, the taskbar left out, in points.
+pub fn work_area() -> Option<(f32, f32)> {
+    let primary = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+    let (info, scale) = monitor(primary)?;
+    let r = info.rcWork;
+    Some((
+        (r.right - r.left) as f32 / scale,
+        (r.bottom - r.top) as f32 / scale,
+    ))
+}
+
+/// The screen the mouse is on, with what the taskbar and docked bars take of it.
+pub fn mouse_screen() -> Option<Screen> {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.ok()?;
+    let (info, scale) = monitor(unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) })?;
+    let (all, free) = (info.rcMonitor, info.rcWork);
+    let points = |px: i32| px as f32 / scale;
+    Some(Screen {
+        mouse: (points(at.x - all.left), points(at.y - all.top)),
+        size: (points(all.right - all.left), points(all.bottom - all.top)),
+        origin: (all.left, all.top),
+        taken: Taken {
+            top: points(free.top - all.top),
+            bottom: points(all.bottom - free.bottom),
+            left: points(free.left - all.left),
+            right: points(all.right - free.right),
+        },
+    })
 }
 
 /// Opens a page of the Settings app, such as `ms-settings:taskbar`. Only `ms-settings:` pages.

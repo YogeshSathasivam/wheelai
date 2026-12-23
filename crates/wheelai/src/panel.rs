@@ -50,6 +50,8 @@ pub struct Panel {
     pub turn: f32,
     pub list: bool,
     pub appearance: String,
+    /// The side of the screen the bubble shows at, which it sits against in its window.
+    pub side: crate::bubble::Side,
     /// Recent translation languages, most recent first.
     pub recent: Vec<String>,
     /// The highlighted language, for the search text it was chosen under.
@@ -74,6 +76,7 @@ impl Panel {
             turn: 0.,
             list: false,
             appearance: "System".into(),
+            side: Default::default(),
             recent: vec![],
             pick: (0, String::new()),
             undo: None,
@@ -120,6 +123,7 @@ impl Panel {
             _ => {}
         }
         self.recent = vec!["Tamil".into(), "Spanish".into()];
+        self.side = crate::bubble::Side::named(&std::env::var("WHEELAI_SIDE").unwrap_or_default());
         self.select(1);
         self.mode = match mode.as_str() {
             "wheel" | "list" | "wheel-few" => Mode::Wheel,
@@ -522,7 +526,7 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
             .child(tool(p, &CLOSE, "Hide", |p: &mut Panel| {
                 p.app.update(|s, _| s.dismiss_button())
             })),
-        _ => status::capsule(panel, p),
+        _ => return status::beside(panel, p),
     };
     col().w_full().h_full().center().child(content)
 }

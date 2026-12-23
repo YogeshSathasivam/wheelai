@@ -415,6 +415,8 @@ fn settings(s: &State, p: Paint) -> Page {
     let at = theme.iter().position(|v| *v == ps.appearance).unwrap_or(0);
     let moods = ["Lively", "Calm", "Minimal"];
     let mood = moods.iter().position(|v| *v == ps.personality).unwrap_or(0);
+    let side = wheelai_core::SIDES.iter().position(|v| *v == ps.bubble);
+    let side = side.unwrap_or(0);
     let how = [
         "Celebrates each action and answers taps.",
         "A gentle nod when an action lands.",
@@ -443,6 +445,12 @@ fn settings(s: &State, p: Paint) -> Page {
                         s.change(|p| p.personality = v.into());
                         tips::show_off(s)
                     }),
+                ),
+                item(
+                    p,
+                    "Orbit's bubble",
+                    "The side of the screen it shows at. You can also drag it there.",
+                    segmented(p, "bubble", &wheelai_core::SIDES, side, State::choose_side),
                 ),
                 login::item_view(s, p),
                 tray::item_view(s, p),

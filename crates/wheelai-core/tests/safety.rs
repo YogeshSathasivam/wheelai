@@ -243,6 +243,27 @@ fn personality() {
     assert!(p.validate().is_err());
 }
 #[test]
+fn the_bubbles_side() {
+    let mut p = Preferences::default();
+    assert_eq!(p.bubble, "Bottom");
+    // The bottom is left out of the file, so older files load and are written unchanged.
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(!json.contains("bubble"));
+    let back: Preferences = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.bubble, "Bottom");
+    for side in ["Bottom", "Top", "Left", "Right"] {
+        p.bubble = side.into();
+        assert!(p.validate().is_ok(), "{side}")
+    }
+    assert!(
+        serde_json::to_string(&p)
+            .unwrap()
+            .contains(r#""bubble":"Right""#)
+    );
+    p.bubble = "Middle".into();
+    assert!(p.validate().is_err());
+}
+#[test]
 fn edited_prompts() {
     let mut p = Preferences::default();
     // Nothing edited is left out of the file, so older files load and are written unchanged.

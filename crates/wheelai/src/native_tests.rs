@@ -212,7 +212,7 @@ fn the_clearest_failure_is_shown() {
     assert_eq!(last_word(&[(OpenRouter, busy), (Codex, kept)]), kept);
 }
 /// A state whose preferences go to a throwaway folder, never the real file.
-fn scratch_state() -> (State, tempfile::TempDir) {
+pub(crate) fn scratch_state() -> (State, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let mut s = State::new();
     s.settings = Preferences::default();

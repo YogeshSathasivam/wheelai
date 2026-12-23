@@ -8,6 +8,24 @@ pub struct App {
     /// Where the app is, for its icon.
     pub path: String,
 }
+/// The screen the mouse is on, in points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Screen {
+    /// Where the mouse is, from the screen's top left.
+    pub mouse: (f32, f32),
+    pub size: (f32, f32),
+    /// Which screen it is: where it starts among the others.
+    pub origin: (i32, i32),
+    /// How far the menu bar, the Dock or the taskbar reaches in from each side.
+    pub taken: Taken,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Taken {
+    pub top: f32,
+    pub bottom: f32,
+    pub left: f32,
+    pub right: f32,
+}
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod monaco;
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]

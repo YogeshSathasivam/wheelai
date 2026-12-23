@@ -55,6 +55,8 @@ pub const ICONS: [&str; 14] = [
     "leaf",
     "hand-waving",
 ];
+/// The sides of the screen Orbit's bubble can show at, in the middle of each.
+pub const SIDES: [&str; 4] = ["Bottom", "Top", "Left", "Right"];
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Preferences {
@@ -82,6 +84,10 @@ pub struct Preferences {
     /// so files from before it load, and are written, unchanged.
     #[serde(default = "lively", skip_serializing_if = "is_lively")]
     pub personality: String,
+    /// Which side of the screen Orbit's bubble shows at: one of [`SIDES`]. Left out of the file
+    /// while it's the bottom, so files from before it load, and are written, unchanged.
+    #[serde(default = "bottom", skip_serializing_if = "is_bottom")]
+    pub bubble: String,
     /// The AIs that run actions, in order: the first runs them and the others are backups,
     /// used only when the ones above can't answer. Never empty once loaded.
     #[serde(default)]
@@ -128,6 +134,12 @@ fn lively() -> String {
 }
 fn is_lively(p: &String) -> bool {
     p == "Lively"
+}
+fn bottom() -> String {
+    SIDES[0].into()
+}
+fn is_bottom(side: &String) -> bool {
+    side == SIDES[0]
 }
 fn is_false(b: &bool) -> bool {
     !b
@@ -207,6 +219,7 @@ impl Default for Preferences {
             list: false,
             appearance: "System".into(),
             personality: lively(),
+            bubble: bottom(),
             diagnostics: false,
             login: false,
             ais: vec![Ai::new("codex"), Ai::new("copilot")],
@@ -368,6 +381,7 @@ impl Preferences {
             || !self.old_way_s.is_multiple_of(5)
             || !matches!(self.appearance.as_str(), "System" | "Dark" | "Light")
             || !matches!(self.personality.as_str(), "Lively" | "Calm" | "Minimal")
+            || !SIDES.contains(&self.bubble.as_str())
             || (!self.language.is_empty() && !language(&self.language))
             || self.recent_languages.len() > 4
             || !self.recent_languages.iter().all(|l| language(l))

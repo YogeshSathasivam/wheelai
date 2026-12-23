@@ -42,12 +42,21 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
    circle with the wedges' tips round the rim, so its expression reads at capsule size.
 
 Two overlay windows draw the same `Panel` (`bubble.rs`). The wheel's opens at the pointer for the
-floating button and everything that picks. The bubble's holds the status capsules, 24 points above
-the Dock or taskbar at the bottom centre of the screen the mouse is on, looked up each time one
-shows (`State::hand_over`). They're apart so the wheel fades where it is while the bubble opens in
-its own place. Rune measures from above the taskbar on Windows but from the bottom of the whole
-screen on macOS, so `wheelai_platform::bottom_inset` adds the Dock. On Windows the platform crate
-finds both windows by title, to keep clicks on them from taking the foreground.
+floating button and everything that picks. The bubble's holds the status capsules, in the middle of
+one side of the screen the mouse is on, looked up each time one shows (`State::hand_over`). The
+side is the `bubble` preference, the bottom unless the person moves it. They're apart so the wheel
+fades where it is while the bubble opens in its own place, 24 points clear of the Dock, menu bar or
+taskbar. Rune measures from inside the taskbar on Windows but from the edge of the whole screen on
+macOS, so `wheelai_platform::mouse_screen` says what the Dock and menu bar take. On Windows the
+platform crate finds both windows by title, to keep clicks on them from taking the foreground.
+
+Dragging the bubble (`bubble/carry.rs`) sets Rune's `FollowPointer` placement on its window, across
+screens too, and shows four small click-through windows that mark the places, placed by the same
+code as the bubble. They're four rather than one over the whole screen because Rune makes a new
+window no bigger than the main screen, which cut the marks off on a larger second one. The drag
+handler sits round the capsule, so it carries on when the words change, and nothing times out
+meanwhile. Dropped, the bubble goes for a moment and shows in the nearest place. **Settings ▸
+General ▸ Orbit's bubble** sets the same preference, for people who don't drag.
 
 A message that has a known way forward offers it as a button and stays up for seven seconds:
 **Open AI settings** when an AI is missing, signed out, out of usage or unreachable, **Allow…**
@@ -170,6 +179,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `reorder.rs` | Dragging a row of a list by its handle, or moving it with the arrow keys: shared by the AI list and the wheel's actions |
 | `action_form.rs` | The Create action dialog (a Rune `.modal`), drawn once at the window's root so it opens over any page: from Library's **Create action**, a saved action's pen, or the wheel's Add |
 | `bubble.rs` | The wheel's and the bubble's windows, where each goes and handing over between them |
+| `bubble/carry.rs` | Dragging the bubble to another side of the screen, and the marks for its places |
 | `panel.rs` | What both windows show: its state, its keys and the language picker |
 | `panel_wheel.rs`, `panel_search.rs` | The overlay's wheel and its list form; Search, which ranks every action by name |
 | `status.rs` | The overlay's status capsules, and the step each message offers |

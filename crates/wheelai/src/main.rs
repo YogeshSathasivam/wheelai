@@ -66,10 +66,8 @@ const SAMPLE: &str = "hey, i looked at the new designs and they mostly look fine
 
 struct State {
     app: Option<AppHandle<State>>,
-    /// The wheel's window, at the pointer.
-    overlay: Option<bubble::Overlay>,
-    /// The bubble's window, at the bottom of the screen.
-    bubble: Option<bubble::Overlay>,
+    /// The wheel's window, the bubble's and the places it can go.
+    overlays: bubble::Overlays,
     settings: Preferences,
     location: Option<PathBuf>,
     tab: Tab,
@@ -192,8 +190,7 @@ impl State {
         }
         Self {
             app: None,
-            overlay: None,
-            bubble: None,
+            overlays: Default::default(),
             location: path,
             tab: Tab::Home,
             status,
@@ -663,7 +660,7 @@ fn main() {
     });
     let h = app.handle();
     h.set_color_scheme(ui::scheme(&state.settings.appearance));
-    let (wheel, bubble) = bubble::overlays(&mut app, &h);
+    let overlays = bubble::overlays(&mut app, &h);
     let tray = if snapshot() || !state.settings.menu_icon {
         None
     } else {
@@ -686,8 +683,7 @@ fn main() {
         }
         State {
             app: Some(init),
-            overlay: Some(wheel),
-            bubble: Some(bubble),
+            overlays,
             tray,
             ..state
         }
