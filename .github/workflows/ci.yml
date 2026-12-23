@@ -1,9 +1,10 @@
 name: CI
 
+# Pull requests run these checks, and so does main, through the Release workflow. A branch without
+# a pull request runs them only by hand.
 on:
   pull_request:
-  push:
-    branches-ignore: [main] # main runs these checks through the Release workflow.
+  workflow_dispatch:
   workflow_call:
 
 permissions:

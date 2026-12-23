@@ -42,8 +42,9 @@ cargo test --workspace --locked
 cargo build --workspace --locked
 ```
 
-CI runs them on macOS and Windows, and on Windows also lints the Arm build
-(`--target aarch64-pc-windows-msvc`) and renders every page once. On Windows, the macOS code can
+CI runs them on macOS and Windows for every pull request, and on Windows also lints the Arm build
+(`--target aarch64-pc-windows-msvc`) and renders every page once. Pushing a branch alone doesn't
+start it: open a draft pull request to check your work early. On Windows, the macOS code can
 be linted too: `rustup target add aarch64-apple-darwin`, then clippy with
 `--target aarch64-apple-darwin`. If you can, check the change in a real app as well: select
 some text, run an action and undo it.
