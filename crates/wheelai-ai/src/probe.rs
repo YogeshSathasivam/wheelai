@@ -1,5 +1,6 @@
 //! Reads what the built-in prompts really give, by a signed-in AI. Nothing here runs by itself.
 use super::*;
+use std::time::Instant;
 
 /// Every built-in prompt on every message of a file, for judging the prompts side by side.
 /// `WHEELAI_PROBE` names one AI, `WHEELAI_PROBE_MODEL` one of its models instead of the cheapest,

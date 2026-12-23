@@ -224,6 +224,33 @@ fn nothing(classes: &str, label: &str, pattern: &IUIAutomationTextPattern) -> &'
     }
 }
 
+/// The one passage selected in the field.
+fn selected(
+    classes: &str,
+    label: &str,
+    pattern: &IUIAutomationTextPattern,
+) -> Check<IUIAutomationTextRange> {
+    let ranges = unsafe { pattern.GetSelection() }.map_err(|_| nothing(classes, label, pattern))?;
+    match unsafe { ranges.Length() }.unwrap_or(0) {
+        0 => return Err(nothing(classes, label, pattern)),
+        1 => {}
+        _ => return Err("Select one passage"),
+    }
+    let range = unsafe { ranges.GetElement(0) }.map_err(|_| nothing(classes, label, pattern))?;
+    let empty = unsafe {
+        range.CompareEndpoints(
+            TextPatternRangeEndpoint_Start,
+            &range,
+            TextPatternRangeEndpoint_End,
+        )
+    }
+    .map_err(|_| nothing(classes, label, pattern))?
+        == 0;
+    if empty {
+        return Err(nothing(classes, label, pattern));
+    }
+    Ok(range)
+}
 /// Every check, in order, up to the selected text.
 pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Found> {
     let src = unsafe { GetForegroundWindow() };
@@ -271,26 +298,7 @@ pub(super) fn find(w: &Worker, excluded: &[String], patient: bool) -> Check<Foun
     if !unsafe { element.CurrentIsEnabled() }.is_ok_and(|e| e.as_bool()) {
         return Err(NOT_EDITABLE);
     }
-    let ranges =
-        unsafe { pattern.GetSelection() }.map_err(|_| nothing(&classes, &label, &pattern))?;
-    match unsafe { ranges.Length() }.unwrap_or(0) {
-        0 => return Err(nothing(&classes, &label, &pattern)),
-        1 => {}
-        _ => return Err("Select one passage"),
-    }
-    let range = unsafe { ranges.GetElement(0) }.map_err(|_| nothing(&classes, &label, &pattern))?;
-    let empty = unsafe {
-        range.CompareEndpoints(
-            TextPatternRangeEndpoint_Start,
-            &range,
-            TextPatternRangeEndpoint_End,
-        )
-    }
-    .map_err(|_| nothing(&classes, &label, &pattern))?
-        == 0;
-    if empty {
-        return Err(nothing(&classes, &label, &pattern));
-    }
+    let range = selected(&classes, &label, &pattern)?;
     let writable = writable(&element, &range);
     if !writable && unsafe { element.CurrentControlType() } == Ok(UIA_DocumentControlTypeId) {
         // A page or document that can't be edited, as opposed to a read-only field.

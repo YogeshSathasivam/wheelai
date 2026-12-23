@@ -101,20 +101,6 @@ mod store {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
-mod store {
-    use crate::Check;
-    pub fn load(_: &str) -> Option<Vec<u8>> {
-        None
-    }
-    pub fn save(_: &str, _: &str) -> Check<()> {
-        Err("Couldn't save the key".into())
-    }
-    pub fn forget(_: &str) -> Check<()> {
-        Ok(())
-    }
-}
-
 /// The key saved for this AI, if any and if it still looks like one.
 pub fn load(id: &str) -> Option<String> {
     String::from_utf8(store::load(id)?)

@@ -148,9 +148,6 @@ impl<S: Selection> Undo<S> {
     pub fn expired(&self) -> bool {
         Instant::now() >= self.expiry
     }
-    pub fn recovery(&self) -> Option<&str> {
-        (!self.expired()).then_some(&self.original)
-    }
     pub fn restore(self) -> Check<()> {
         if self.expired() || !self.target.current() {
             return Err("Undo is no longer safe");

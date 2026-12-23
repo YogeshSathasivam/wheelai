@@ -6,8 +6,9 @@
 //! plugins and history stay out. Actions run through the shared Agent Client Protocol engine
 //! (`acp`), which keeps `copilot --acp` warm and also lists the models.
 use super::*;
+use crate::session::user_home;
 use serde_json::json;
-use std::{path::PathBuf, sync::Arc};
+use std::{io::Read, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 
 /// Flags every Copilot run takes.

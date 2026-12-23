@@ -123,10 +123,6 @@ impl Maker {
             crate::win::signed(path, self.publisher)
         })
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    fn made(&self, _: &Path) -> Check<bool> {
-        Err(Why::Broken.say("Provider blocked pending native signature verification"))
-    }
 }
 
 /// One build of an app: where it really is, and what tells it apart from the next one there.
@@ -283,7 +279,6 @@ mod tests {
     }
     /// The first place that holds an app is used, a missing one says so, and one that isn't its
     /// maker's is never run.
-    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn an_app_must_be_there_and_its_makers() {
         let dir = tempfile::tempdir().unwrap();

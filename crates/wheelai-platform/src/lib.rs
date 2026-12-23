@@ -24,26 +24,20 @@ pub struct Taken {
     pub top: f32,
     pub bottom: f32,
 }
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod monaco;
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 mod terminals;
 /// Text as apps store it back: some turn line breaks into `\r` or spaces into no-break spaces.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn plain(s: &str) -> String {
     s.replace("\r\n", "\n")
         .replace(['\r', '\u{2028}', '\u{2029}'], "\n")
         .replace('\u{a0}', " ")
 }
 /// The field still holds the original: the edit went nowhere.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) const IGNORED: &str = "This app didn't take the edit";
 /// The field changed, but not into the edit.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) const UNSURE: &str = "Check your text";
 /// How long an app gets to show an edit of `text`. Long text takes longer, and so does the first
 /// formatted paste in a Cocoa app, which starts WebKit to read it.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn patience(text: &str, formatted: bool) -> std::time::Duration {
     std::time::Duration::from_millis(match (formatted, text.len() > 1000) {
         (true, _) => 8000,
@@ -56,7 +50,6 @@ pub(crate) fn patience(text: &str, formatted: bool) -> std::time::Duration {
 /// spreads over the whole paste, and a pasted link goes on the selected words instead of
 /// replacing them. At a caret it pastes as any app does, so there the selection is emptied
 /// first, by pasting [`NOTHING`] over it.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn spreads_format(url: &str) -> bool {
     let host = url.strip_prefix("https://").unwrap_or_default();
     let host = host.split(['/', '?', '#', ':']).next().unwrap_or_default();
@@ -67,10 +60,8 @@ pub(crate) fn spreads_format(url: &str) -> bool {
     ]
     .contains(&host)
 }
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) const NOTHING: &str = "<p></p>";
 /// How long an app gets when only the formatting changes, which the words can't show.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) const UNSEEN: std::time::Duration = std::time::Duration::from_millis(1500);
 #[cfg(target_os = "macos")]
 mod macos;

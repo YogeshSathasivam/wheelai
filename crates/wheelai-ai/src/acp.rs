@@ -9,10 +9,14 @@
 //! recipe's number of actions, taking its throwaway folder with it, and one started only to read
 //! the account ends right after: these apps hold a hundred megabytes or more.
 use super::*;
+use crate::session::{Proc, stop};
 use std::{
+    ffi::OsString,
+    io::{BufRead, BufReader, Read, Write},
     path::PathBuf,
     process::ChildStdin,
-    sync::{Arc, Mutex, MutexGuard, TryLockError},
+    sync::{Arc, Mutex, MutexGuard, TryLockError, mpsc},
+    time::Instant,
 };
 use tempfile::TempDir;
 

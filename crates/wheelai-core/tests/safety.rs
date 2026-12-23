@@ -35,7 +35,7 @@ fn start() -> (Transaction<Draft>, Rc<Cell<usize>>) {
 fn verified_undo() {
     let (tx, r) = start();
     let undo = tx.apply(&"Hi Paul 👋".into(), 8).unwrap();
-    assert_eq!(undo.recovery(), Some("வணக்கம் Paul 👋"));
+    assert!(!undo.expired());
     undo.restore().unwrap();
     assert_eq!(r.get(), 2)
 }
@@ -58,7 +58,7 @@ fn stale_undo() {
 fn expiry() {
     let (tx, r) = start();
     let undo = tx.apply(&"Hi Paul".into(), 0).unwrap();
-    assert_eq!(undo.recovery(), None);
+    assert!(undo.expired());
     assert!(undo.restore().is_err());
     assert_eq!(r.get(), 1)
 }

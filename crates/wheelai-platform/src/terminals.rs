@@ -59,7 +59,6 @@ pub(crate) fn is_terminal(names: &[&str]) -> bool {
     })
 }
 /// Whether a field's class list marks it as a web terminal's input.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn is_web_terminal(classes: &str) -> bool {
     classes
         .split_whitespace()
