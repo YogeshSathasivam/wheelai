@@ -181,6 +181,8 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   past it: it follows the pointer and trades places halfway.
 - **No wheel shortcut.** Switch the wheel's shortcut off: Home, the tips and Insights say to use the
   floating button, or to set a shortcut, and never "press Not set".
+- **Checking keeps its place.** Click **Check this computer**, then **Check again**: each keeps the
+  focus while it looks, and the search box never takes it.
 - **An AI app that updates.** Run an action with Codex or Copilot, update that app without quitting
   WheelAI, and run it again: it works. Uninstall it: the next AI takes over.
 - **Slow answers.** With the wheel open, wait half a minute before picking an action: it still

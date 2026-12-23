@@ -32,6 +32,9 @@ impl State {
     /// Looks again when asked. With nothing on the list, what's found goes on it, as it does for
     /// someone new; otherwise it's only offered, so an AI taken off stays off.
     fn check_computer(&mut self) {
+        if !self.finding.is_empty() {
+            return;
+        }
         if self.settings.ais.is_empty() {
             let mut p = self.settings.clone();
             p.find_ais = true;
@@ -132,6 +135,20 @@ fn addable(s: &State, p: Paint, kind: Kind) -> El {
         )
         .child(button(p, add, move |s: &mut State| s.add_ai(kind)))
 }
+/// Looks for AIs on this computer. It stays the same button while it looks: were it replaced, the
+/// focus it was clicked into would move on to the search box.
+fn check(s: &State, p: Paint) -> El {
+    let looking = !s.finding.is_empty();
+    let name = if looking {
+        "Checking this computer…"
+    } else {
+        "Check this computer"
+    };
+    button(p, name, State::check_computer)
+        .key("check-computer")
+        .h(24.)
+        .children(looking.then(|| spinner(p, 14.)))
+}
 /// Every AI that can still be added: the ones found here, then the rest by what they cost.
 pub fn section(s: &State, p: Paint) -> Option<El> {
     let listed = s.listed();
@@ -149,14 +166,6 @@ pub fn section(s: &State, p: Paint) -> Option<El> {
             .filter(|k| fits(*k, typed))
             .partition(|k| found.contains(k))
     };
-    let check = if s.finding.is_empty() {
-        button(p, "Check this computer", State::check_computer).h(24.)
-    } else {
-        line()
-            .h(24.)
-            .child(spinner(p, 14.))
-            .child(note(p, "Checking this computer…"))
-    };
     let mut c = col()
         .key("add")
         .gap(12.)
@@ -165,7 +174,7 @@ pub fn section(s: &State, p: Paint) -> Option<El> {
                 .justify_between()
                 .center_y()
                 .child(heading(p, "Add an AI"))
-                .child(check),
+                .child(check(s, p)),
         )
         .child(search(p, "ai-search", &s.ai_search, "Search AIs", |s| {
             &mut s.ai_search
@@ -252,6 +261,15 @@ mod tests {
         assert!(crate::status::Fix::of("Add an AI on the AI page").is_some());
         let saved = Preferences::load(&dir.path().join("preferences.json")).unwrap();
         assert!(saved.ais.is_empty() && !saved.find_ais);
+    }
+    /// The button stays in place while it looks, so it can be pressed again: that does nothing.
+    #[test]
+    fn checking_twice_starts_one_search() {
+        let (mut s, _dir) = first_run(&[(Codex, Failed("Sign in to Codex"))]);
+        s.finding = vec![Copilot];
+        s.check_computer();
+        assert_eq!(s.finding, [Copilot]);
+        assert!(!s.settings.find_ais);
     }
     #[test]
     fn search_finds_by_name_company_and_price() {
