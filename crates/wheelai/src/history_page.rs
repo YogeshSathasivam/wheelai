@@ -90,9 +90,10 @@ pub fn page(s: &State, p: Paint, clock: HourCycle) -> Page {
 }
 /// Whether a result's words, action or app hold `query`, which is in lower case.
 fn matches(i: &Item, query: &str) -> bool {
-    [&i.text, &i.name, &i.app_name]
-        .iter()
-        .any(|v| v.to_lowercase().contains(query))
+    query.is_empty()
+        || [&i.text, &i.name, &i.app_name]
+            .iter()
+            .any(|v| v.to_lowercase().contains(query))
 }
 /// Results under the day they were written on, newest first.
 fn by_day<'a>(items: &[&'a Item], today: &LocalTime) -> Vec<(String, Vec<&'a Item>)> {

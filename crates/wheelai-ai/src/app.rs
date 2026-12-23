@@ -4,7 +4,7 @@ use crate::Check;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
 /// One build of an app: where it really is, and what tells it apart from the next one there.
@@ -48,10 +48,69 @@ impl<T> Checked<T> {
         Ok(found)
     }
 }
+/// How long a refused build is believed to be still the wrong one. An unchanged file can come good
+/// by itself, as when the computer's clock was wrong.
+const REFUSED: Duration = Duration::from_secs(600);
+/// Builds that aren't by the maker they were checked for. A missing or refused app is looked for
+/// every few seconds, and checking a signature reads the whole file.
+pub(crate) struct Refusals(Mutex<Vec<(Build, String, Instant)>>);
+impl Refusals {
+    pub const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+    /// Whether the build at `path` is by `maker`. Only a no is remembered, and only until the
+    /// file changes; a check that couldn't be made isn't.
+    pub fn made_by(
+        &self,
+        path: &Path,
+        maker: &str,
+        check: impl FnOnce() -> Check<bool>,
+    ) -> Check<bool> {
+        let Some(build) = find([path.to_path_buf()]) else {
+            return check();
+        };
+        if let Ok(mut known) = self.0.lock() {
+            known.retain(|(_, _, at)| at.elapsed() < REFUSED);
+            if known.iter().any(|(b, m, _)| *b == build && m == maker) {
+                return Ok(false);
+            }
+        }
+        let ok = check()?;
+        if !ok && let Ok(mut known) = self.0.lock() {
+            known.push((build, maker.into(), Instant::now()))
+        }
+        Ok(ok)
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_refused_app_is_checked_again_only_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("app");
+        fs::write(&app, "one").unwrap();
+        let (refused, checks) = (Refusals::new(), Cell::new(0));
+        let ask = |maker: &str, answer: Check<bool>| {
+            refused.made_by(&app, maker, || {
+                checks.set(checks.get() + 1);
+                answer
+            })
+        };
+        // Not being able to check says nothing about the app.
+        assert_eq!(ask("OpenAI", Err("offline")), Err("offline"));
+        assert_eq!(ask("OpenAI", Ok(false)), Ok(false));
+        assert_eq!(ask("OpenAI", Ok(true)), Ok(false));
+        assert_eq!(checks.get(), 2);
+        // The same file may still be another maker's, and a pass is never remembered here.
+        assert_eq!(ask("GitHub", Ok(true)), Ok(true));
+        assert_eq!(ask("GitHub", Ok(false)), Ok(false));
+        assert_eq!(checks.get(), 4);
+        fs::write(&app, "two, longer").unwrap();
+        assert_eq!(ask("OpenAI", Ok(true)), Ok(true));
+        assert_eq!(checks.get(), 5);
+    }
     use std::{cell::Cell, fs};
     #[test]
     fn an_app_is_checked_again_only_when_it_changes() {

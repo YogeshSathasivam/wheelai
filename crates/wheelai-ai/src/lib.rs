@@ -631,30 +631,26 @@ fn stop(child: &mut Proc) {
     let _ = child.kill();
     let _ = child.wait();
 }
+static REFUSALS: app::Refusals = app::Refusals::new();
 /// Whether an executable is its maker's own build: signed with the Developer ID `team` as
 /// `identifier` on macOS, or by `publisher` on Windows.
 #[allow(unused_variables)]
 fn made_by(path: &Path, (team, identifier): (&str, &str), publisher: &str) -> Check<bool> {
     #[cfg(target_os = "macos")]
     {
-        Ok(signed(path, team, identifier))
+        meets(
+            path,
+            &format!(
+                "anchor apple generic and certificate leaf[subject.OU] = \"{team}\" and identifier \"{identifier}\""
+            ),
+        )
     }
     #[cfg(windows)]
     {
-        win::signed(path, publisher)
+        REFUSALS.made_by(path, publisher, || win::signed(path, publisher))
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     Err("Provider blocked pending native signature verification")
-}
-/// Checks a provider executable's Developer ID signature.
-#[cfg(target_os = "macos")]
-fn signed(path: &Path, team: &str, identifier: &str) -> bool {
-    meets(
-        path,
-        &format!(
-            "anchor apple generic and certificate leaf[subject.OU] = \"{team}\" and identifier \"{identifier}\""
-        ),
-    )
 }
 /// Checks that a provider executable is signed with a Developer ID certificate of `team`, for a
 /// maker that sets no fixed signing identifier. This is the requirement Anthropic's own install
@@ -667,16 +663,23 @@ fn signed_by(path: &Path, team: &str) -> bool {
             "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\""
         ),
     )
+    .unwrap_or(false)
 }
+/// Whether a provider executable's signature is whole and meets `requirement`.
 #[cfg(target_os = "macos")]
-fn meets(path: &Path, requirement: &str) -> bool {
-    Command::new("/usr/bin/codesign")
-        .args(["--verify", "--strict"])
-        .arg(format!("-R={requirement}"))
-        .arg(path)
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+fn meets(path: &Path, requirement: &str) -> Check<bool> {
+    REFUSALS.made_by(path, requirement, || {
+        let status = Command::new("/usr/bin/codesign")
+            .args(["--verify", "--strict"])
+            .arg(format!("-R={requirement}"))
+            .arg(path)
+            .stderr(Stdio::null())
+            .status();
+        // Stopped or never started: that says nothing about the app.
+        let code = status.ok().and_then(|s| s.code());
+        code.map(|c| c == 0)
+            .ok_or("The app's signature verification failed")
+    })
 }
 
 #[cfg(test)]
