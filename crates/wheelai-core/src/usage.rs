@@ -7,7 +7,7 @@
 //! change to it, even an added field, raises [`STATS_VERSION`], so an older WheelAI that meets a
 //! newer file leaves it alone instead of dropping what it doesn't know.
 use super::days::{day_key, day_number};
-use super::files::{FILE_MAX, ReadError, read_capped, write_atomic};
+use super::files::{FILE_MAX, Unread, read_versioned, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
 
@@ -228,15 +228,6 @@ pub struct Kept {
     pub kind: Option<crate::Kind>,
     pub app: Option<String>,
 }
-/// Why the usage file wasn't loaded.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Unread {
-    /// Damaged, a link, too big, or not valid: left as it is.
-    Damaged,
-    /// Written by a newer WheelAI: left as it is, so that one gets it back whole.
-    Newer,
-}
-
 /// An action or AI id as usage keeps them: lowercase letters, digits and dashes.
 fn usage_id(id: &str) -> bool {
     !id.is_empty()
@@ -412,22 +403,9 @@ impl Stats {
     /// Reads the file, or starts afresh when there's none. A file that can't be used is left
     /// exactly as it is.
     pub fn load(path: &Path, today: &str) -> Result<Self, Unread> {
-        let data = match read_capped(path) {
-            Ok(Some(d)) => d,
-            Ok(None) => return Ok(Self::new(today)),
-            Err(ReadError::Unsafe | ReadError::Unreadable) => return Err(Unread::Damaged),
+        let Some(stats) = read_versioned::<Self>(path, STATS_VERSION)? else {
+            return Ok(Self::new(today));
         };
-        // The version first, so a newer file is told apart from a damaged one.
-        #[derive(Deserialize)]
-        struct Probe {
-            version: u8,
-        }
-        match serde_json::from_slice::<Probe>(&data) {
-            Ok(p) if p.version > STATS_VERSION => return Err(Unread::Newer),
-            Ok(_) => {}
-            Err(_) => return Err(Unread::Damaged),
-        }
-        let stats: Self = serde_json::from_slice(&data).map_err(|_| Unread::Damaged)?;
         stats.validate().map_err(|_| Unread::Damaged)?;
         Ok(stats)
     }

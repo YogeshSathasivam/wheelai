@@ -9,8 +9,10 @@ mod same;
 mod settings;
 mod transaction;
 mod usage;
-pub use days::{date_key, day_key, day_number, month_of, weekday};
-pub use files::{FILE_MAX, ReadError, WriteError, read_capped, write_atomic};
+pub use days::{
+    DAYS, date_key, day_key, day_name, day_number, month_name, month_of, month_short, weekday,
+};
+pub use files::{FILE_MAX, ReadError, Unread, WriteError, read_capped, write_atomic};
 pub use history::{HISTORY_DAYS, HISTORY_MAX, HISTORY_VERSION, History, Item, Written};
 pub use kinds::{Kind, kind_of};
 pub use languages::*;

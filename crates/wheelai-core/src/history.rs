@@ -1,7 +1,7 @@
 //! History: the results WheelAI wrote, kept on this computer so they can be copied later. Results
 //! only: the text they replaced, the prompt and the window are never here. Nothing in it can be
 //! printed with `{:?}`, so a result can't end up in a log.
-use crate::files::{FILE_MAX, ReadError, read_capped, write_atomic};
+use crate::files::{FILE_MAX, read_versioned, write_atomic};
 use crate::{Source, Unread};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -122,22 +122,9 @@ impl History {
     }
     /// Reads the file, or starts afresh when there's none. One that can't be used is left as it is.
     pub fn load(path: &Path) -> Result<Self, Unread> {
-        let data = match read_capped(path) {
-            Ok(Some(d)) => d,
-            Ok(None) => return Ok(Self::default()),
-            Err(ReadError::Unsafe | ReadError::Unreadable) => return Err(Unread::Damaged),
+        let Some(mut history) = read_versioned::<Self>(path, HISTORY_VERSION)? else {
+            return Ok(Self::default());
         };
-        // The version first, so a newer file is told apart from a damaged one.
-        #[derive(Deserialize)]
-        struct Probe {
-            version: u8,
-        }
-        match serde_json::from_slice::<Probe>(&data) {
-            Ok(p) if p.version > HISTORY_VERSION => return Err(Unread::Newer),
-            Ok(_) => {}
-            Err(_) => return Err(Unread::Damaged),
-        }
-        let mut history: Self = serde_json::from_slice(&data).map_err(|_| Unread::Damaged)?;
         let last = history.items.iter().map(|i| i.id).max().unwrap_or(0);
         history.next = history.next.max(last.saturating_add(1));
         Ok(history)

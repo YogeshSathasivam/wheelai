@@ -25,6 +25,42 @@ pub fn day_key(n: i64) -> String {
     let (y, m, d) = to_civil(n);
     format!("{y:04}-{m:02}-{d:02}")
 }
+/// The days as [`weekday`] numbers them.
+pub const DAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+/// The name of the weekday a day falls on.
+pub fn day_name(n: i64) -> &'static str {
+    DAYS[weekday(n) as usize]
+}
+/// A month's name (1–12).
+pub fn month_name(month: u32) -> &'static str {
+    MONTHS[(month as usize + 11) % 12]
+}
+/// A month's name in three letters.
+pub fn month_short(month: u32) -> &'static str {
+    &month_name(month)[..3]
+}
 /// The key of a calendar date, or `None` when it isn't a real one.
 pub fn date_key(year: i32, month: u32, day: u32) -> Option<String> {
     let key = format!("{year:04}-{month:02}-{day:02}");
@@ -105,6 +141,8 @@ mod tests {
         let n = day_number("2026-12-22").unwrap();
         assert_eq!(weekday(n), 1);
         assert_eq!(month_of(n), 12);
+        assert_eq!((day_name(n), day_name(n + 5)), ("Tuesday", "Sunday"));
+        assert_eq!((month_name(12), month_short(1)), ("December", "Jan"));
         assert_eq!(day_key(n + 10), "2027-01-01");
     }
 }

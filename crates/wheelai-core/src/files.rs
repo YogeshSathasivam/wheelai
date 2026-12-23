@@ -1,5 +1,6 @@
 //! Reading and writing WheelAI's own JSON files (preferences, usage and history) safely: never
 //! through a link, never more than 1 MiB, and replaced whole or not at all.
+use serde::{Deserialize, de::DeserializeOwned};
 use std::{
     fs,
     io::{ErrorKind, Write},
@@ -28,6 +29,37 @@ pub fn read_capped(path: &Path) -> Result<Option<Vec<u8>>, ReadError> {
         return Err(ReadError::Unsafe);
     }
     fs::read(path).map(Some).map_err(|_| ReadError::Unreadable)
+}
+
+/// Why a file with a version in it wasn't loaded.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unread {
+    /// Damaged, a link, too big, or not valid: left as it is.
+    Damaged,
+    /// Written by a newer WheelAI: left as it is, so that one gets it back whole.
+    Newer,
+}
+/// What a file of `version` or older holds, or `None` when there's no file yet. One that can't be
+/// used is left exactly as it is.
+pub(crate) fn read_versioned<T: DeserializeOwned>(
+    path: &Path,
+    version: u8,
+) -> Result<Option<T>, Unread> {
+    let Some(data) = read_capped(path).map_err(|_| Unread::Damaged)? else {
+        return Ok(None);
+    };
+    // The version first, so a newer file is told apart from a damaged one.
+    #[derive(Deserialize)]
+    struct Probe {
+        version: u8,
+    }
+    let probe: Probe = serde_json::from_slice(&data).map_err(|_| Unread::Damaged)?;
+    if probe.version > version {
+        return Err(Unread::Newer);
+    }
+    serde_json::from_slice(&data)
+        .map(Some)
+        .map_err(|_| Unread::Damaged)
 }
 
 /// Which step of a write failed.
