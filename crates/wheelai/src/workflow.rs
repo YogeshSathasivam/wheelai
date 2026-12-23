@@ -303,6 +303,9 @@ impl State {
             }
         };
         self.count_start(&text);
+        if let Some(t) = &mut self.pending {
+            t.choose()
+        }
         let token = Arc::new(AtomicBool::new(false));
         self.job = Some(token.clone());
         let name = self.settings.name(id);
@@ -568,13 +571,22 @@ impl State {
             left.set(crate::status::undo_words(rest.max(1)));
         }
         // Clicking elsewhere or editing the text closes the wheel; during a rewrite it cancels.
-        if matches!(self.stage, Stage::Picking | Stage::Busy)
-            && self.pending.as_ref().is_some_and(|t| !t.current())
-        {
+        let stopped = self
+            .pending
+            .as_ref()
+            .filter(|_| matches!(self.stage, Stage::Picking | Stage::Busy))
+            .and_then(|t| {
+                if t.late() {
+                    Some("Took too long. Rewrite cancelled.")
+                } else {
+                    (!t.current()).then_some("Text changed. Rewrite cancelled.")
+                }
+            });
+        if let Some(why) = stopped {
             let busy = self.stage == Stage::Busy;
             self.cancel();
             if busy {
-                self.message("Text changed. Rewrite cancelled.")
+                self.message(why)
             }
             return true;
         }
