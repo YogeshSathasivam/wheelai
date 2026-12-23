@@ -10,12 +10,13 @@ use windows::{
             MONITORINFO, MonitorFromPoint,
         },
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+        System::SystemInformation::GetTickCount,
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{
-                GetKeyboardLayout, GetKeyboardLayoutList, HKL, MAPVK_VK_TO_VSC, MapVirtualKeyExW,
-                ToUnicodeEx, VK_CONTROL, VK_LCONTROL, VK_LSHIFT, VK_MENU, VK_RMENU, VK_SHIFT,
-                VkKeyScanExW,
+                GetKeyboardLayout, GetKeyboardLayoutList, GetLastInputInfo, HKL, LASTINPUTINFO,
+                MAPVK_VK_TO_VSC, MapVirtualKeyExW, ToUnicodeEx, VK_CONTROL, VK_LCONTROL, VK_LSHIFT,
+                VK_MENU, VK_RMENU, VK_SHIFT, VkKeyScanExW,
             },
             Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW},
             WindowsAndMessaging::{
@@ -42,6 +43,24 @@ pub fn cjk_input() -> bool {
     list[..n.min(list.len())]
         .iter()
         .any(|h| CJK.contains(&(h.0 as usize & 0x3ff)))
+}
+
+/// How long since the keyboard or mouse was last used in this session.
+pub fn idle() -> std::time::Duration {
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    if !unsafe { GetLastInputInfo(&mut last) }.as_bool() {
+        return Default::default();
+    }
+    since(last.dwTime, unsafe { GetTickCount() })
+}
+/// From one tick count to a later one. The count starts over every 49.7 days, and the last
+/// input can be stamped slightly ahead of now, which is no time at all rather than 49 days.
+fn since(last: u32, now: u32) -> std::time::Duration {
+    let ms = now.wrapping_sub(last) as i32;
+    std::time::Duration::from_millis(ms.max(0) as u64)
 }
 
 /// The keyboard layout of the app in front, which is the one shortcuts are typed with.
@@ -188,5 +207,13 @@ mod tests {
         assert_eq!(types_with("ab", true, true, false), None);
         assert_eq!(types_with("", true, true, false), None);
         let _ = cjk_input();
+    }
+    #[test]
+    fn time_since_the_last_input_never_runs_backwards() {
+        assert_eq!(since(1000, 121_000).as_secs(), 120);
+        // Across the count starting over, and for input stamped ahead of now.
+        assert_eq!(since(u32::MAX - 999, 1000).as_secs(), 2);
+        assert_eq!(since(1005, 1000).as_secs(), 0);
+        assert!(idle() < std::time::Duration::from_secs(30 * 24 * 60 * 60));
     }
 }

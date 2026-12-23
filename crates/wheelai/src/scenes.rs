@@ -14,6 +14,17 @@ fn new_here(s: &mut State, tab: Tab) {
 type Scene = (&'static str, fn(&mut State));
 pub const SCENES: &[Scene] = &[
     ("home", |s| s.tab = Tab::Home),
+    // An update waiting to start, and the run after it did.
+    ("update-ready", |s| {
+        s.tab = Tab::Home;
+        s.settings.onboarding_done = true;
+        s.update = update::Update::Ready("9.9.9".into())
+    }),
+    ("updated", |s| {
+        s.tab = Tab::Home;
+        s.settings.onboarding_done = true;
+        s.updated = true
+    }),
     // History with a few results, one of them with a warning over it, empty and switched off.
     ("history", |s| {
         s.tab = Tab::History;

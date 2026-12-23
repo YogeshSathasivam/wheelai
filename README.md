@@ -65,7 +65,7 @@ subscription.
 - **History.** Open WheelAI and copy something it wrote earlier, with its formatting. Results are
   kept for 30 days on this computer only; turn it off and they're deleted.
 - **Light on your computer.** With its window closed, WheelAI does next to nothing until you use it.
-- **Automatic updates.** New releases install themselves; restart when WheelAI asks.
+- **Automatic updates.** New releases install themselves, and WheelAI restarts while you're away.
 
 ## Install
 
@@ -204,8 +204,11 @@ WheelAI can read your selection; WheelAI tells you when it's off.
 ## Updates
 
 Release builds check GitHub every few hours, download a new version, verify it and install it
-over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu (the taskbar
-corner on Windows) and on the Home page. Turn this off in **Settings ▸ Updates**. Check by hand
+over the old one. WheelAI then restarts by itself once you've stepped away: its window is closed,
+nothing is running or half typed, and the keyboard and mouse have been still for two minutes. It
+comes back as it was, still paused if you paused it, and Home says which version you're on. To
+start the new version sooner, choose **Restart to Update** in the menu-bar menu (the taskbar corner
+on Windows) or on the Home page. Turn all this off in **Settings ▸ Updates**. Check by hand
 there, or with **Check for Updates…** in the menu: both show the download's progress. **Hide** puts
 the menu's progress away while the download carries on, and clicking the menu item brings it back.
 

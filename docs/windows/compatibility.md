@@ -86,8 +86,8 @@ Checked on Windows 11 build 26300, x64, on 19 December 2026.
 - **Identifiers:** `app.wheelai.desktop` is the AppUserModelID, the single-instance name and the
   Uninstall key, so they all match what Rune's installer writes.
 - **Updates:** the updater stages the new zip in `%LOCALAPPDATA%\Programs\.WheelAI-update` and hands
-  it to Rune's installer (`--install-windows --payload`), which closes WheelAI, swaps the files and
-  relaunches it, instead of a rename-swap of its own. An unsigned install accepts an unsigned
+  it to Rune's installer (through `--update` in `setup.rs`), which closes WheelAI, swaps the files
+  and relaunches it, instead of a rename-swap of its own. If that fails, the old one is reopened. An unsigned install accepts an unsigned
   update (so the unsigned preview can update); a signed install only accepts an update signed by
   the same publisher.
 - **`install.ps1`:** installs only to `%LOCALAPPDATA%\Programs\WheelAI` (no `WHEELAI_DIR`), because

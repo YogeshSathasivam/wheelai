@@ -62,7 +62,7 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 
 | Page | Scenes |
 | --- | --- |
-| Home | `home`; `start` (the first run with no AI found); `start-found` (Codex found, signed out); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
+| Home | `home`; `update-ready` (an update waiting to start); `updated` (the run after it did); `start` (the first run with no AI found); `start-found` (Codex found, signed out); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
 | History | `history` (a few results, one open); `history-warning` (turning it off); `history-empty`; `history-off` |
 | Actions | `actions`; `wheel-drag` (one of the wheel's actions being dragged); `create` (the Create action dialog as the wheel's Add opens it); `create-full` (the dialog over a full wheel, refusing a name that's taken); `prompt` (Friendly's rewritten prompt open in the Library); `prompt-translate` (Translate's prompt open) |
 | AI | `ai`; `ai-empty` (nothing on the list, Codex found signed out); `ai-search` (searching for "free"); `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
@@ -220,6 +220,12 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   Installing, and ends with **Restart**. **Hide** it, and the menu item brings it back. Run an
   action meanwhile: its bubble comes first, and the progress returns afterwards. Settings ▸ Updates
   shows the same words with a spinner.
+- **Restarting by itself.** With an update waiting and the window closed, leave the keyboard and
+  mouse alone for two minutes: WheelAI restarts, no window opens and the app in front keeps the
+  keyboard. Open the window: Home says **Updated to**, and not again after it's closed. Pause
+  WheelAI, or hide its icon, before another try: it stays paused, or out of sight. It doesn't
+  restart with the window open, the wheel up or an action half made. On Windows, also hold a file
+  in the install folder open so the install fails: the old version opens again, and doesn't retry.
 
 ### Formatting, app by app
 

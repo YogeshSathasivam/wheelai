@@ -32,16 +32,23 @@ fn from(status: Status) -> Login {
 fn installed() -> bool {
     std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
 }
+/// Where WheelAI's installer puts it.
+#[cfg(windows)]
+pub(crate) fn home() -> Option<std::path::PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(
+        std::path::Path::new(&local)
+            .join("Programs")
+            .join("WheelAI"),
+    )
+}
 /// Whether WheelAI runs from where its installer puts it, so a build in a project folder is
 /// never left registered to start with Windows.
 #[cfg(windows)]
 pub(crate) fn installed() -> bool {
-    let (Ok(exe), Some(local)) = (std::env::current_exe(), std::env::var_os("LOCALAPPDATA")) else {
+    let (Ok(exe), Some(home)) = (std::env::current_exe(), home()) else {
         return false;
     };
-    let home = std::path::Path::new(&local)
-        .join("Programs")
-        .join("WheelAI");
     let exe = exe.to_string_lossy().to_lowercase();
     let home = home.to_string_lossy().to_lowercase();
     exe.strip_prefix(&home)

@@ -1,8 +1,8 @@
 //! Automatic updates from GitHub Releases. A release build checks the latest release, downloads
 //! the macOS zip, verifies its SHA-256, bundle ID, version and code signature, swaps it in place
-//! of the installed app and asks for a restart. Windows stages and verifies its zip the same way
-//! and installs it on restart or quit (`update/win.rs`). Development builds only show their
-//! version. Every step fails closed: anything unexpected leaves the installed app alone.
+//! of the installed app and restarts once nobody would notice (`update/restart.rs`). Windows
+//! stages and verifies its zip the same way and installs it on restart or quit
+//! (`update/win.rs`). Development builds only show their version. Every step fails closed: anything unexpected leaves the installed app alone.
 use super::*;
 use crate::workflow::Stage;
 use std::sync::atomic::Ordering;
@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 mod progress;
 #[cfg(any(target_os = "macos", windows))]
 mod release;
+mod restart;
 #[cfg(windows)]
 mod win;
 #[cfg(target_os = "macos")]
@@ -196,54 +197,6 @@ impl State {
     pub fn hide_update(&mut self) {
         self.update_hidden = true;
         self.hide()
-    }
-    /// Quits and opens WheelAI again once this process has gone, on the new version if one is
-    /// waiting.
-    pub fn restart(&mut self) {
-        // The new version installs itself once this copy closes, then opens.
-        #[cfg(windows)]
-        if matches!(self.update, Update::Ready(_)) {
-            if win::apply(true) {
-                self.wind_down();
-                self.handle().quit()
-            } else {
-                self.cant_restart()
-            }
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        if let Some(app) = bundle() {
-            let spawned = Command::new("/bin/sh")
-                .args([
-                    "-c",
-                    "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$0\"",
-                ])
-                .arg(&app)
-                .arg(std::process::id().to_string())
-                .spawn();
-            if spawned.is_ok() {
-                self.wind_down();
-                self.handle().quit()
-            } else {
-                self.cant_restart()
-            }
-            return;
-        }
-        self.wind_down();
-        self.handle().relaunch()
-    }
-    fn cant_restart(&mut self) {
-        const WORDS: &str = "Couldn't restart. Quit and open WheelAI again.";
-        self.status = WORDS.into();
-        self.message(WORDS)
-    }
-    /// On Windows a verified update installs as WheelAI quits, so the next launch runs it, as
-    /// on macOS where it's already in place. Runs at most once, after a restart's own install.
-    pub fn finish_update(&self) {
-        #[cfg(windows)]
-        if matches!(self.update, Update::Ready(_)) {
-            win::apply(false);
-        }
     }
     /// What the Settings page says about updates, and the progress in Orbit's message.
     pub fn update_note(&self) -> String {

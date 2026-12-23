@@ -104,9 +104,10 @@ pub fn item_view(s: &State, p: Paint) -> El {
     )
 }
 /// Whether the window opens as WheelAI starts. Once set up it stays closed, with the icon to
-/// show it's running; without the icon, only a start at login keeps it closed.
-pub fn opens_window(set_up: bool, icon: bool, at_login: bool) -> bool {
-    !set_up || !(icon || at_login)
+/// show it's running; without the icon, only a start nobody asked for (`unseen`: at login, or a
+/// restart with the window closed) keeps it closed.
+pub fn opens_window(set_up: bool, icon: bool, unseen: bool) -> bool {
+    !set_up || !(icon || unseen)
 }
 
 #[cfg(test)]

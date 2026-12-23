@@ -1,8 +1,8 @@
 //! Windows updates. A check downloads the release's zip for this architecture, verifies its
 //! SHA-256, unpacks it and checks the new `wheelai.exe`: its version and, when the installed one
-//! is signed, the same Authenticode signer. On restart or quit the new exe installs itself with
-//! Rune's per-user installer (`--install-windows --payload`), which closes this copy, swaps the
-//! install folder and updates the entry in Settings ▸ Apps. Every step fails closed.
+//! is signed, the same Authenticode signer. On restart or quit the new exe installs itself
+//! (`setup.rs`) with Rune's per-user installer, which closes this copy, swaps the install folder
+//! and updates the entry in Settings ▸ Apps. Every step fails closed.
 use super::{
     Update, VERSION,
     release::{DAMAGED, FOLDER, FOREIGN, Release, Source, UNSIGNED, intact},
@@ -66,7 +66,7 @@ pub(super) fn apply(launch: bool) -> bool {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     let mut c = Command::new(&new);
-    c.args(["--install-windows", "--quiet", "--payload"])
+    c.args([crate::setup::UPDATE, "--payload"])
         .arg(&zip)
         .current_dir(new.parent().unwrap_or(Path::new(".")))
         .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);

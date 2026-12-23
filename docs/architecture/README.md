@@ -411,8 +411,8 @@ Settings ▸ General can hide the icon (`Preferences::menu_icon`, left out of th
 WheelAI again (`on_reopen`) is then the way back, so:
 
 - it always shows the window. Rune's own reopening skips accessory apps on macOS;
-- a start without the icon opens the window, unless the system started WheelAI at login
-  (`tray::opens_window`). macOS says so in the launch event (`keyAELaunchedAsLogInItem`), which
+- a start without the icon opens the window, unless the system started WheelAI at login or it
+  restarted with its window closed (`tray::opens_window`). macOS says so in the launch event (`keyAELaunchedAsLogInItem`), which
   can be read only while the app finishes launching, when Rune calls `init`. Windows passes
   `--login`, which `login.rs` writes in the Run entry.
 
@@ -653,16 +653,33 @@ installed `.app` (or, on Windows, from `%LOCALAPPDATA%\Programs\WheelAI`). Every
 3. checks the SHA-256, the bundle ID and version in `Info.plist`, and `codesign --verify`. If the
    installed app is signed with a certificate, the update must meet the installed app's
    designated requirement;
-4. moves the running app aside, moves the new one into place (rolling back on failure) and offers
-   a restart in the menu-bar menu, the Home page and Settings.
+4. moves the running app aside, moves the new one into place (rolling back on failure), restarts
+   by itself once nobody would notice, and meanwhile offers a restart in the menu-bar menu, the
+   Home page and Settings.
 
 The running process keeps its executable until it restarts, so nothing changes under the user.
+
+**Restarting by itself** (`update/restart.rs`). `tick` calls `restart_when_away`, which waits for
+all of these: Install updates automatically is on and setup is done; the window is closed; the
+wheel, a message, a result or its Undo isn't showing; no action, sign-in or search for AIs is
+running; no action, prompt or key is left half typed; and nobody has used the keyboard or mouse
+for two minutes (`wheelai_platform::idle`). On macOS it reopens with `open -g`, so the app in use
+keeps the keyboard.
+
+Any restart leaves `restart.json` beside the preferences (`wheelai_core::Handover`): the time,
+whether WheelAI was paused, whether its window was closed, and the update it restarts into. The
+next run (`State::read_note`) stays paused, and keeps the window closed even with the icon
+hidden, only when the note is under ten minutes old. If the update is the version now running,
+Home says so until the window closes. If it isn't, the update didn't take: WheelAI doesn't restart
+for that version by itself again, and Restart stays.
 
 On Windows (`update/win.rs`) steps 1–3 are the same with `WheelAI-<version>-windows-<arch>.zip`
 and Authenticode: an installed exe signed with a certificate only takes an update signed by the
 same subject, and an unsigned one relies on HTTPS and the SHA-256. The update waits in
-`%LOCALAPPDATA%\Programs\.WheelAI-update`; on restart or quit the new exe installs itself with
-Rune's per-user installer (`setup.rs`), which closes WheelAI, swaps the folder and relaunches it.
+`%LOCALAPPDATA%\Programs\.WheelAI-update`; on restart or quit the new exe is run with `--update`
+(`setup.rs`) and installs itself with Rune's per-user installer, which closes WheelAI, swaps the
+folder and relaunches it. If the installer fails, which puts the old folder back, `--update` opens
+the WheelAI that's still installed.
 
 ## Identifiers
 

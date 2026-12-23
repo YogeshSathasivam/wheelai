@@ -494,6 +494,18 @@ fn note(list: &Pids, pid: i32) {
         p.push(pid)
     }
 }
+/// How long since the keyboard, mouse or trackpad was last used. It needs no permission.
+pub fn idle() -> std::time::Duration {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
+    }
+    // From CGEventTypes.h.
+    const COMBINED_SESSION: i32 = 0;
+    const ANY_INPUT: u32 = !0;
+    let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION, ANY_INPUT) };
+    std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default()
+}
 pub fn dragging() -> bool {
     objc2_app_kit::NSEvent::pressedMouseButtons() != 0
 }

@@ -11,7 +11,7 @@ mod write;
 
 pub use apps::{app_icon, installed_apps};
 pub use system::{
-    alert, cjk_input, keyboard_layout, mouse_screen, open_settings, set_app_user_model_id,
+    alert, cjk_input, idle, keyboard_layout, mouse_screen, open_settings, set_app_user_model_id,
     types_with, work_area,
 };
 pub use text::Marker;

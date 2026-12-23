@@ -386,10 +386,18 @@ fn home(s: &State, p: Paint) -> Page {
             [item(
                 p,
                 format!("WheelAI {v} is ready"),
-                "Restart WheelAI to start using it.",
+                s.update_starts(),
                 primary(p, "Restart", State::restart),
             )],
         ))
+    } else if s.updated {
+        view = view.child(
+            line()
+                .key("updated")
+                .gap(8.)
+                .child(icon(&CHECK, 15.).color(p.good))
+                .child(note(p, format!("Updated to WheelAI {}", update::VERSION))),
+        )
     }
     // A short walkthrough: select, act, undo, and what happens with nothing selected.
     let steps = col()
@@ -552,7 +560,7 @@ fn updates(s: &State, p: Paint) -> El {
         rows.push(item(
             p,
             "Install updates automatically",
-            "Downloads new releases from GitHub. They start the next time WheelAI opens.",
+            "Downloads new releases from GitHub and restarts WheelAI while you're away.",
             switch(
                 p,
                 "Install updates automatically",

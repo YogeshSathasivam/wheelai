@@ -415,9 +415,11 @@ Built. The same flow and the same fail-closed rules as macOS:
      This departs from the first plan (which made unsigned installs `Unsupported`) so unsigned
      installs can update themselves;
    - a signature that doesn't verify, or a revocation check that can't run, is always refused.
-7. Ready(v): the same "Restart to Update" in the tray, Home and Settings.
-8. **Install:** on Restart to Update, or on quit while an update is ready, the new exe runs
-   `--install-windows --quiet --payload <zip>` (with `--no-launch` on quit). That is Rune's
+7. Ready(v): the same "Restart to Update" in the tray, Home and Settings, and the same restart by
+   itself once nobody would notice (`update/restart.rs`).
+8. **Install:** on a restart, or on quit while an update is ready, the new exe is run with
+   `--update --payload <zip>` (and `--no-launch` on quit). It runs itself again with
+   `--install-windows --quiet`, and opens the installed WheelAI if that fails. That is Rune's
    per-user installer: it closes the running copy (and stops it after 10 s), swaps the install
    folder and updates the Uninstall entry. WheelAI quits through `State::wind_down` first, as every
    quit does. This replaces the rename-swap and `--after-update <pid>` hand-off of the first plan:
@@ -600,6 +602,7 @@ macOS.
 | U1 | New release | Downloaded, verified, swapped; "Restart to Update" |
 | U2 | Tampered zip, wrong signer, wrong version, extra files | Refused; nothing changes |
 | U3 | Restart to update | New version running, old exe gone on the next launch |
+| U3a | The install fails partway (a file held open) | The old version opens again and doesn't retry by itself |
 | U4 | `install.ps1` over a running copy | Quits it, swaps, launches |
 | U5 | SmartScreen or Smart App Control | Signed builds pass once reputation builds; documented |
 | U6 | AppLocker/WDAC blocks `%LOCALAPPDATA%` | Documented; the setup.exe says so if the launch fails |

@@ -528,6 +528,7 @@ impl State {
     pub fn tick(&mut self) -> bool {
         self.show_glyph();
         self.save_usage(false);
+        self.restart_when_away();
         if self.tend_history() {
             return true;
         }

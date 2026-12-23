@@ -101,6 +101,10 @@ struct State {
     update_due: bool,
     /// Whether the update's progress was hidden, until someone asks again.
     update_hidden: bool,
+    /// The update WheelAI has restarted for already, so it does so by itself only once.
+    restarted_for: Option<String>,
+    /// Whether an update went in and Home has yet to say so.
+    updated: bool,
     /// The update's progress in Orbit's message, while it shows.
     update_words: Option<rune::LiveText>,
     /// The icon beside the clock, unless it's hidden. Dropping it takes it away.
@@ -222,6 +226,8 @@ impl State {
             update_ask: Default::default(),
             update_due: false,
             update_hidden: false,
+            restarted_for: None,
+            updated: false,
             update_words: None,
             update: if update::RELEASED {
                 update::Update::Idle
@@ -468,7 +474,9 @@ fn main() {
     // The window, the taskbar and Alt+Tab show the icon build.rs embeds (resource 1).
     #[cfg(windows)]
     rune::set_app_icon_resource(1);
-    let state = State::new();
+    let mut state = State::new();
+    // After a restart WheelAI is as it was: still paused, its window still closed.
+    let closed = !snapshot() && state.read_note();
     // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again, as it
     // does after every update: then the window opens with the steps.
     let quiet = state.settings.onboarding_done && !state.needs_access();
@@ -486,6 +494,7 @@ fn main() {
     .on_close(|s, _| {
         s.end_recording();
         s.leave_history();
+        s.forget_update();
         if s.local.is_some() || s.local_undo.is_some() {
             s.cancel()
         }
@@ -526,7 +535,7 @@ fn main() {
     let init = h.clone();
     let app = app.init(move || {
         // Staying out of sight is for people who hid the icon, not for one that wouldn't show.
-        let unseen = !state.settings.menu_icon && login::at_login();
+        let unseen = !state.settings.menu_icon && (closed || login::at_login());
         let opens = tray::opens_window(quiet, tray.is_some(), unseen);
         if quiet && opens && !snapshot() {
             init.update(|s, _| s.show())
