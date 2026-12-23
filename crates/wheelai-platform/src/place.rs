@@ -29,6 +29,9 @@ pub struct Snapshot {
     copied: Option<Saved>,
     /// That copy's words. Safari reads some selections a letter short; a copy has them all.
     words: Option<String>,
+    /// Whether an edit can go in its place. Kept apart from `source`, which says where the
+    /// selection is and must go on matching the field.
+    fits: bool,
 }
 // SAFETY: a snapshot moves between threads but is only ever used by one at a time. It holds
 // references to accessibility elements and immutable data, both counted atomically, and
@@ -81,6 +84,7 @@ impl Snapshot {
             content,
             copied: None,
             words: None,
+            fits: true,
         }
     }
     fn view(&self) -> Option<View> {
@@ -296,7 +300,7 @@ impl Snapshot {
     }
     fn put(&self, text: &str, what: Payload) -> Check<Self> {
         validate_text(text)?;
-        if !self.source.writable {
+        if !self.writable() {
             return Err("This app doesn't allow edits");
         }
         self.ready()?;
@@ -335,6 +339,7 @@ impl Snapshot {
             content,
             copied: self.copied.clone(),
             words: self.words.clone(),
+            fits: true,
         })
     }
 }
@@ -343,7 +348,7 @@ impl Selection for Snapshot {
         &self.content
     }
     fn writable(&self) -> bool {
-        self.source.writable
+        self.source.writable && self.fits
     }
     fn source(&self) -> Option<&Source> {
         Some(&self.source.app)
@@ -390,10 +395,8 @@ impl Selection for Snapshot {
             return None;
         }
         let cut = rich.cuts_table() && (more || self.span.location > 0);
-        if cut || checklist {
-            // The answer is offered to copy instead.
-            self.source.writable = false
-        }
+        // The answer is offered to copy instead when it can't go in.
+        self.fits = !(cut || checklist);
         self.copied = Some(match more && rich.trim() {
             true => paste::copied(&rich.original()),
             false => copied,
@@ -407,6 +410,22 @@ impl Selection for Snapshot {
 mod tests {
     use super::*;
     use wheelai_core::Transaction;
+    /// Part of a table, say: the answer can only be copied, but the selection hasn't changed, so
+    /// the action must run on rather than stop with "Text changed".
+    #[test]
+    fn a_selection_that_can_only_be_copied_is_still_the_same_one() {
+        let focus = || Focus {
+            pid: 1,
+            field: CFString::new("a field").as_CFType(),
+            writable: true,
+            app: Source::new("com.example.app", "Example"),
+        };
+        let mut s = Snapshot::new(focus(), CFRange::init(0, 4), "Text".into());
+        assert!(s.writable() && s.source == focus());
+        s.fits = false;
+        assert!(!s.writable() && s.source == focus());
+        assert!(s.replace(&"New".into()).is_err());
+    }
     /// Rewrites everything in the frontmost app's focused field through its formatting, checks
     /// the formatting is still there, undoes it and checks the field is as it was. Use synthetic
     /// text only. `WHEELAI_TEST_APP` names the app, and its field must hold
