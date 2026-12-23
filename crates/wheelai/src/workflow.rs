@@ -118,7 +118,7 @@ impl State {
             panel.list = list;
             panel.appearance = appearance;
             panel.recent = recent;
-            panel.input = TextEdit::new("");
+            panel.search_for("");
             panel.undo =
                 matches!(panel.mode, Mode::Done(..)).then(|| crate::status::undo_track(undo));
             panel.undo_left = undo_left;

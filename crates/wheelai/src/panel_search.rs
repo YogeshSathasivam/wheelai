@@ -50,7 +50,7 @@ impl Panel {
     /// Turns the wheel into Search, with `typed` already in the field.
     pub(crate) fn open_search(&mut self, typed: &str, tx: &mut Tx) {
         self.mode = Mode::Search;
-        self.input = rune::TextEdit::new(typed);
+        self.search_for(typed);
         tx.focus("search", true)
     }
 }

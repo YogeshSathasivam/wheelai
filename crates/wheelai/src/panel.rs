@@ -130,7 +130,7 @@ impl Panel {
         self.mode = match mode.as_str() {
             "wheel" | "list" | "wheel-few" => Mode::Wheel,
             "search" => {
-                self.input = TextEdit::new("pro");
+                self.search_for("pro");
                 Mode::Search
             }
             "search-empty" => Mode::Search,
@@ -252,6 +252,12 @@ impl Panel {
             out.push(typed.to_string())
         }
         out
+    }
+    /// Starts a search for `text`, with its best match highlighted: a highlight moved in an
+    /// earlier search, or in the other list, never carries over.
+    pub(crate) fn search_for(&mut self, text: &str) {
+        self.input = TextEdit::new(text);
+        self.pick = Default::default()
     }
     /// The highlight resets to the best match whenever the search changes.
     pub(crate) fn picked(&self) -> usize {
@@ -538,6 +544,25 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn each_search_starts_at_its_best_match() {
+        let spec = rune::AppSpec::new("Test", (1., 1.), State::new, crate::views::view);
+        let app = rune::App::new(spec);
+        let mut p = Panel::new(app.handle(), Mode::Input("translate".into()));
+        p.recent = vec!["Tamil".into(), "Spanish".into()];
+        p.step(true);
+        p.step(true);
+        assert_eq!(p.picked(), 2);
+        // Typing highlights the best match again.
+        p.input = TextEdit::new("fr");
+        assert_eq!(p.picked(), 0);
+        p.input = TextEdit::new("");
+        assert_eq!(p.picked(), 2);
+        // Opened again, or as Search, it starts from the top.
+        p.search_for("");
+        assert_eq!(p.picked(), 0);
+        assert_eq!(p.choices()[p.picked()], "Tamil");
+    }
     #[test]
     fn every_step_key_goes_all_the_way_round() {
         let press = |key, shift| KeyEvent {
