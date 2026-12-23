@@ -1,5 +1,6 @@
 //! App flow tests. The ignored one edits a real document and needs a foreground TextEdit window.
 use super::*;
+use crate::ai_tests::ready;
 
 /// What someone gets: the selection in the frontmost app goes to a signed-in AI, the answer goes in
 /// and Undo takes it back. `WHEELAI_TEST_HOLDS` is a phrase the selection must hold, so nothing else
@@ -64,13 +65,13 @@ fn local(s: &mut State, text: &str, from: usize, to: usize) {
 }
 #[test]
 fn nothing_selected_starts_nothing() {
-    let mut s = State::new();
+    let (mut s, _dir) = scratch_state();
     s.run("rephrase", "");
     assert!(s.job.is_none());
 }
 #[test]
 fn pause_supersedes_an_inflight_request() {
-    let mut s = State::new();
+    let (mut s, _dir) = scratch_state();
     let token = Arc::new(AtomicBool::new(false));
     s.job = Some(token.clone());
     s.toggle_pause();
@@ -79,7 +80,7 @@ fn pause_supersedes_an_inflight_request() {
 }
 #[test]
 fn local_rewrite_replaces_only_the_selection_and_undoes() {
-    let mut s = State::new();
+    let (mut s, _dir) = scratch_state();
     local(&mut s, "keep this. fix me. keep that.", 11, 18);
     let (start, end) = s.scratch.range();
     assert_eq!(&s.scratch.text[start..end], "fix me.");
@@ -91,7 +92,7 @@ fn local_rewrite_replaces_only_the_selection_and_undoes() {
 }
 #[test]
 fn newer_edits_survive_undo() {
-    let mut s = State::new();
+    let (mut s, _dir) = scratch_state();
     local(&mut s, "one two", 4, 7);
     s.local = Some(workflow::Local::new(4, "two"));
     s.finish_for_test("2!");
@@ -121,145 +122,10 @@ fn window_opens_larger_than_its_floor_and_both_fit_the_screen() {
     assert_eq!(min_window(Some((300., 200.))), (420., 400.));
 }
 
-pub(crate) fn ready(model: &str, usage: Option<ai::Usage>) -> providers::Link {
-    providers::Link::Ready(ai::Account {
-        label: String::new(),
-        models: vec![ai::Model {
-            id: model.into(),
-            name: model.into(),
-            detail: String::new(),
-            cost: 0,
-            efforts: vec![],
-            fast: false,
-        }],
-        usage,
-    })
-}
-#[test]
-fn tired_ais_wait_while_another_can_run() {
-    use ai::Kind::{Codex, OpenRouter};
-    let mut s = State::new();
-    s.settings.ais = vec![
-        wheelai_core::Ai::new(Codex.id()),
-        wheelai_core::Ai::new(OpenRouter.id()),
-    ];
-    s.settings.free_first = false;
-    let spent = ai::Usage {
-        used: 100,
-        resets_at: Some(ai::now() + 3600),
-    };
-    s.links[Codex.index()] = ready("gpt-6-luna", Some(spent));
-    s.links[OpenRouter.index()] = ready("a/b:free", None);
-    let kinds = |s: &State| {
-        s.route()
-            .unwrap()
-            .into_iter()
-            .map(|r| r.0)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(kinds(&s), [OpenRouter]);
-    // When every AI is tired, all are tried in the list's order.
-    s.rest(OpenRouter, ai::Why::Busy);
-    assert_eq!(kinds(&s), [Codex, OpenRouter]);
-    // A window that has reset is usable again.
-    let reset = ai::Usage {
-        resets_at: Some(1),
-        ..spent
-    };
-    s.links[Codex.index()] = ready("gpt-6-luna", Some(reset));
-    assert_eq!(kinds(&s), [Codex]);
-}
-#[test]
-fn codex_hurries_only_when_asked_to() {
-    let (mut s, _dir) = scratch_state();
-    s.settings.ais = vec![wheelai_core::Ai::new(ai::Kind::Codex.id())];
-    s.links[ai::Kind::Codex.index()] = ready("gpt-6-luna", None);
-    let asks = |s: &State| s.route().unwrap()[0].1.fast;
-    // A model that offers no faster answers is never asked for them.
-    s.settings.fast_codex = true;
-    assert!(!s.can_hurry() && !asks(&s));
-    if let providers::Link::Ready(a) = &mut s.links[ai::Kind::Codex.index()] {
-        a.models[0].fast = true
-    }
-    assert!(s.can_hurry() && asks(&s));
-    s.settings.fast_codex = false;
-    assert!(s.can_hurry() && !asks(&s));
-}
-#[test]
-fn the_anthropic_sign_in_stands_beside_the_key_and_leaves_it_alone() {
-    use ai::Kind::{Anthropic, AnthropicSignIn};
-    let (mut s, _dir) = scratch_state();
-    s.settings.free_first = false;
-    // `ant` isn't asked for anything until the sign-in is on the list.
-    s.settings.ais = vec![wheelai_core::Ai::new(Anthropic.id())];
-    assert!(s.looked_at(Anthropic) && !s.looked_at(AnthropicSignIn));
-    s.settings.ais = vec![
-        wheelai_core::Ai::new(AnthropicSignIn.id()),
-        wheelai_core::Ai::new(Anthropic.id()),
-    ];
-    assert_eq!(s.looked_at(AnthropicSignIn), AnthropicSignIn.offered());
-    let kinds = |s: &State| {
-        s.route()
-            .unwrap()
-            .into_iter()
-            .map(|r| r.0)
-            .collect::<Vec<_>>()
-    };
-    // Signed out, it hands actions to the key below it.
-    s.links[AnthropicSignIn.index()] =
-        providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Anthropic"));
-    s.links[Anthropic.index()] = ready("claude-haiku-5-5", None);
-    assert_eq!(kinds(&s), [Anthropic]);
-    s.links[AnthropicSignIn.index()] = ready("claude-haiku-5-5", None);
-    if AnthropicSignIn.offered() {
-        assert_eq!(kinds(&s), [AnthropicSignIn, Anthropic]);
-    } else {
-        assert_eq!(s.listed(), [Anthropic]);
-    }
-    // Taking it off the list keeps the key entry as it was.
-    s.remove_ai(AnthropicSignIn);
-    assert_eq!(s.listed(), [Anthropic]);
-    assert!(matches!(s.link(Anthropic), providers::Link::Ready(_)));
-}
-#[test]
-fn an_ai_app_is_looked_at_only_once_its_on_the_list() {
-    use ai::{Door, Kind};
-    let (mut s, _dir) = scratch_state();
-    s.settings.ais = vec![wheelai_core::Ai::new(Kind::OpenRouter.id())];
-    for kind in Kind::ALL {
-        assert_eq!(s.looked_at(kind), kind.door() != Door::App, "{kind:?}");
-    }
-    for kind in [Kind::Codex, Kind::Copilot, Kind::Antigravity] {
-        s.settings.ais.push(wheelai_core::Ai::new(kind.id()));
-        assert!(s.looked_at(kind), "{kind:?}");
-    }
-}
-#[test]
-fn a_reset_reads_in_hours_and_minutes() {
-    use crate::ai_page::wait;
-    let now = ai::now();
-    assert_eq!(wait(now + 12_000), "3 h 20 min");
-    assert_eq!(wait(now + 90), "2 min");
-    assert_eq!(wait(now.saturating_sub(5)), "1 min");
-}
-#[test]
-fn the_clearest_failure_is_shown() {
-    use ai::Kind::{Codex, OpenRouter};
-    use providers::last_word;
-    let busy = ai::Why::Busy.say("OpenRouter is busy. Try again soon.");
-    let limit = ai::Why::Limit.say("Codex usage limit reached. Try again later.");
-    assert_eq!(last_word(&[(Codex, limit), (OpenRouter, busy)]), busy);
-    let sign = ai::Why::SignedOut.say("Sign in to OpenRouter");
-    assert_eq!(last_word(&[(OpenRouter, sign), (Codex, limit)]), sign);
-    let kept = "Important details changed. Original kept.".into();
-    assert_eq!(last_word(&[(OpenRouter, busy), (Codex, kept)]), kept);
-}
-/// A state whose preferences go to a throwaway folder, never the real file.
+/// A state that starts fresh and keeps its settings and counts in a throwaway folder.
 pub(crate) fn scratch_state() -> (State, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let mut s = State::new();
-    s.settings = Preferences::default();
-    s.location = Some(dir.path().join("preferences.json"));
+    let s = State::open(Some(dir.path().to_path_buf()));
     (s, dir)
 }
 #[test]
@@ -682,49 +548,6 @@ fn an_update_nobody_asked_for_stays_quiet() {
         s.tick();
         assert_eq!(s.stage, Stage::Hidden);
     }
-}
-/// Checking one AI's key takes seconds; another AI's box opened meanwhile keeps what's typed.
-#[test]
-fn a_key_check_leaves_another_ais_box_alone() {
-    use ai::Kind::{Groq, Mistral, OpenAi};
-    let (mut s, _dir) = scratch_state();
-    s.settings.ais = [Groq, Mistral, OpenAi]
-        .map(|k| wheelai_core::Ai::new(k.id()))
-        .into();
-    let begin = |s: &mut State, kind| {
-        s.ask_key(kind);
-        let mine = Arc::new(());
-        s.key.check = Some(mine.clone());
-        mine
-    };
-    let account = || match ready("a", None) {
-        providers::Link::Ready(a) => Ok(a),
-        _ => unreachable!(),
-    };
-    let first = begin(&mut s, Groq);
-    s.ask_key(Mistral);
-    s.key.address = TextEdit::new("typed");
-    s.key_checked(Groq, &first, account());
-    assert!(matches!(s.link(Groq), providers::Link::Ready(_)));
-    assert_eq!(s.key.kind, Some(Mistral));
-    assert_eq!(s.key.address.text, "typed");
-    // A refusal doesn't show under the wrong AI either, nor end that one's own check.
-    let second = begin(&mut s, OpenAi);
-    s.key_checked(
-        Mistral,
-        &first,
-        Err(ai::Why::KeyRefused.say("Mistral's key was refused")),
-    );
-    assert!(s.key.error.is_none() && s.key.check.is_some());
-    s.key_checked(
-        OpenAi,
-        &second,
-        Err(ai::Why::KeyRefused.say("OpenAI's key was refused")),
-    );
-    assert!(s.key.error.is_some() && s.key.check.is_none());
-    let third = begin(&mut s, OpenAi);
-    s.key_checked(OpenAi, &third, account());
-    assert_eq!(s.key.kind, None);
 }
 /// Nothing tells anyone to press a shortcut that isn't there.
 #[test]

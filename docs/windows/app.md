@@ -166,7 +166,7 @@ lose:
 - So, as on macOS, when only an npm copy is found WheelAI shows "Install the signed Codex/Copilot…"
   install help (§12.4) and never runs it.
 
-**Authenticode check** (`trust.rs`), replacing `codesign`:
+**Authenticode check** (`wheelai-ai/src/win.rs`), replacing `codesign`:
 - `WinVerifyTrust` (WINTRUST_ACTION_GENERIC_VERIFY_V2, with revocation checking of the whole chain).
 - Then the leaf signer's subject must match the pinned publisher: for Codex, OpenAI's publisher
   name; for Copilot, GitHub's or Microsoft's **(verify the exact subjects on the release binaries)**.
@@ -183,7 +183,7 @@ lose:
 - **Copilot** keeps the same tested-version prefix check, and `version_note` explains it, on both
   systems. One tested line, not one per OS.
 
-### 12.3 Running them (`spawn.rs`)
+### 12.3 Running them (`wheelai-ai/src/session.rs` and `win.rs`)
 
 | Concern | macOS today | Windows |
 | --- | --- | --- |

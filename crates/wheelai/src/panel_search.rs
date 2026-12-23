@@ -73,6 +73,68 @@ impl Panel {
 fn row_key(id: &str) -> String {
     format!("found-{id}")
 }
+/// Action `i` of the library, as Search lists it.
+fn found_row(panel: &Panel, p: Paint, i: usize) -> El {
+    let (id, name, blurb) = &panel.library[i];
+    let on_wheel = panel.actions.iter().position(|a| a.0 == *id);
+    let run = id.clone();
+    let mut r = row()
+        .key(row_key(id))
+        .role("button")
+        .label(name.clone())
+        .focusable(true)
+        .h(ROW)
+        .px(10.)
+        .gap(10.)
+        .radius(8.)
+        .center_y()
+        .hover_fill(p.t.control_track)
+        .press_scale(0.98)
+        .on_press(move |p: &mut Panel| p.run(run.clone(), String::new()))
+        .child(icon(action_icon(id, &panel.own), 15.).color(p.t.text))
+        .child(
+            col()
+                .grow(1.)
+                .shrink()
+                .child(text(name.clone()).font(MEDIUM).color(p.t.text).truncate())
+                .child(
+                    text(blurb.clone())
+                        .font(SMALL)
+                        .color(p.t.text_secondary)
+                        .truncate(),
+                )
+                .a11y_hidden(),
+        );
+    // An action on the wheel shows its number there, so the next time takes one key.
+    if let Some(n) = on_wheel {
+        r = r.child(hint(p, &(n + 1).to_string()))
+    }
+    r
+}
+/// Offered when nothing has the name that was typed.
+fn create_row(p: Paint) -> El {
+    row()
+        .key("create")
+        .role("button")
+        .label("Create an action")
+        .focusable(true)
+        .h(32.)
+        .px(10.)
+        .gap(10.)
+        .radius(8.)
+        .center_y()
+        .hover_fill(p.t.control_track)
+        .press_scale(0.98)
+        .on_press(|p: &mut Panel| p.add())
+        .child(icon(&PLUS, 15.).color(p.t.text))
+        .child(
+            text("Create an action")
+                .font(MEDIUM)
+                .color(p.t.text)
+                .a11y_hidden(),
+        )
+        .child(el().grow(1.))
+}
 /// The search field and what it finds.
 pub fn view(panel: &Panel, p: Paint) -> El {
     let field = picker(panel, p, "search", "Search actions");
@@ -80,70 +142,15 @@ pub fn view(panel: &Panel, p: Paint) -> El {
     let at = panel.picked().min(found.len().saturating_sub(1));
     let mut rows = col().gap(GAP);
     for (k, &i) in found.iter().enumerate() {
-        let (id, name, blurb) = &panel.library[i];
-        let on_wheel = panel.actions.iter().position(|a| a.0 == *id);
-        let run = id.clone();
-        let mut r = row()
-            .key(row_key(id))
-            .role("button")
-            .label(name.clone())
-            .focusable(true)
-            .h(ROW)
-            .px(10.)
-            .gap(10.)
-            .radius(8.)
-            .center_y()
-            .hover_fill(p.t.control_track)
-            .press_scale(0.98)
-            .on_press(move |p: &mut Panel| p.run(run.clone(), String::new()))
-            .child(icon(action_icon(id, &panel.own), 15.).color(p.t.text))
-            .child(
-                col()
-                    .grow(1.)
-                    .shrink()
-                    .child(text(name.clone()).font(MEDIUM).color(p.t.text).truncate())
-                    .child(
-                        text(blurb.clone())
-                            .font(SMALL)
-                            .color(p.t.text_secondary)
-                            .truncate(),
-                    )
-                    .a11y_hidden(),
-            );
-        // An action on the wheel shows its number there, so the next time takes one key.
-        if let Some(n) = on_wheel {
-            r = r.child(hint(p, &(n + 1).to_string()))
-        }
-        rows = rows.child(p.at_row(r, k == at))
+        let row = found_row(panel, p, i);
+        rows = rows.child(p.at_row(row, k == at))
     }
     if found.is_empty() {
         let typed = panel.input.text.trim();
         let none = format!("No action called “{typed}”");
         rows = rows
             .child(row().h(32.).px(10.).center_y().child(hint(p, &none)))
-            .child(
-                row()
-                    .key("create")
-                    .role("button")
-                    .label("Create an action")
-                    .focusable(true)
-                    .h(32.)
-                    .px(10.)
-                    .gap(10.)
-                    .radius(8.)
-                    .center_y()
-                    .hover_fill(p.t.control_track)
-                    .press_scale(0.98)
-                    .on_press(|p: &mut Panel| p.add())
-                    .child(icon(&PLUS, 15.).color(p.t.text))
-                    .child(
-                        text("Create an action")
-                            .font(MEDIUM)
-                            .color(p.t.text)
-                            .a11y_hidden(),
-                    )
-                    .child(el().grow(1.)),
-            )
+            .child(create_row(p))
     }
     glass(p, col())
         .key("finder")

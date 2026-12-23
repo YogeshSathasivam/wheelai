@@ -63,6 +63,32 @@ pub struct Panel {
     /// The seconds of Undo left, on its button; `State::tick` counts them down.
     pub undo_left: Option<rune::LiveText>,
 }
+/// What the wheel and Search offer.
+pub(crate) struct Choices {
+    /// The wheel's actions, as id and name, and what each does.
+    actions: Vec<(String, String)>,
+    blurbs: Vec<String>,
+    /// Everything Search can find: every rewrite this build offers and the saved actions, as id,
+    /// name and what it does.
+    library: Vec<(String, String, String)>,
+}
+impl Choices {
+    pub(crate) fn of(p: &Preferences, blurb: impl Fn(&str) -> String) -> Self {
+        Self {
+            actions: p.wheel.iter().map(|id| (id.clone(), p.name(id))).collect(),
+            blurbs: p.wheel.iter().map(|id| blurb(id)).collect(),
+            library: p
+                .actions()
+                .into_iter()
+                .filter(|(id, _)| p.wheelable(id))
+                .map(|(id, name)| {
+                    let blurb = blurb(&id);
+                    (id, name, blurb)
+                })
+                .collect(),
+        }
+    }
+}
 impl Panel {
     pub fn new(app: AppHandle<State>, mode: Mode) -> Self {
         let panel = Self {
@@ -96,21 +122,7 @@ impl Panel {
             return self;
         };
         let p = Preferences::default();
-        self.actions = p.wheel.iter().map(|id| (id.clone(), p.name(id))).collect();
-        self.blurbs = p
-            .wheel
-            .iter()
-            .map(|id| crate::reaction::blurb(id, "", None))
-            .collect();
-        self.library = p
-            .actions()
-            .into_iter()
-            .filter(|(id, _)| p.wheelable(id))
-            .map(|(id, name)| {
-                let blurb = crate::reaction::blurb(&id, "", None);
-                (id, name, blurb)
-            })
-            .collect();
+        self.offer(Choices::of(&p, |id| crate::reaction::blurb(id, "", None)));
         self.list = mode == "list";
         // The smallest wheel: one action, then Add and Search. Search before typing lists the
         // actions off the wheel first, so its wheel leaves some off.
@@ -171,6 +183,12 @@ impl Panel {
             _ => Mode::Floating,
         };
         self
+    }
+    /// Takes what the wheel and Search offer.
+    pub(crate) fn offer(&mut self, c: Choices) {
+        self.actions = c.actions;
+        self.blurbs = c.blurbs;
+        self.library = c.library
     }
     /// The wheel's places: its actions, then Add, then Search.
     pub fn places(&self) -> usize {

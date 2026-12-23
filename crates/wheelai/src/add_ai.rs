@@ -196,7 +196,8 @@ pub fn section(s: &State, p: Paint) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::native_tests::{ready, scratch_state};
+    use crate::ai_tests::ready;
+    use crate::native_tests::scratch_state;
     use crate::providers::Link::Failed;
     use Kind::{Anthropic, AnthropicSignIn, Codex, Compatible, Copilot, Groq, OpenRouter};
 

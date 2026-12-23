@@ -518,7 +518,6 @@ pub fn session(s: &State, p: Paint) -> Option<El> {
         ))
     }
 }
-/// The Shortcuts page: every action's shortcut, grouped, with search and timing.
 /// Which of the page's groups an action is in: General, Quick actions or Saved actions.
 fn section(settings: &Preferences, id: &str) -> usize {
     match id {
@@ -527,38 +526,22 @@ fn section(settings: &Preferences, id: &str) -> usize {
         _ => 1,
     }
 }
-pub fn page(s: &State, p: Paint) -> Page {
-    let query = s.editor.search.text.trim().to_lowercase();
-    let mut groups: [Vec<El>; 3] = Default::default();
-    for (i, (id, name)) in s.settings.actions().into_iter().enumerate() {
-        if name.to_lowercase().contains(&query) {
-            groups[section(&s.settings, &id)].push(action_row(s, p, id, name))
-        }
-        // The floating button is the other way to open the wheel, so it sits under its shortcut.
-        if i == 0 && "floating button".contains(&query) {
-            groups[0].push(item(
-                p,
-                "Floating button",
-                "Appears next to selected text, and opens the wheel.",
-                switch(
-                    p,
-                    "Floating button",
-                    s.settings.floating,
-                    |s: &mut State| s.change(|p| p.floating = !p.floating),
-                ),
-            ))
-        }
-    }
-    let mut lists = vec![];
-    for (rows, title) in groups
-        .into_iter()
-        .zip(["General", "Quick actions", "Saved actions"])
-    {
-        if !rows.is_empty() {
-            lists.push(group(p, title, title, rows))
-        }
-    }
-    let footer = group(
+fn floating_row(s: &State, p: Paint) -> El {
+    item(
+        p,
+        "Floating button",
+        "Appears next to selected text, and opens the wheel.",
+        switch(
+            p,
+            "Floating button",
+            s.settings.floating,
+            |s: &mut State| s.change(|p| p.floating = !p.floating),
+        ),
+    )
+}
+/// How fast a double-press is, and the way back to the shortcuts WheelAI comes with.
+fn timing(s: &State, p: Paint) -> El {
+    group(
         p,
         "timing",
         "",
@@ -587,7 +570,30 @@ pub fn page(s: &State, p: Paint) -> Page {
                     })
                 })),
         ],
-    );
+    )
+}
+/// The Shortcuts page: every action's shortcut, grouped, with search and timing.
+pub fn page(s: &State, p: Paint) -> Page {
+    let query = s.editor.search.text.trim().to_lowercase();
+    let mut groups: [Vec<El>; 3] = Default::default();
+    for (i, (id, name)) in s.settings.actions().into_iter().enumerate() {
+        if name.to_lowercase().contains(&query) {
+            groups[section(&s.settings, &id)].push(action_row(s, p, id, name))
+        }
+        // The floating button is the other way to open the wheel, so it sits under its shortcut.
+        if i == 0 && "floating button".contains(&query) {
+            groups[0].push(floating_row(s, p))
+        }
+    }
+    let mut lists = vec![];
+    for (rows, title) in groups
+        .into_iter()
+        .zip(["General", "Quick actions", "Saved actions"])
+    {
+        if !rows.is_empty() {
+            lists.push(group(p, title, title, rows))
+        }
+    }
     let search = search(p, "search", &s.editor.search, "Search actions", |s| {
         &mut s.editor.search
     });
@@ -618,7 +624,7 @@ pub fn page(s: &State, p: Paint) -> Page {
     for list in lists {
         page = page.child(list)
     }
-    page.child(footer)
+    page.child(timing(s, p))
 }
 #[cfg(test)]
 mod tests {

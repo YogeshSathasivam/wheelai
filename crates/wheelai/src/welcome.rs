@@ -54,8 +54,8 @@ impl State {
             _ => false,
         }
     }
-    /// macOS no longer trusts this build: after an update or a reinstall, since a new build has
-    /// a new signature. Windows has no Accessibility switch to guide to.
+    /// macOS doesn't trust this build: Accessibility isn't on, or it was turned on for a build
+    /// signed differently. Windows has no Accessibility switch to guide to.
     pub fn needs_access(&self) -> bool {
         cfg!(target_os = "macos") && !self.trusted
     }
@@ -183,7 +183,7 @@ pub fn steps(s: &State, p: Paint) -> El {
             if done[0] {
                 "WheelAI can read and replace the text you select.".to_string()
             } else if s.asked_access {
-                // After an update the old entry stays switched on but no longer matches.
+                // The entry of a build signed differently stays switched on but doesn't match.
                 "Already on in the list? Select WheelAI, click −, then click Allow… again."
                     .to_string()
             } else {
@@ -346,8 +346,8 @@ fn step(p: Paint, i: usize, done: bool, next: bool, title: &str, detail: &str, a
         .child(action)
 }
 
-/// After setup, the way back when macOS stops trusting WheelAI. macOS keeps the old entry in the
-/// list, switched on, but it no longer matches, so it has to go before the new one works.
+/// After setup, the way back when macOS stops trusting WheelAI. For a build signed differently it
+/// keeps the old entry in the list, switched on but not matching, which has to go first.
 pub fn regrant(s: &State, p: Paint) -> El {
     let asked = s.asked_access;
     let (open, allow) = if asked {

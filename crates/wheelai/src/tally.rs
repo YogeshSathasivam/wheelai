@@ -56,10 +56,7 @@ fn ms(d: Duration) -> u64 {
 impl Tally {
     /// Reads the counts kept in `folder`; a preview reads nothing and never writes.
     pub fn load(folder: Option<PathBuf>) -> Self {
-        // Previews and tests never read or write the real counts.
-        let path = folder
-            .filter(|_| !snapshot() && !cfg!(test))
-            .map(|f| f.join("usage.json"));
+        let path = folder.filter(|_| !snapshot()).map(|f| f.join("usage.json"));
         let today = today();
         let (stats, unread) = match path.as_deref().map(|p| Stats::load(p, &today)) {
             Some(Ok(s)) => (s, None),

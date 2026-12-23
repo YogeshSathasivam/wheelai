@@ -1,7 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod about;
 mod action_form;
 mod add_ai;
 mod ai_page;
+#[cfg(test)]
+mod ai_tests;
 mod apps;
 mod beat;
 mod bubble;
@@ -11,6 +14,7 @@ mod history_page;
 mod icons;
 mod insights_apps;
 mod insights_page;
+mod insights_streak;
 mod install;
 mod login;
 mod logos;
@@ -184,10 +188,20 @@ struct State {
     /// Whether the Insights page lists every app.
     insights_all_apps: bool,
 }
+/// Where the settings are kept. Tests have none, so they never read or write the real ones.
+fn settings_folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    directories::ProjectDirs::from("app", "WheelAI", "WheelAI")
+        .map(|p| p.config_dir().to_path_buf())
+}
 impl State {
     fn new() -> Self {
-        let folder = directories::ProjectDirs::from("app", "WheelAI", "WheelAI")
-            .map(|p| p.config_dir().to_path_buf());
+        Self::open(settings_folder())
+    }
+    /// The state WheelAI starts in, with the settings and counts kept in `folder`.
+    fn open(folder: Option<PathBuf>) -> Self {
         let mut path = folder.as_ref().map(|f| f.join("preferences.json"));
         let mut status = String::new();
         let settings = path
@@ -459,29 +473,10 @@ fn first_window(work: Option<(f32, f32)>) -> (f32, f32) {
 fn min_window(work: Option<(f32, f32)>) -> (f32, f32) {
     fit(SMALLEST, work)
 }
-fn main() {
-    // Setup and uninstall end here; Settings ▸ Apps runs `wheelai.exe --uninstall`.
-    #[cfg(windows)]
-    if !snapshot() {
-        setup::run()
-    }
-    // A second launch brings the running WheelAI forward instead (`on_reopen`). macOS keeps
-    // its one copy through Launch Services.
-    #[cfg(windows)]
-    if !snapshot() && !rune::single_instance(setup::APP_ID) {
-        return;
-    }
-    // The window, the taskbar and Alt+Tab show the icon build.rs embeds (resource 1).
-    #[cfg(windows)]
-    rune::set_app_icon_resource(1);
-    let mut state = State::new();
-    // After a restart WheelAI is as it was: still paused, its window still closed.
-    let closed = !snapshot() && state.read_note();
-    // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again, as it
-    // does after every update: then the window opens with the steps.
-    let quiet = state.settings.onboarding_done && !state.needs_access();
+/// The main window, and what closing it, quitting and opening WheelAI again do.
+fn window() -> App<State> {
     let work = wheelai_platform::work_area();
-    let mut app = App::new(AppSpec {
+    App::new(AppSpec {
         scenes: scenes::SCENES,
         min_size: Some(min_window(work)),
         ..AppSpec::new("WheelAI", first_window(work), State::new, views::view)
@@ -516,7 +511,30 @@ fn main() {
             s.show()
         }
         true
-    });
+    })
+}
+fn main() {
+    // Setup and uninstall end here; Settings ▸ Apps runs `wheelai.exe --uninstall`.
+    #[cfg(windows)]
+    if !snapshot() {
+        setup::run()
+    }
+    // A second launch brings the running WheelAI forward instead (`on_reopen`). macOS keeps
+    // its one copy through Launch Services.
+    #[cfg(windows)]
+    if !snapshot() && !rune::single_instance(setup::APP_ID) {
+        return;
+    }
+    // The window, the taskbar and Alt+Tab show the icon build.rs embeds (resource 1).
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
+    let mut state = State::new();
+    // After a restart WheelAI is as it was: still paused, its window still closed.
+    let closed = !snapshot() && state.read_note();
+    // After setup WheelAI starts in the menu bar, unless macOS wants Accessibility again: then
+    // the window opens with the steps.
+    let quiet = state.settings.onboarding_done && !state.needs_access();
+    let mut app = window();
     let h = app.handle();
     h.set_color_scheme(ui::scheme(&state.settings.appearance));
     let overlays = bubble::overlays(&mut app, &h);
@@ -555,18 +573,22 @@ fn main() {
             s.show()
         }
     });
-    let trust = h.clone();
-    let updates = h.clone();
     #[cfg(windows)]
     if !snapshot() {
         shortcuts::keep_armed(h.clone())
     }
-    // Look for a new release shortly after launch, then every few hours.
+    keep_updated(h.clone());
+    keep_ticking(h.clone());
+    watch_access(h);
+    app.run();
+}
+/// Looks for a new release shortly after launch, then every few hours.
+fn keep_updated(h: AppHandle<State>) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));
         update::tidy();
         loop {
-            updates.update(|s, _| {
+            h.update(|s, _| {
                 if s.settings.auto_update {
                     s.check_update(update::Ask::Timer)
                 }
@@ -574,6 +596,9 @@ fn main() {
             std::thread::sleep(update::EVERY);
         }
     });
+}
+/// Runs `State::tick` eight times a second for as long as WheelAI is open.
+fn keep_ticking(h: AppHandle<State>) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_millis(125));
@@ -587,12 +612,14 @@ fn main() {
             });
         }
     });
-    // Accessibility can be granted or revoked at any time in System Settings.
+}
+/// Accessibility can be granted or revoked at any time in System Settings.
+fn watch_access(h: AppHandle<State>) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let now = wheelai_platform::trusted();
-            trust.update_if(move |s, tx| {
+            h.update_if(move |s, tx| {
                 let changed = std::mem::replace(&mut s.trusted, now) != now;
                 if changed {
                     tx.animated()
@@ -601,5 +628,4 @@ fn main() {
             });
         }
     });
-    app.run();
 }

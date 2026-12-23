@@ -1,6 +1,6 @@
 //! The rewrite flow: capture, choose, rewrite, replace and undo.
 use super::*;
-use crate::panel::Mode;
+use crate::panel::{Choices, Mode};
 use std::sync::atomic::Ordering;
 use wheelai_core::{Edit, Outcome, Start};
 
@@ -40,6 +40,43 @@ pub enum Stage {
     Updating,
 }
 /// Actions allowed to drop details, as a summary does. They still cannot invent any.
+/// How asking the AIs went.
+#[derive(Default)]
+struct Asked {
+    /// The answer and the AI it's from.
+    answer: Option<(Edit, ai::Kind)>,
+    errors: Vec<(ai::Kind, ai::Fault)>,
+    /// Each AI tried, how it went and how long it took: numbers for the Insights page.
+    tries: Vec<(ai::Kind, Result<(), ai::Why>, u64)>,
+}
+/// Asks each AI in turn until one answers. Only an AI that never answered hands over to the
+/// next; a rejected answer is final.
+fn ask_each<M>(
+    route: &[(ai::Kind, M)],
+    ask: impl Fn(ai::Kind, &M) -> Result<Edit, ai::Fault>,
+) -> Asked {
+    let mut asked = Asked::default();
+    for (kind, model) in route {
+        let began = Instant::now();
+        let reply = ask(*kind, model);
+        let ms = began.elapsed().as_millis() as u64;
+        let how = reply.as_ref().map(|_| ()).map_err(|e| e.why);
+        asked.tries.push((*kind, how, ms));
+        match reply {
+            Ok(a) => {
+                asked.answer = Some((a, *kind));
+                break;
+            }
+            Err(e) => {
+                asked.errors.push((*kind, e));
+                if !e.why.handover() {
+                    break;
+                }
+            }
+        }
+    }
+    asked
+}
 impl State {
     pub fn display(&mut self, mode: Mode) {
         self.present(mode, false)
@@ -61,29 +98,7 @@ impl State {
         self.since = Instant::now();
         let keys = stage == Stage::Picking || hold;
         let input = matches!(mode, Mode::Input(_));
-        let actions = self
-            .settings
-            .wheel
-            .iter()
-            .map(|id| (id.clone(), self.settings.name(id)))
-            .collect();
-        let blurbs = self
-            .settings
-            .wheel
-            .iter()
-            .map(|id| self.blurb(id))
-            .collect();
-        // Everything Search can find: every rewrite this build offers and the saved actions.
-        let library: Vec<_> = self
-            .settings
-            .actions()
-            .into_iter()
-            .filter(|(id, _)| self.settings.wheelable(id))
-            .map(|(id, name)| {
-                let blurb = self.blurb(&id);
-                (id, name, blurb)
-            })
-            .collect();
+        let choices = Choices::of(&self.settings, |id| self.blurb(id));
         let own = crate::ui::own_icons(&self.settings);
         let list = self.settings.list;
         let appearance = self.settings.appearance.clone();
@@ -109,9 +124,7 @@ impl State {
                 panel.at = 0;
                 panel.turn = 0.;
             }
-            panel.actions = actions;
-            panel.blurbs = blurbs;
-            panel.library = library;
+            panel.offer(choices);
             panel.own = own;
             panel.phase = 0;
             panel.mode = mode;
@@ -286,22 +299,7 @@ impl State {
                 return self.message(e);
             }
         };
-        let language = if id == "translate" && !input.trim().is_empty() {
-            input.trim()
-        } else if id == "translate" {
-            self.settings.language.as_str()
-        } else {
-            ""
-        };
-        self.doing = (id.to_string(), language.to_string());
-        if id == "translate" && !input.trim().is_empty() {
-            let lang = input.trim().to_string();
-            let mut p = self.settings.clone();
-            p.used_language(&lang);
-            if p != self.settings {
-                let _ = self.commit(p);
-            }
-        }
+        self.note_doing(id, input.trim());
         let route = match self.route() {
             Ok(r) => r,
             Err(e) => {
@@ -333,65 +331,66 @@ impl State {
                     }
                 });
             }
-            let mut answer = None;
-            let mut errors = vec![];
-            // Each AI tried, how it went and how long it took: numbers for the Insights page.
-            let mut tries = vec![];
-            for (kind, model) in &route {
-                let asked = Instant::now();
-                let reply = ai::rewrite(
-                    *kind,
+            let asked = ask_each(&route, |kind, model| {
+                ai::rewrite(
+                    kind,
                     model,
                     &instruction,
                     &text,
                     rich.as_ref(),
                     shrink,
                     &token,
-                );
-                let ms = asked.elapsed().as_millis() as u64;
-                tries.push((*kind, reply.as_ref().map(|_| ()).map_err(|e| e.why), ms));
-                match reply {
-                    Ok(a) => {
-                        answer = Some((a, *kind));
-                        break;
-                    }
-                    Err(e) => {
-                        errors.push((*kind, e));
-                        // Only an AI that never answered hands over; a rejected answer is final.
-                        if !e.why.handover() {
-                            break;
-                        }
-                    }
-                }
-            }
-            let answer = answer.ok_or_else(|| providers::last_word(&errors));
-            h.update(move |s, _| {
-                for (kind, e) in errors.into_iter().filter(|(_, e)| e.why.handover()) {
-                    s.rest(kind, e.why)
-                }
-                s.count_ais(&tries);
-                if !s.running(&token) {
-                    return;
-                }
-                s.job = None;
-                match answer {
-                    // Say which AI stood in, so a backup at work is never a surprise.
-                    Ok((a, by)) => {
-                        let via = (s.preferred() != Some(by)).then_some(by);
-                        if rich.is_some() && a.html.is_none() {
-                            return s.unkept(a.text);
-                        }
-                        s.finish(a, via)
-                    }
-                    Err(e) => {
-                        s.count_failed(e.why);
-                        s.pending = None;
-                        s.local = None;
-                        s.failed(e)
-                    }
-                }
+                )
             });
+            let formatted = rich.is_some();
+            h.update(move |s, _| s.answered(asked, formatted, &token));
         });
+    }
+    /// Remembers what's running, to say what changed once it's done. A language typed for
+    /// Translate joins the recent ones.
+    fn note_doing(&mut self, id: &str, typed: &str) {
+        let language = match (id, typed) {
+            ("translate", "") => self.settings.language.clone(),
+            ("translate", typed) => typed.to_string(),
+            _ => String::new(),
+        };
+        self.doing = (id.to_string(), language);
+        if id == "translate" && !typed.is_empty() {
+            let mut p = self.settings.clone();
+            p.used_language(typed);
+            if p != self.settings {
+                let _ = self.commit(p);
+            }
+        }
+    }
+    /// What the AIs asked for the action `token` belongs to came back with. Unless it was
+    /// cancelled meanwhile, the answer goes in or the reason shows.
+    fn answered(&mut self, asked: Asked, formatted: bool, token: &Arc<AtomicBool>) {
+        let failed = asked
+            .answer
+            .is_none()
+            .then(|| providers::last_word(&asked.errors));
+        for (kind, e) in asked.errors.into_iter().filter(|(_, e)| e.why.handover()) {
+            self.rest(kind, e.why)
+        }
+        self.count_ais(&asked.tries);
+        if !self.running(token) {
+            return;
+        }
+        self.job = None;
+        if let Some((a, by)) = asked.answer {
+            if formatted && a.html.is_none() {
+                return self.unkept(a.text);
+            }
+            // Say which AI stood in, so a backup at work is never a surprise.
+            let via = (self.preferred() != Some(by)).then_some(by);
+            self.finish(a, via)
+        } else if let Some(e) = failed {
+            self.count_failed(e.why);
+            self.pending = None;
+            self.local = None;
+            self.failed(e)
+        }
     }
     /// Whether the action `token` belongs to is still the one under way.
     fn running(&self, token: &Arc<AtomicBool>) -> bool {
@@ -560,7 +559,18 @@ impl State {
             self.cancel();
             return true;
         }
-        // The busy capsule's words move on the longer an action takes.
+        self.move_words(shown);
+        if self.stop_if_changed() {
+            return true;
+        }
+        if self.stage == Stage::Hidden {
+            self.say_update()
+        }
+        self.watch_selection();
+        false
+    }
+    /// The busy capsule's words move on the longer an action takes, and Undo's count down.
+    fn move_words(&mut self, shown: Duration) {
         if self.stage == Stage::Busy {
             let phase = crate::reaction::busy_phase(shown.as_secs_f32());
             if phase != self.busy_phase
@@ -578,7 +588,10 @@ impl State {
             let rest = total.saturating_sub(shown).as_millis().div_ceil(1000) as u64;
             left.set(crate::status::undo_words(rest.max(1)));
         }
-        // Clicking elsewhere or editing the text closes the wheel; during a rewrite it cancels.
+    }
+    /// Clicking elsewhere or editing the text closes the wheel; during a rewrite it cancels.
+    /// Returns whether it did.
+    fn stop_if_changed(&mut self) -> bool {
         let stopped = self
             .pending
             .as_ref()
@@ -590,17 +603,16 @@ impl State {
                     (!t.current()).then_some("Text changed. Rewrite cancelled.")
                 }
             });
-        if let Some(why) = stopped {
-            let busy = self.stage == Stage::Busy;
-            self.cancel();
-            if busy {
-                self.message(why)
-            }
-            return true;
+        let Some(why) = stopped else { return false };
+        let busy = self.stage == Stage::Busy;
+        self.cancel();
+        if busy {
+            self.message(why)
         }
-        if self.stage == Stage::Hidden {
-            self.say_update()
-        }
+        true
+    }
+    /// Shows the floating button once a selection has stood still for the delay in Settings.
+    fn watch_selection(&mut self) {
         if self.paused
             || self.editor.busy()
             || !self.settings.floating
@@ -610,7 +622,7 @@ impl State {
                 Stage::Hidden | Stage::Floating | Stage::Updating
             )
         {
-            return false;
+            return;
         }
         let selection = if wheelai_platform::dragging() {
             None
@@ -631,6 +643,5 @@ impl State {
             self.display(Mode::Floating);
             self.floating_visible = true;
         }
-        false
     }
 }

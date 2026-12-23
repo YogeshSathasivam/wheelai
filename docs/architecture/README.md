@@ -86,7 +86,8 @@ costs (`Billing`), who sees the text and where to get a key. Adding an AI starts
 [CONTRIBUTING](../../CONTRIBUTING.md#adding-an-ai).
 
 **Apps.** `wheelai-ai` runs the providers' own signed command-line tools and never reads their
-credential files. `app.rs` finds each app again for every use and remembers its signature and
+credential files. `session.rs` runs one: its own process group (a Job Object on Windows), a
+cleared environment, a time limit, and an end to everything it started. `app.rs` finds each app again for every use and remembers its signature and
 version checks only for that build (its real path, size and dates), so an app that updates while
 WheelAI is open is checked again before it runs. A build with the wrong signature is remembered too, for ten minutes
 or until it changes, as checking one reads the whole file. An app that's gone or can't be used
@@ -198,11 +199,12 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | --- | --- |
 | `main.rs` | App state, startup and timers |
 | `scenes.rs` | The pages `--snap` can draw, each in a named state |
-| `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
+| `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs`, `about.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
 | `add_ai.rs` | Looking for the AIs this computer already has, and the AI page's Add an AI: search, those found here, then the rest by what they cost |
 | `history_page.rs` | The History page: results by day with Copy and Delete, search, the switch, how long they're kept, Clear and the warnings, and Home's note about it |
 | `history.rs` | Keeping results as actions end, and loading, saving, expiring and deleting `history.json` |
-| `insights_page.rs` | The Insights page: time saved, actions, words, the streak and its calendar (as many weeks as the window fits), each action and AI, how actions start, the old-way stepper, the switch and Clear |
+| `insights_page.rs` | The Insights page: time saved, actions, words, each action and AI, how actions start, the old-way stepper, the switch and Clear |
+| `insights_streak.rs` | The Insights page's streak and its calendar, with as many weeks as the window fits |
 | `insights_apps.rs` | The Insights page's What you rewrite (kinds of text, their colours and Try › tips) and Where you use it (apps with their icons), and Count which apps |
 | `tally.rs` | Counting usage as actions run, and loading and saving `usage.json` |
 | `prompts.rs` | Actions ▸ Library's prompt editor: the pen on each built-in action's row and the field that opens under it |
@@ -223,9 +225,12 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `tray.rs` | The menu-bar or tray icon's menu, what its items do, the switch that hides it, and whether the window opens at launch |
 | `logos.rs` | Each AI's own logo in its own colours, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and OpenRouter's brand page, with how to add one |
 | `icons.rs` | Every other icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
-| `ui.rs` | The palette, type scale and icons, and every shared control: buttons, text boxes, links and dialogs |
+| `ui.rs` | The type scale and every shared control: buttons, text boxes, links and rows |
+| `ui/paint.rs` | The palette, in light and dark |
+| `ui/action_icons.rs`, `ui/dialog.rs` | Which icon each action shows; dialogs |
 | `ui/contrast.rs` | On Windows, the contrast-theme and Transparency-off palette (`for_system`), and how switches, choices, fields and list rows are drawn there |
-| `mascot.rs` | Orbit, the mascot: drawn from vector parts, its moods, celebrations and their motion |
+| `mascot.rs` | Orbit, the mascot: its colours, moods and celebrations, and putting it together |
+| `mascot/art.rs`, `mascot/moves.rs` | Orbit's vector parts; the beats and springs it moves by |
 | `beat.rs` | When Orbit blinks and its marks stir, so the window rests in between |
 | `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
 | `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed. Turned on at the end of the first run (`State::start_at_login`), unless it was switched off by then |

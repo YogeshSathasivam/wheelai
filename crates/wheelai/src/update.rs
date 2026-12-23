@@ -2,13 +2,12 @@
 //! the macOS zip, verifies its SHA-256, bundle ID, version and code signature, swaps it in place
 //! of the installed app and restarts once nobody would notice (`update/restart.rs`). Windows
 //! stages and verifies its zip the same way and installs it on restart or quit
-//! (`update/win.rs`). Development builds only show their version. Every step fails closed: anything unexpected leaves the installed app alone.
+//! (`update/win.rs`). Development builds only show their version. Every step fails closed:
+//! anything unexpected leaves the installed app alone.
 use super::*;
 use crate::workflow::Stage;
 use std::sync::atomic::Ordering;
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 mod progress;
-#[cfg(any(target_os = "macos", windows))]
 mod release;
 mod restart;
 #[cfg(windows)]
@@ -19,7 +18,6 @@ use release::{DAMAGED, DOWNLOAD, FOLDER, FOREIGN, Release, Source, UNSIGNED, int
 use std::{path::Path, process::Command};
 
 /// The GitHub repository releases come from.
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub const REPO: &str = "YogeshSathasivam/wheelai";
 /// WheelAI's website, linked from About and the Windows Settings ▸ Apps entry.
 pub const WEBSITE: &str = "https://wheelai.yogeshdesign.com/";
@@ -234,12 +232,9 @@ fn supported() -> bool {
     return RELEASED && bundle().is_some();
     #[cfg(windows)]
     return RELEASED && login::installed();
-    #[cfg(not(any(target_os = "macos", windows)))]
-    false
 }
 /// Raised as WheelAI quits: a download stops, and an update not in place yet is given up.
 static QUITTING: AtomicBool = AtomicBool::new(false);
-#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 fn quitting() -> bool {
     QUITTING.load(Ordering::Acquire)
 }
@@ -290,10 +285,6 @@ pub fn tidy() {
 #[cfg(windows)]
 fn run(tell: &dyn Fn(Update)) -> Result<Option<String>, &'static str> {
     win::run(tell)
-}
-#[cfg(not(any(target_os = "macos", windows)))]
-fn run(_: &dyn Fn(Update)) -> Result<Option<String>, &'static str> {
-    Err("Automatic updates aren't available on this system yet.")
 }
 
 /// The installed `WheelAI.app` this process runs from.

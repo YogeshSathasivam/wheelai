@@ -92,11 +92,26 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
     } else {
         rune::Color::TRANSPARENT
     });
-    let brand = line()
+    col()
+        .w(SIDE_W)
+        .h_full()
+        .px(SIDE_PAD)
+        .pt(top)
+        .pb(12.)
+        .gap(18.)
+        .fill(p.side)
+        .child(brand(s, p))
+        .child(items)
+        .child(el().grow(1.))
+        .child(about)
+        .child(pause_row(s, p))
+}
+/// The logo and name. The logo is a live Orbit: it thinks while an action runs, celebrates when
+/// it lands, sleeps while paused and answers a tap.
+fn brand(s: &State, p: Paint) -> El {
+    line()
         .gap(12.)
         .px(4.)
-        // The logo is a live Orbit: it thinks while an action runs, celebrates when it lands,
-        // sleeps while paused and answers a tap.
         .child(tips::tappable(
             orbit(40., sidebar_mood(s))
                 .square()
@@ -108,14 +123,16 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
                 .boop(s.boops)
                 .el(),
         ))
-        .child(text("WheelAI").font(HEADLINE).color(p.t.text));
-    // Whether WheelAI is listening, and one icon to pause or resume it, named by its tooltip.
+        .child(text("WheelAI").font(HEADLINE).color(p.t.text))
+}
+/// Whether WheelAI is listening, and one icon to pause or resume it, named by its tooltip.
+fn pause_row(s: &State, p: Paint) -> El {
     let (glyph, tip) = if s.paused {
         (&PLAY, "Resume WheelAI")
     } else {
         (&PAUSE, "Pause WheelAI: shortcuts stop until you resume")
     };
-    let pause = row()
+    row()
         .key("pause")
         .h(NAV_H)
         .pl(11.)
@@ -139,20 +156,7 @@ fn nav(s: &State, p: Paint, top: f32) -> El {
                 .key(if s.paused { "resume" } else { "pause" })
                 .label(if s.paused { "Resume" } else { "Pause" })
                 .transition(pop()),
-        );
-    col()
-        .w(SIDE_W)
-        .h_full()
-        .px(SIDE_PAD)
-        .pt(top)
-        .pb(12.)
-        .gap(18.)
-        .fill(p.side)
-        .child(brand)
-        .child(items)
-        .child(el().grow(1.))
-        .child(about)
-        .child(pause)
+        )
 }
 fn toast(s: &State, p: Paint) -> El {
     let bar = row().h(40.).w_full().center();
@@ -192,7 +196,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         ),
         Tab::Shortcuts => ("Shortcuts", shortcuts::page(s, p)),
         Tab::Settings => ("Settings", settings(s, p)),
-        Tab::About => ("About", about(s, p)),
+        Tab::About => ("About", about::page(s, p)),
     };
     // Every section is keyed by the page and the window's visit, so switching page or bringing
     // the window forward plays the cascade: the title, then each section a beat after it.
@@ -320,9 +324,50 @@ fn pick_step(s: &State, p: Paint) -> El {
     }
 }
 fn home(s: &State, p: Paint) -> Page {
-    let trusted = s.trusted;
-    // Windows asks no permission, so the row there is the shortcut that starts everything.
-    let access = if cfg!(windows) {
+    let mut view = Page::new();
+    if let Some(row) = update_news(s, p) {
+        view = view.child(row)
+    }
+    // The first run walks through setup; after it, Home shows how WheelAI is doing.
+    if !s.settings.onboarding_done {
+        return view
+            .child(welcome::hero(s, p))
+            .child(welcome::steps(s, p))
+            .child(try_it(s, p))
+            .child(welcome::footer(s, p));
+    }
+    let tip = if s.needs_access() {
+        welcome::regrant(s, p)
+    } else {
+        tips::tip(s, p)
+    };
+    // A missing or signed-out AI gets the way to fix it, as the overlay's messages do.
+    let ai = if providers::stuck(s) {
+        line()
+            .gap(10.)
+            .child(providers::summary(s, p))
+            .child(button(p, "Open AI settings", |s: &mut State| s.go(Tab::Ai)))
+    } else {
+        providers::summary(s, p)
+    };
+    view.child(tips::greeting(s, p, orbit_mood(s)))
+        .child(tip)
+        .children(history_page::news(s, p))
+        .child(try_it(s, p))
+        .child(group(
+            p,
+            "status",
+            "Status",
+            [
+                item(p, "AI", "Rewrites the text you select.", ai),
+                access(s, p),
+            ],
+        ))
+}
+/// Whether WheelAI can reach other apps' text. Windows asks no permission, so the row there is
+/// the shortcut that starts everything.
+fn access(s: &State, p: Paint) -> El {
+    if cfg!(windows) {
         let set = s
             .settings
             .bindings
@@ -350,22 +395,40 @@ fn home(s: &State, p: Paint) -> Page {
             p,
             "Accessibility",
             "Needed to read and replace selected text.",
-            if trusted {
+            if s.trusted {
                 status(p, "Allowed", p.good)
             } else {
                 button(p, "Allow…", State::ask_trust)
             },
         )
-    };
-    // A missing or signed-out AI gets the way to fix it, as the overlay's messages do.
-    let ai = if providers::stuck(s) {
+    }
+}
+/// That an update is ready, or has just gone in.
+fn update_news(s: &State, p: Paint) -> Option<El> {
+    if let update::Update::Ready(v) = &s.update {
+        return Some(group(
+            p,
+            "update",
+            "",
+            [item(
+                p,
+                format!("WheelAI {v} is ready"),
+                s.update_starts(),
+                primary(p, "Restart", State::restart),
+            )],
+        ));
+    }
+    s.updated.then(|| {
         line()
-            .gap(10.)
-            .child(providers::summary(s, p))
-            .child(button(p, "Open AI settings", |s: &mut State| s.go(Tab::Ai)))
-    } else {
-        providers::summary(s, p)
-    };
+            .key("updated")
+            .gap(8.)
+            .child(icon(&CHECK, 15.).color(p.good))
+            .child(note(p, format!("Updated to WheelAI {}", update::VERSION)))
+    })
+}
+/// A box to try WheelAI in, with a short walkthrough: select, act, undo, and what happens with
+/// nothing selected.
+fn try_it(s: &State, p: Paint) -> El {
     let scratch = text_input(&s.scratch, BODY.lh(20.))
         .key("scratch")
         .label("Try it")
@@ -377,29 +440,6 @@ fn home(s: &State, p: Paint) -> Page {
         .border(1., p.t.card_border)
         .focus_border(p.accent)
         .on_edit(|s: &mut State| &mut s.scratch);
-    let mut view = Page::new();
-    if let update::Update::Ready(v) = &s.update {
-        view = view.child(group(
-            p,
-            "update",
-            "",
-            [item(
-                p,
-                format!("WheelAI {v} is ready"),
-                s.update_starts(),
-                primary(p, "Restart", State::restart),
-            )],
-        ))
-    } else if s.updated {
-        view = view.child(
-            line()
-                .key("updated")
-                .gap(8.)
-                .child(icon(&CHECK, 15.).color(p.good))
-                .child(note(p, format!("Updated to WheelAI {}", update::VERSION))),
-        )
-    }
-    // A short walkthrough: select, act, undo, and what happens with nothing selected.
     let steps = col()
         .gap(4.)
         .child(note(p, "1. Select some of the text above."))
@@ -415,7 +455,7 @@ fn home(s: &State, p: Paint) -> Page {
             p,
             "Nothing selected? WheelAI tells you and changes nothing.",
         ));
-    let try_it = col()
+    col()
         .gap(8.)
         .child(
             row()
@@ -428,89 +468,11 @@ fn home(s: &State, p: Paint) -> Page {
                 })),
         )
         .child(scratch)
-        .child(steps);
-    // The first run walks through setup; after it, Home shows how WheelAI is doing.
-    if !s.settings.onboarding_done {
-        return view
-            .child(welcome::hero(s, p))
-            .child(welcome::steps(s, p))
-            .child(try_it)
-            .child(welcome::footer(s, p));
-    }
-    let tip = if s.needs_access() {
-        welcome::regrant(s, p)
-    } else {
-        tips::tip(s, p)
-    };
-    view.child(tips::greeting(s, p, orbit_mood(s)))
-        .child(tip)
-        .children(history_page::news(s, p))
-        .child(try_it)
-        .child(group(
-            p,
-            "status",
-            "Status",
-            [item(p, "AI", "Rewrites the text you select.", ai), access],
-        ))
+        .child(steps)
 }
 fn settings(s: &State, p: Paint) -> Page {
-    let ps = &s.settings;
-    let theme = ["System", "Light", "Dark"];
-    let at = theme.iter().position(|v| *v == ps.appearance).unwrap_or(0);
-    let moods = ["Lively", "Calm", "Minimal"];
-    let mood = moods.iter().position(|v| *v == ps.personality).unwrap_or(0);
-    let side = wheelai_core::SIDES.iter().position(|v| *v == ps.bubble);
-    let side = side.unwrap_or(0);
-    let how = [
-        "Celebrates each action and answers taps.",
-        "A gentle nod when an action lands.",
-        "Holds still and pages appear without sliding. Its face still reacts.",
-    ][mood];
     Page::new()
-        .child(group(
-            p,
-            "general",
-            "General",
-            [
-                item(
-                    p,
-                    "Appearance",
-                    "",
-                    segmented(p, "theme", &theme, at, |s: &mut State, v| {
-                        s.change(|p| p.appearance = v.into())
-                    }),
-                ),
-                item(
-                    p,
-                    "Orbit's animation",
-                    how,
-                    segmented(p, "personality", &moods, mood, |s: &mut State, v| {
-                        // The sidebar's Orbit shows off the new personality straight away.
-                        s.change(|p| p.personality = v.into());
-                        tips::show_off(s)
-                    }),
-                ),
-                item(
-                    p,
-                    "Orbit's bubble",
-                    "Where on the screen it shows. You can also drag it there.",
-                    segmented(p, "bubble", &wheelai_core::SIDES, side, State::choose_side),
-                ),
-                login::item_view(s, p),
-                tray::item_view(s, p),
-                item(
-                    p,
-                    "Undo available for",
-                    "",
-                    stepper(
-                        p,
-                        format!("{} s", ps.undo_seconds),
-                        |s: &mut State| s.change(|p| p.undo_seconds = (p.undo_seconds - 1).max(3)),
-                        |s: &mut State| s.change(|p| p.undo_seconds = (p.undo_seconds + 1).min(30)),
-                    ),
-                ),
-            ],
-        ))
+        .child(general(s, p))
         .child(group(
             p,
             "excluded",
@@ -541,6 +503,64 @@ fn settings(s: &State, p: Paint) -> Page {
             ],
         ))
 }
+fn general(s: &State, p: Paint) -> El {
+    let ps = &s.settings;
+    let theme = ["System", "Light", "Dark"];
+    let at = theme.iter().position(|v| *v == ps.appearance).unwrap_or(0);
+    let moods = ["Lively", "Calm", "Minimal"];
+    let mood = moods.iter().position(|v| *v == ps.personality).unwrap_or(0);
+    let side = wheelai_core::SIDES.iter().position(|v| *v == ps.bubble);
+    let side = side.unwrap_or(0);
+    let how = [
+        "Celebrates each action and answers taps.",
+        "A gentle nod when an action lands.",
+        "Holds still and pages appear without sliding. Its face still reacts.",
+    ][mood];
+    group(
+        p,
+        "general",
+        "General",
+        [
+            item(
+                p,
+                "Appearance",
+                "",
+                segmented(p, "theme", &theme, at, |s: &mut State, v| {
+                    s.change(|p| p.appearance = v.into())
+                }),
+            ),
+            item(
+                p,
+                "Orbit's animation",
+                how,
+                segmented(p, "personality", &moods, mood, |s: &mut State, v| {
+                    // The sidebar's Orbit shows off the new personality straight away.
+                    s.change(|p| p.personality = v.into());
+                    tips::show_off(s)
+                }),
+            ),
+            item(
+                p,
+                "Orbit's bubble",
+                "Where on the screen it shows. You can also drag it there.",
+                segmented(p, "bubble", &wheelai_core::SIDES, side, State::choose_side),
+            ),
+            login::item_view(s, p),
+            tray::item_view(s, p),
+            item(
+                p,
+                "Undo available for",
+                "",
+                stepper(
+                    p,
+                    format!("{} s", ps.undo_seconds),
+                    |s: &mut State| s.change(|p| p.undo_seconds = (p.undo_seconds - 1).max(3)),
+                    |s: &mut State| s.change(|p| p.undo_seconds = (p.undo_seconds + 1).min(30)),
+                ),
+            ),
+        ],
+    )
+}
 fn updates(s: &State, p: Paint) -> El {
     let action = match &s.update {
         update::Update::Unsupported => el(),
@@ -570,128 +590,4 @@ fn updates(s: &State, p: Paint) -> El {
         ))
     }
     group(p, "updates", "Updates", rows)
-}
-/// Who made WheelAI, with a link to the website.
-const AUTHOR: (&str, &str) = ("Yogesh", "https://yogeshdesign.com/");
-fn link(p: Paint, words: &str, url: &'static str, label: String) -> El {
-    text(words.to_string())
-        .font(SMALL)
-        .color(p.accent_text)
-        .href(url)
-        .label(label)
-        .help(url)
-}
-fn credit(p: Paint) -> El {
-    line()
-        .key("credit")
-        .gap(4.)
-        .mt(2.)
-        .child(note(p, "Written with ❤️ by"))
-        .child(link(
-            p,
-            AUTHOR.0,
-            AUTHOR.1,
-            format!("{}, {}", AUTHOR.0, AUTHOR.1),
-        ))
-}
-/// WheelAI's own website, shown by its address.
-fn website(p: Paint) -> El {
-    let shown = update::WEBSITE
-        .trim_start_matches("https://")
-        .trim_end_matches('/');
-    link(
-        p,
-        shown,
-        update::WEBSITE,
-        format!("WheelAI website, {shown}"),
-    )
-    .key("website")
-}
-fn about(s: &State, p: Paint) -> Page {
-    let (mood, cheer) = tips::boop(s.boops);
-    let said = tips::boop_words(s.boops).filter(|_| s.boop_at.is_some());
-    let mut who = col()
-        .gap(3.)
-        .child(text("WheelAI").font(HEADLINE).color(p.t.text))
-        .child(note(
-            p,
-            format!(
-                "Version {} · {}",
-                update::VERSION,
-                if update::RELEASED {
-                    "Open source, MIT License"
-                } else {
-                    "Development build"
-                }
-            ),
-        ))
-        .child(credit(p))
-        .child(website(p));
-    // A tapping milestone gets a word from Orbit.
-    if let Some(words) = said {
-        who = who.child(
-            text(words)
-                .key(format!("said-{}", s.boops))
-                .font(LABEL)
-                .color(p.accent_text)
-                .mt(4.)
-                .transition(pop()),
-        )
-    }
-    let kept = if s.settings.keep_history {
-        let days = history_page::days(s.settings.history_days);
-        item(
-            p,
-            format!("Results kept for {days}, on this computer only"),
-            "Copy or delete them on the History page, or turn it off there. No clipboard monitoring, keystroke logging or analytics.",
-            el(),
-        )
-    } else {
-        item(
-            p,
-            "Nothing kept",
-            "No history, clipboard monitoring, keystroke logging or analytics.",
-            el(),
-        )
-    };
-    Page::new()
-        .child(
-            line()
-                .gap(18.)
-                .child(tips::tappable(
-                    orbit(88., mood).square().cheer(cheer).boop(s.boops).el(),
-                ))
-                .child(who),
-        )
-        .child(group(
-            p,
-            "privacy",
-            "Privacy",
-            [
-                item(
-                    p,
-                    "Only what you select",
-                    "Text is read when you use a shortcut and sent to your chosen AI for that one rewrite.",
-                    el(),
-                ),
-                kept,
-                item(
-                    p,
-                    "Locked-down AI",
-                    "Every AI gets only the instruction and the selected text: no tools, web search or access to your files. Keys stay in your system's password store.",
-                    el(),
-                ),
-                item(p, "Password fields", "Never read.", el()),
-                item(
-                    p,
-                    "Update checks",
-                    "Ask GitHub for the latest release. Nothing about you or your text is sent.",
-                    el(),
-                ),
-            ],
-        ))
-        .child(note(
-            p,
-            "AI names and logos belong to their owners and only show which service you're using. WheelAI isn't affiliated with them.",
-        ))
 }
