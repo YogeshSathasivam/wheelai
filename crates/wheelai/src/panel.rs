@@ -26,6 +26,8 @@ pub enum Mode {
     Copied,
     /// A short message, and the step that solves it when there is one.
     Message(String, Option<Fix>),
+    /// An update on its way: how far it's got.
+    Updating(rune::LiveText),
 }
 pub struct Panel {
     pub app: AppHandle<State>,
@@ -152,6 +154,7 @@ impl Panel {
                 "Allow Accessibility for WheelAI in System Settings".into(),
                 Fix::of("Allow Accessibility"),
             ),
+            "update" => Mode::Updating(rune::LiveText::new("Downloading WheelAI 2.1.0… 45%")),
             "fix" => Mode::Message("Install the Codex CLI".into(), Fix::of("Install the Codex")),
             _ => Mode::Floating,
         };

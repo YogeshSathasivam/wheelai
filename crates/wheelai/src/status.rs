@@ -116,6 +116,15 @@ pub fn capsule(panel: &Panel, p: Paint) -> El {
             };
             pill(p, "message", mark, words(p, m), step)
         }
+        Mode::Updating(progress) => pill(
+            p,
+            "updating",
+            face(Mood::Thinking),
+            label(p, progress.get().to_string()).live_text_reflow(progress),
+            Some(small(p, "Hide", |p: &mut Panel| {
+                p.app.update(|s, _| s.hide_update())
+            })),
+        ),
         _ => el(),
     }
 }

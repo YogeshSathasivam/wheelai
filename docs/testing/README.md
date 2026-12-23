@@ -13,7 +13,14 @@ CI runs these on macOS and Windows for every pull request. The updater's test bu
 signed apps, publishes one as a local release and checks that a damaged download is refused and a
 good one is installed.
 
-Some tests are `#[ignore]` because they edit a real document. Open a TextEdit window, select some
+To watch the real updater fetch the latest release, with its progress, into a temporary folder on
+a Mac (your installed WheelAI isn't touched):
+
+```bash
+cargo test -p wheelai -- --ignored --nocapture installs_the_latest_release
+```
+
+Some other tests are `#[ignore]` because they edit a real document. Open a TextEdit window, select some
 text and run:
 
 ```bash
@@ -49,7 +56,7 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 | AI | `ai`; `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
 | Insights | `insights` (sample use); `insights-empty` (nothing counted yet); `insights-off` (counting switched off); `insights-apps` (every app listed and Code's Try › tip open); `insights-no-apps` (Count which apps off) |
 | Shortcuts | `shortcuts` |
-| Settings | `settings`; `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
+| Settings | `settings`; `updating` (an update partway through its download); `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
 | About | `about`; `boop` (Orbit's reply to the tenth tap) |
 
 The Library and most of the Insights page are below the fold: render the `prompt` and `insights` scenes
@@ -72,8 +79,8 @@ WHEELAI_CAPTURE=1 WHEELAI_PREVIEW=input target/debug/wheelai \
 `list`, `wheel-few` (one action, then Add and Search), `search` (Search with "pro" typed),
 `search-empty` (Search before typing, with three of the seven actions off the wheel), `busy`,
 `busy-long` (waiting a while), `done`, `done-fix`, `done-friendly`, `copy`, `failed`, `message`,
-`hint` and `access` (long messages, which wrap onto a second line) and `fix` (a message with a
-button). Any other name shows the floating button.
+`hint` and `access` (long messages, which wrap onto a second line), `fix` (a message with a
+button) and `update` (an update downloading). Any other name shows the floating button.
 
 ## Testing by hand
 
@@ -143,6 +150,11 @@ button). Any other name shows the floating button.
   the window, whether it was running or not. With **Open at login** on, log out and in: WheelAI
   runs and no window opens. Development builds answer **Check for Updates…** by saying they don't
   update themselves.
+- **An update's progress.** With a release build older than the latest release, click **Check for
+  Updates…** in the menu: the bubble says Checking, then Downloading with a rising percentage, then
+  Installing, and ends with **Restart**. **Hide** it, and the menu item brings it back. Run an
+  action meanwhile: its bubble comes first, and the progress returns afterwards. Settings ▸ Updates
+  shows the same words with a spinner.
 
 ### On Windows
 

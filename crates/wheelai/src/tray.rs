@@ -45,15 +45,16 @@ fn menu(paused: bool, update: &Update) -> Vec<TrayItem> {
     ]);
     // With an update waiting, the item on top does both jobs.
     if !matches!(update, Update::Ready(_)) {
-        items.push(if *update == Update::Checking {
-            TrayItem::Action {
-                id: "update".into(),
-                label: "Checking for Updates…".into(),
-                enabled: false,
-            }
-        } else {
-            TrayItem::action("update", "Check for Updates…")
-        });
+        // While one is under way, the item brings its progress back up.
+        items.push(TrayItem::action(
+            "update",
+            match update {
+                Update::Checking => "Checking for Updates…",
+                Update::Downloading(..) => "Downloading Update…",
+                Update::Installing(_) => "Installing Update…",
+                _ => "Check for Updates…",
+            },
+        ));
         items.push(TrayItem::action("restart", "Restart WheelAI"))
     }
     items.push(TrayItem::action("quit", "Quit WheelAI"));
@@ -141,7 +142,17 @@ mod tests {
             ]
         );
         assert!(words(true, Update::Idle).contains(&"Resume WheelAI".into()));
-        assert!(words(false, Update::Checking).contains(&"(Checking for Updates…)".into()));
+    }
+    #[test]
+    fn the_menu_says_what_an_update_is_doing_and_stays_clickable() {
+        let v = || "1.2.3".to_string();
+        for (update, label) in [
+            (Update::Checking, "Checking for Updates…"),
+            (Update::Downloading(v(), Some(45)), "Downloading Update…"),
+            (Update::Installing(v()), "Installing Update…"),
+        ] {
+            assert!(words(false, update).contains(&label.into()));
+        }
     }
     #[test]
     fn a_start_without_the_icon_always_shows_something() {

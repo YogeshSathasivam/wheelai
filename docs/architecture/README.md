@@ -179,7 +179,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `os.rs` | The words that differ between macOS and Windows: ⌘V or Ctrl+V, menu bar or taskbar corner, Terminal or PowerShell |
 | `login.rs` | Open at login: macOS Login Items, or the Windows Run key once WheelAI is installed |
 | `setup.rs` | Installing and uninstalling on Windows, through Rune's per-user installer |
-| `update.rs`, `update/win.rs` | Automatic updates from GitHub Releases, and the Windows half of them |
+| `update.rs`, `update/win.rs`, `update/progress.rs` | Automatic updates from GitHub Releases, the Windows half of them, and how far a download has got |
 
 ## Orbit
 
@@ -333,8 +333,9 @@ the AI) through `on_quit`.
 Either click on the icon opens its menu (`tray.rs`), which `State::update_menu` rebuilds when
 pausing or updates change: Pause or Resume, and Check for Updates and Restart, or Restart to
 Update in their place once one is ready. A check asked for there (`update::Ask::Menu`) answers in
-Orbit's message, so the window stays closed; it stays silent rather than cover the wheel, an
-action or its result. Restart uses Rune's `relaunch` unless an update is waiting on Windows or
+Orbit's message, so the window stays closed; it waits rather than cover the wheel, an action or its
+result (`State::say_update`, which `tick` tries again). Progress stays up until it's done or hidden,
+and the menu item stays clickable to bring it back. Restart uses Rune's `relaunch` unless an update is waiting on Windows or
 WheelAI runs from an app bundle on macOS, which `State::restart` reopens itself.
 
 Settings ▸ General can hide the icon (`Preferences::menu_icon`, left out of the file while on).
@@ -500,7 +501,9 @@ installed `.app` (or, on Windows, from `%LOCALAPPDATA%\Programs\WheelAI`). Every
 
 1. asks `api.github.com` for the latest release and compares versions;
 2. downloads `WheelAI-<version>-macos.zip` and its `.sha256`, only from this repository's release
-   URLs, into a temporary folder beside the app;
+   URLs, into a temporary folder beside the app. `curl` writes the file and `progress::watch`
+   compares its size with the one GitHub lists to report `Update::Downloading`'s percentage. It
+   gives up when the download stalls for 30 seconds or after 30 minutes;
 3. checks the SHA-256, the bundle ID and version in `Info.plist`, and `codesign --verify`. If the
    installed app is signed with a certificate, the update must meet the installed app's
    designated requirement;

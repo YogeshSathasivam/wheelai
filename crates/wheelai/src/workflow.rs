@@ -36,6 +36,8 @@ pub enum Stage {
     Note,
     /// A message with a step that solves it, shown long enough to take it.
     Fix,
+    /// An update on its way, shown until it's done or hidden.
+    Updating,
 }
 /// Actions allowed to drop details, as a summary does. They still cannot invent any.
 fn condense(id: &str) -> bool {
@@ -50,7 +52,6 @@ impl State {
     }
     /// Shows `mode`, taking the keyboard while the user picks, or when `hold`.
     fn present(&mut self, mode: Mode, hold: bool) {
-        let Some(overlay) = &self.overlay else { return };
         let stage = match mode {
             Mode::Floating => Stage::Floating,
             Mode::Wheel | Mode::Input(_) => Stage::Picking,
@@ -58,8 +59,13 @@ impl State {
             Mode::Done(..) => Stage::Done,
             Mode::Copy(_) | Mode::Failed(..) => Stage::Result,
             Mode::Message(_, Some(_)) => Stage::Fix,
+            Mode::Updating(_) => Stage::Updating,
             _ => Stage::Note,
         };
+        let fresh = self.stage == Stage::Hidden || stage == Stage::Floating;
+        self.stage = stage;
+        self.since = Instant::now();
+        let Some(overlay) = &self.overlay else { return };
         let keys = stage == Stage::Picking || hold;
         let input = matches!(mode, Mode::Input(_));
         let actions = self
@@ -98,7 +104,6 @@ impl State {
         let undo_left = matches!(mode, Mode::Done(..))
             .then(|| rune::LiveText::new(crate::status::undo_words(undo)));
         self.undo_left = undo_left.clone();
-        let fresh = self.stage == Stage::Hidden || stage == Stage::Floating;
         overlay.update(move |panel, tx| {
             tx.animated();
             if fresh {
@@ -138,8 +143,6 @@ impl State {
             overlay.release_keys();
             wheelai_platform::return_keys()
         }
-        self.stage = stage;
-        self.since = Instant::now();
     }
     /// What an action does, for the wheel: a saved action's instruction, or a built-in's rewritten
     /// prompt, so the tag never describes a prompt that's no longer used. Translate keeps naming
@@ -513,11 +516,17 @@ impl State {
             }
             return true;
         }
+        if self.stage == Stage::Hidden {
+            self.say_update()
+        }
         if self.paused
             || self.editor.busy()
             || !self.settings.floating
             || !self.settings.onboarding_done
-            || !matches!(self.stage, Stage::Hidden | Stage::Floating)
+            || !matches!(
+                self.stage,
+                Stage::Hidden | Stage::Floating | Stage::Updating
+            )
         {
             return false;
         }

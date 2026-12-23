@@ -496,3 +496,95 @@ fn orbit_rests_while_another_app_is_in_front() {
         assert!(s.beaten.elapsed() < Duration::from_secs(1));
     });
 }
+/// A state whose update was asked for from the menu and is downloading.
+fn downloading() -> (State, tempfile::TempDir) {
+    let (mut s, dir) = scratch_state();
+    s.settings.floating = false;
+    s.update = update::Update::Checking;
+    s.check_update(update::Ask::Menu);
+    assert_eq!(s.stage, workflow::Stage::Updating);
+    s.update_step(update::Update::Downloading("9.9.9".into(), Some(0)));
+    (s, dir)
+}
+#[test]
+fn an_update_shows_its_progress_until_it_is_ready() {
+    use update::Update;
+    use workflow::Stage;
+    let (mut s, _dir) = downloading();
+    s.update_step(Update::Downloading("9.9.9".into(), Some(45)));
+    let words = s.update_words.as_ref().unwrap().get();
+    assert_eq!(&*words, "Downloading WheelAI 9.9.9… 45%");
+    // It outlasts the seconds a message gets.
+    s.since = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+    s.tick();
+    assert_eq!(s.stage, Stage::Updating);
+    s.update_step(Update::Installing("9.9.9".into()));
+    assert_eq!(s.stage, Stage::Updating);
+    s.update_step(Update::Ready("9.9.9".into()));
+    assert_eq!(s.stage, Stage::Fix);
+}
+#[test]
+fn hidden_progress_stays_away_until_the_result_or_another_click() {
+    use update::Update;
+    use workflow::Stage;
+    let (mut s, _dir) = downloading();
+    s.hide_update();
+    s.tick();
+    s.update_step(Update::Installing("9.9.9".into()));
+    s.tick();
+    assert_eq!(s.stage, Stage::Hidden);
+    s.check_update(update::Ask::Menu);
+    assert_eq!(s.stage, Stage::Updating);
+    s.hide_update();
+    s.update_step(Update::Failed("No luck"));
+    assert_eq!(s.stage, Stage::Note);
+}
+#[test]
+fn an_update_waits_for_an_action_to_finish() {
+    use update::Update;
+    use workflow::Stage;
+    let (mut s, _dir) = downloading();
+    for busy in [Stage::Picking, Stage::Busy, Stage::Done, Stage::Result] {
+        s.stage = busy;
+        s.since = Instant::now();
+        s.update_step(Update::Downloading("9.9.9".into(), Some(50)));
+        s.update_step(Update::Installing("9.9.9".into()));
+        s.check_update(update::Ask::Menu);
+        s.tick();
+        assert_eq!(s.stage, busy);
+        s.hide();
+        s.tick();
+        assert_eq!(s.stage, Stage::Updating, "after {busy:?}");
+        s.update_step(Update::Downloading("9.9.9".into(), Some(50)));
+    }
+    // One that finished meanwhile says so afterwards, once.
+    s.stage = Stage::Busy;
+    s.update_step(Update::Ready("9.9.9".into()));
+    assert_eq!(s.stage, Stage::Busy);
+    s.hide();
+    s.tick();
+    assert_eq!(s.stage, Stage::Fix);
+    s.hide();
+    s.tick();
+    assert_eq!(s.stage, Stage::Hidden);
+}
+#[test]
+fn an_update_nobody_asked_for_stays_quiet() {
+    use update::{Ask, Update};
+    use workflow::Stage;
+    let (mut s, _dir) = scratch_state();
+    s.settings.floating = false;
+    for ask in [Ask::Timer, Ask::Settings] {
+        s.update = Update::Checking;
+        s.update_ask = ask;
+        s.stage = Stage::Note;
+        s.check_update(ask);
+        assert_eq!(s.stage, Stage::Note, "took a message's place");
+        s.stage = Stage::Hidden;
+        s.update_step(Update::Downloading("9.9.9".into(), None));
+        s.tick();
+        s.update_step(Update::Ready("9.9.9".into()));
+        s.tick();
+        assert_eq!(s.stage, Stage::Hidden);
+    }
+}

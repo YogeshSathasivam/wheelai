@@ -203,7 +203,8 @@ WheelAI can read your selection; WheelAI tells you when it's off.
 Release builds check GitHub every few hours, download a new version, verify it and install it
 over the old one. WheelAI then offers **Restart to Update** in the menu-bar menu (the taskbar
 corner on Windows) and on the Home page. Turn this off in **Settings ▸ Updates**. Check by hand
-there, or with **Check for Updates…** in the menu.
+there, or with **Check for Updates…** in the menu: both show the download's progress. **Hide** puts
+the menu's progress away while the download carries on, and clicking the menu item brings it back.
 
 Updates replace only the app: your preferences, edited prompts and insights are kept.
 

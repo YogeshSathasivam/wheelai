@@ -507,7 +507,7 @@ fn updates(s: &State, p: Paint) -> El {
     let action = match &s.update {
         update::Update::Unsupported => el(),
         update::Update::Ready(_) => primary(p, "Restart", State::restart),
-        update::Update::Checking => button(p, "Checking…", |_: &mut State| {}),
+        update if update.working() => spinner(p, 14.),
         _ => button(p, "Check now", |s: &mut State| {
             s.check_update(update::Ask::Settings)
         }),

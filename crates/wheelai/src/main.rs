@@ -84,6 +84,12 @@ struct State {
     update: update::Update,
     /// Who asked for the latest update check.
     update_ask: update::Ask,
+    /// Whether Orbit's message has yet to say how the update stands.
+    update_due: bool,
+    /// Whether the update's progress was hidden, until someone asks again.
+    update_hidden: bool,
+    /// The update's progress in Orbit's message, while it shows.
+    update_words: Option<rune::LiveText>,
     /// The icon beside the clock, unless it's hidden. Dropping it takes it away.
     tray: Option<Tray>,
     paused: bool,
@@ -194,6 +200,9 @@ impl State {
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
             update_ask: Default::default(),
+            update_due: false,
+            update_hidden: false,
+            update_words: None,
             update: if update::RELEASED {
                 update::Update::Idle
             } else {
@@ -560,6 +569,10 @@ const SCENES: &[Scene] = &[
     }),
     ("shortcuts", |s| s.tab = Tab::Shortcuts),
     ("settings", |s| s.tab = Tab::Settings),
+    ("updating", |s| {
+        s.tab = Tab::Settings;
+        s.update = update::Update::Downloading("2.1.0".into(), Some(45))
+    }),
     ("about", |s| s.tab = Tab::About),
     // Home once setup is done, and About at Orbit's tenth tap; neither is saved.
     ("ready", |s| {
