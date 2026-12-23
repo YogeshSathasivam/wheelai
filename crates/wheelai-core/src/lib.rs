@@ -54,15 +54,28 @@ const SHORTHAND: &[&str] = &[
     "b4", "2day", "2nite", "2morrow", "2moro", "gr8", "l8r", "l8", "w8", "m8", "str8", "4u", "2u",
     "4ever", "any1", "some1", "no1", "every1", "ne1", "sum1", "h8", "2gether", "f2f",
 ];
+/// The ends of a range such as "24-26", which may also be written "24 to 26". They must rise, so
+/// that "4-3", which could be a date or a score, stays one token.
+fn range(run: &str) -> Option<[&str; 2]> {
+    let (from, to) = run.split_once('-')?;
+    let number = |s: &str| s.parse::<u32>().ok();
+    (number(from)? < number(to)?).then_some([from, to])
+}
 /// Tokens a rewrite must not invent or lose: links, emails, mentions, numbers, placeholders, ids.
 fn protected(input: &str) -> std::collections::BTreeSet<String> {
     let mut found = std::collections::BTreeSet::new();
+    let mut keep = |run: String| match range(&run) {
+        Some(ends) => found.extend(ends.map(String::from)),
+        None => {
+            found.insert(run);
+        }
+    };
     for word in input
         .split_whitespace()
         .map(|t| t.trim_matches(|c: char| ".,!?;:()[]\"'’“”".contains(c)))
     {
         if word.contains("://") || word.contains('@') || word.contains('{') || word.contains('_') {
-            found.insert(word.to_string());
+            keep(word.to_string());
             continue;
         }
         if SHORTHAND.contains(&word.to_lowercase().as_str()) {
@@ -78,11 +91,11 @@ fn protected(input: &str) -> std::collections::BTreeSet<String> {
             if c.is_numeric() || joins {
                 run.push(*c)
             } else if !run.is_empty() {
-                found.insert(std::mem::take(&mut run));
+                keep(std::mem::take(&mut run));
             }
         }
         if !run.is_empty() {
-            found.insert(run);
+            keep(run);
         }
     }
     found

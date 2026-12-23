@@ -547,3 +547,20 @@ fn only_shorten_and_own_actions_may_leave_details_out() {
     }
     assert!(condenses("my-own"));
 }
+
+#[test]
+fn a_number_range_may_be_written_another_way_but_not_changed() {
+    let check = |a: &str, b: &str| validate_output(a, b, false).is_ok();
+    for same in [
+        "Closed 24\u{2013}26 Dec.",
+        "Closed from 24 to 26 Dec.",
+        "Closed 24-26 Dec.",
+    ] {
+        assert!(check("closed 24-26 Dec", same), "{same}");
+    }
+    assert!(!check("closed 24-26 Dec", "Closed 24-27 Dec."));
+    assert!(!check("closed 24-26 Dec", "Closed from 24 Dec."));
+    // Dates, scores and codes keep their form.
+    assert!(!check("due 2026-12-23", "Due 23-12-2026"));
+    assert!(!check("we won 4-3", "We won 3 to 4"));
+}
