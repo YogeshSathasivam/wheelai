@@ -474,10 +474,7 @@ fn languages(panel: &Panel, p: Paint) -> El {
         if recent && panel.input.text.trim().is_empty() {
             r = r.child(icon(&CLOCK, 12.).color(p.t.text_secondary))
         }
-        if i == at {
-            r = r.fill(p.t.control_track)
-        }
-        rows = rows.child(r)
+        rows = rows.child(p.at_row(r, i == at))
     }
     if choices.is_empty() {
         rows = rows.child(

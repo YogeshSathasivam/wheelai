@@ -2,7 +2,7 @@
 //! action's instruction changes; WheelAI's rules and its checks on every answer stay.
 use super::*;
 use crate::ui::*;
-use rune::{Color, El, Tx, col, el, row, text_input};
+use rune::{El, Tx, col, el, row, text_input};
 
 /// The pen that opens a built-in action's prompt, or closes it when it's open.
 pub fn pen(s: &State, p: Paint, id: &str, name: &str) -> El {
@@ -38,7 +38,7 @@ pub fn editor(s: &State, p: Paint, id: &str, name: &str) -> El {
         .min_h(72.)
         .radius(8.)
         .fill(p.t.control_track)
-        .border(1., Color::TRANSPARENT)
+        .border(1., p.edge())
         .focus_border(p.accent)
         // Return adds a line; ⌘Return or Ctrl+Enter saves, and Return still confirms an IME word.
         .return_inserts_newline(true)

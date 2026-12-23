@@ -138,7 +138,7 @@ fn tick(p: Paint, on: bool) -> El {
             .transition(pop())
             .child(icon(&CHECK, 12.).color(p.on_brand))
     } else {
-        b.border(1.5, p.t.control_off)
+        b.border(1.5, p.box_edge())
     }
 }
 

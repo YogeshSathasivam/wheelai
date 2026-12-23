@@ -204,6 +204,7 @@ pub fn steps(s: &State, p: Paint) -> El {
             ask(0, "Allow…", State::ask_trust),
         )
     };
+    let (verb, keys) = crate::views::opener(s, false);
     let rows = [
         first,
         ("Connect an AI", ai_detail, ai_action),
@@ -212,9 +213,12 @@ pub fn steps(s: &State, p: Paint) -> El {
             if done[2] {
                 "Nice. Undo is in the capsule if you change your mind.".to_string()
             } else {
-                "Select some of the sample below, then press".to_string()
+                format!("Select some of the sample below, then {verb}")
             },
-            keycaps(p, &crate::views::binding(s, "wheel")),
+            match keys {
+                Some(k) => keycaps(p, &k),
+                None => button(p, "Open Shortcuts", |s: &mut State| s.go(Tab::Shortcuts)),
+            },
         ),
     ];
     let rows = rows
@@ -282,6 +286,8 @@ fn shortcut_step(s: &State, p: Paint, done: bool, next: bool) -> (&'static str, 
             .any(|b| b.action == "wheel" && b.enabled && b.key == "ctrl+space");
     let detail = if done {
         "WheelAI hears it in any app."
+    } else if crate::views::binding(s, "wheel").is_none() {
+        "The wheel has none. Give it one to open it from any app."
     } else if clash {
         "Ctrl+Space also switches your input method."
     } else {
@@ -294,7 +300,10 @@ fn shortcut_step(s: &State, p: Paint, done: bool, next: bool) -> (&'static str, 
             button(p, name, f)
         }
     };
-    let action = if clash {
+    let keys = crate::views::binding(s, "wheel");
+    let action = if keys.is_none() {
+        ask("Open Shortcuts", |s| s.go(Tab::Shortcuts))
+    } else if clash {
         ask("Use Ctrl+Shift+Space", State::avoid_input_switch)
     } else {
         ask("Press it now", State::listen_for_shortcut)
@@ -304,7 +313,7 @@ fn shortcut_step(s: &State, p: Paint, done: bool, next: bool) -> (&'static str, 
         detail.to_string(),
         line()
             .gap(10.)
-            .child(keycaps(p, &crate::views::binding(s, "wheel")))
+            .children(crate::views::keys(p, keys))
             .child(action),
     )
 }

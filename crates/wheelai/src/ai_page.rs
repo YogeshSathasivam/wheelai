@@ -2,7 +2,7 @@
 use super::*;
 use crate::install::{instructions, setup, version_note};
 use crate::logos::logo;
-use crate::providers::{Link, ROW, cost_word};
+use crate::providers::{Link, cost_word};
 use crate::reorder::{List, Reorder};
 use crate::ui::*;
 use ai::{Account, Kind};
@@ -35,11 +35,11 @@ fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
         .radius(7.)
         .grow(1.)
         .fill(p.t.control_track)
-        .border(1., rune::Color::TRANSPARENT)
+        .border(1., p.edge())
         .focus_border(p.accent)
         .on_secret_edit(|s: &mut State| &mut s.key.input)
         .on_submit(move |s: &mut State, _: &mut Tx| save(s));
-    let act = if s.key.busy {
+    let act = if s.key.check.is_some() {
         spinner(p, 14.)
     } else {
         button(p, "Save", save)
@@ -264,10 +264,17 @@ pub fn page(s: &State, p: Paint) -> Page {
         .iter()
         .enumerate()
         .map(|(at, k)| {
-            let row = provider(s, p, *k, at, of);
+            let kind = *k;
+            // Measured for dragging past it; nothing drawn depends on it, so no view reruns.
+            let row = provider(s, p, kind, at, of).on_layout_tx(
+                move |s: &mut State, [_, _, _, h], tx: &mut Tx| {
+                    s.row_heights[kind.index()] = h;
+                    tx.live_only()
+                },
+            );
             match s.reorder {
                 Some(r) if Reorder::shown_at(s.reorder, List::Ais) == Some(at) => {
-                    crate::reorder::lifted(p, row, r, ROW)
+                    crate::reorder::lifted(p, row, r)
                 }
                 _ => row,
             }

@@ -56,6 +56,7 @@ pub const SCENES: &[Scene] = &[
             from: 0,
             to: 1,
             dy: 70.,
+            shift: 57.,
         })
     }),
     // Codex out of uses until later, with OpenRouter standing in.
@@ -148,6 +149,7 @@ pub const SCENES: &[Scene] = &[
             from: 0,
             to: 2,
             dy: 86.,
+            shift: 80.,
         });
     }),
     // The Create action dialog as the wheel's Add opens it, partly filled in.

@@ -178,7 +178,7 @@ pub fn dialog(s: &State, p: Paint) -> Option<El> {
         .min_h(96.)
         .radius(8.)
         .fill(p.t.control_track)
-        .border(1., Color::TRANSPARENT)
+        .border(1., p.edge())
         .focus_border(p.accent)
         // Return adds a line; ⌘Return or Ctrl+Enter saves, and Return still confirms an IME word.
         .return_inserts_newline(true)

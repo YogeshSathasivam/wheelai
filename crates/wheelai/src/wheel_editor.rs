@@ -124,7 +124,7 @@ fn list(s: &State, p: Paint, wheel: &[String]) -> El {
         let e = entry(s, p, id, (at, of), &own);
         rows = rows.child(match s.reorder {
             Some(r) if Reorder::shown_at(s.reorder, List::Wheel) == Some(at) => {
-                reorder::lifted(p, e, r, ROW)
+                reorder::lifted(p, e, r)
             }
             _ => e,
         })
@@ -253,7 +253,7 @@ impl State {
     /// Follows a drag on the handle of the wheel's action at place `at`.
     fn drag_wheel(&mut self, at: usize, d: &rune::Drag) -> bool {
         let of = self.settings.wheel.len();
-        let step = reorder::follow(&mut self.reorder, List::Wheel, at, of, ROW, d);
+        let step = reorder::follow(&mut self.reorder, List::Wheel, at, &vec![ROW; of], d);
         if let Some((from, to)) = step.landed {
             let id = self.settings.wheel[from].clone();
             self.edit_wheel(|p| {

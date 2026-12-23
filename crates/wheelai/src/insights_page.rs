@@ -178,6 +178,14 @@ fn tinted(p: Paint, value: String, what: &str, color: Color) -> El {
         .child(text(what.to_string()).font(SMALL).color(p.t.text_secondary))
 }
 
+/// A day before `now`, as people say it: by weekday within the week, else by its date.
+fn past_day(n: i64, now: i64) -> String {
+    if now - n < 7 {
+        return format!("on {}", DAYS[weekday(n) as usize]);
+    }
+    let (_, m, d) = civil(n);
+    format!("on {d} {}", MONTHS[m as usize - 1])
+}
 /// The run of days in three figures, then a calendar as wide as the card, shaded by actions used,
 /// with the busiest day and a key.
 fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
@@ -196,7 +204,7 @@ fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
     // Four steps against the busiest day: none, a few, some, many.
     let shade = |count: u32| {
         if count == 0 {
-            p.t.control_track
+            p.unused()
         } else {
             let step = (count * 3).div_ceil(most).clamp(1, 3) as f32;
             p.accent.alpha(0.25 + 0.25 * step)
@@ -234,7 +242,7 @@ fn streak(s: &State, p: Paint, today: &str, width: f32) -> El {
     let ended = (current == 0).then(|| match daily.iter().rposition(|n| *n > 0) {
         Some(i) => format!(
             "Your streak ended {}. Run an action today to start again.",
-            DAYS[weekday(first + i as i64) as usize]
+            past_day(first + i as i64, now)
         ),
         None => "Run an action today to start a streak.".into(),
     });
@@ -679,4 +687,18 @@ pub fn preview(s: &mut State) {
         }
     }
     s.tally.stats = st;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_old_streak_is_dated_not_just_named_by_weekday() {
+        let now = day_number("2026-12-23").unwrap();
+        let ended = |day: &str| past_day(day_number(day).unwrap(), now);
+        assert_eq!(ended("2026-12-21"), "on Monday");
+        assert_eq!(ended("2026-12-17"), "on Thursday");
+        assert_eq!(ended("2026-12-16"), "on 16 Dec");
+        assert_eq!(ended("2026-09-02"), "on 2 Sep");
+    }
 }

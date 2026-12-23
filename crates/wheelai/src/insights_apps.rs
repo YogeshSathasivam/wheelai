@@ -41,13 +41,13 @@ fn kind_icon(k: Kind) -> &'static rune::Icon {
 fn try_in(k: Kind) -> &'static str {
     let mac = cfg!(target_os = "macos");
     match k {
-        Kind::Prompts => "Select a prompt in ChatGPT or Claude, then press",
-        Kind::Messages => "Select a message in Slack or Teams, then press",
-        Kind::Emails if mac => "Select a reply in Mail or Outlook, then press",
-        Kind::Emails => "Select a reply in Outlook, then press",
-        Kind::Documents if mac => "Select a paragraph in Notes or Word, then press",
-        Kind::Documents => "Select a paragraph in Word or Notepad, then press",
-        Kind::Code => "Select a code comment or a commit message, then press",
+        Kind::Prompts => "Select a prompt in ChatGPT or Claude,",
+        Kind::Messages => "Select a message in Slack or Teams,",
+        Kind::Emails if mac => "Select a reply in Mail or Outlook,",
+        Kind::Emails => "Select a reply in Outlook,",
+        Kind::Documents if mac => "Select a paragraph in Notes or Word,",
+        Kind::Documents => "Select a paragraph in Word or Notepad,",
+        Kind::Code => "Select a code comment or a commit message,",
         Kind::Browser | Kind::Other => "",
     }
 }
@@ -139,6 +139,7 @@ pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
         }
         let mut tip = col().child(tries);
         if let Some(k) = s.insights_tip.filter(|k| untried.contains(k)) {
+            let (verb, caps) = views::opener(s, true);
             tip = tip.child(
                 row()
                     .px(14.)
@@ -151,8 +152,8 @@ pub fn kinds(s: &State, p: Paint, d: &Day) -> El {
                             .color(kind_colour(p, k))
                             .a11y_hidden(),
                     )
-                    .child(note(p, try_in(k)))
-                    .child(keycaps(p, &views::binding(s, "wheel"))),
+                    .child(note(p, format!("{} then {verb}", try_in(k))))
+                    .children(views::keys(p, caps)),
             )
         }
         rows.push(tip)
@@ -289,6 +290,6 @@ mod tests {
             Kind::ALL.iter().map(|k| kind_icon(*k).name).collect();
         assert_eq!(names.len(), Kind::ALL.len());
         assert!(try_in(Kind::Browser).is_empty() && try_in(Kind::Other).is_empty());
-        assert!(try_in(Kind::Emails).ends_with("then press"));
+        assert!(try_in(Kind::Emails).ends_with(','));
     }
 }

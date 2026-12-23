@@ -17,6 +17,31 @@ pub struct Reorder {
     pub from: usize,
     pub to: usize,
     pub dy: f32,
+    /// How far down the list `to` is from `from`: the heights of the rows between them.
+    pub shift: f32,
+}
+/// Where the row at `from` lands once dragged `dy`, and how far that is down the list. It passes
+/// a row once it's over half of that row, however tall each is.
+fn landing(rows: &[f32], from: usize, dy: f32) -> (usize, f32) {
+    let (mut to, mut shift) = (from, 0.);
+    if dy > 0. {
+        for h in rows.iter().skip(from + 1) {
+            if dy < shift + h / 2. {
+                break;
+            }
+            shift += h;
+            to += 1
+        }
+    } else {
+        for h in rows[..from.min(rows.len())].iter().rev() {
+            if -dy < h / 2. - shift {
+                break;
+            }
+            shift -= h;
+            to -= 1
+        }
+    }
+    (to, shift)
 }
 impl Reorder {
     /// The list as it would be if the row landed now.
@@ -39,13 +64,12 @@ pub struct Step {
     /// was cancelled (Esc, or the window losing the pointer) or ended where it began.
     pub landed: Option<(usize, usize)>,
 }
-/// Follows a drag on the handle of the row at place `at` of `of`, rows `row` points apart.
+/// Follows a drag on the handle of the row at place `at`, given how tall each row is.
 pub fn follow(
     slot: &mut Option<Reorder>,
     list: List,
     at: usize,
-    of: usize,
-    row: f32,
+    rows: &[f32],
     d: &rune::Drag,
 ) -> Step {
     let mut step = Step {
@@ -59,15 +83,14 @@ pub fn follow(
                 from: at,
                 to: at,
                 dy: 0.,
+                shift: 0.,
             })
         }
         rune::Phase::Move => {
             if let Some(r) = slot.as_mut().filter(|r| r.list == list) {
-                let to =
-                    (r.from as f32 + (d.dy / row).round()).clamp(0., of.saturating_sub(1) as f32);
-                step.reshaped = to as usize != r.to;
-                r.to = to as usize;
-                r.dy = d.dy;
+                let (to, shift) = landing(rows, r.from, d.dy);
+                step.reshaped = to != r.to;
+                (r.to, r.shift, r.dy) = (to, shift, d.dy);
             }
         }
         rune::Phase::Up => {
@@ -81,9 +104,9 @@ pub fn follow(
     step
 }
 /// The dragged row, lifted off the list: it follows the pointer while the rows it passes make
-/// way, `row` points apart.
-pub fn lifted(p: Paint, e: El, r: Reorder, row: f32) -> El {
-    e.offset(0., r.dy - (r.to as f32 - r.from as f32) * row)
+/// way.
+pub fn lifted(p: Paint, e: El, r: Reorder) -> El {
+    e.offset(0., r.dy - r.shift)
         .raise()
         .fill(p.t.card)
         .radius(10.)
@@ -147,6 +170,7 @@ mod tests {
                 from,
                 to,
                 dy: 0.,
+                shift: 0.,
             }
             .apply(&mut l);
             l
@@ -158,12 +182,30 @@ mod tests {
         assert_eq!(drop(7, 0), ['a', 'b', 'c', 'd']);
     }
     #[test]
+    fn a_row_passes_another_at_half_its_height() {
+        let even = [40.; 4];
+        assert_eq!(landing(&even, 1, 19.), (1, 0.));
+        assert_eq!(landing(&even, 1, 21.), (2, 40.));
+        assert_eq!(landing(&even, 1, 500.), (3, 80.));
+        assert_eq!(landing(&even, 1, -21.), (0, -40.));
+        assert_eq!(landing(&even, 1, -500.), (0, -40.));
+        // Past a tall row the dragged one stays under the pointer: offset by what it passed.
+        let tall = [57., 257., 57.];
+        assert_eq!(landing(&tall, 0, 100.), (0, 0.));
+        assert_eq!(landing(&tall, 0, 130.), (1, 257.));
+        assert_eq!(landing(&tall, 0, 290.), (2, 314.));
+        assert_eq!(landing(&tall, 2, -130.), (1, -257.));
+        // A list that got shorter while dragging.
+        assert_eq!(landing(&[], 2, -90.), (2, 0.));
+    }
+    #[test]
     fn a_drag_shows_only_in_its_own_list() {
         let r = Some(Reorder {
             list: List::Wheel,
             from: 1,
             to: 3,
             dy: 80.,
+            shift: 80.,
         });
         assert_eq!(Reorder::shown_at(r, List::Wheel), Some(3));
         assert_eq!(Reorder::shown_at(r, List::Ais), None);

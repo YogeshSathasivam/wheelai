@@ -250,13 +250,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::action_form::dialog(s, p))
         .children(history_page::warning(s, p))
 }
-pub fn binding(s: &State, action: &str) -> Vec<String> {
+/// An action's shortcut as keycaps, if it has one that's switched on.
+pub fn binding(s: &State, action: &str) -> Option<Vec<String>> {
     s.settings
         .bindings
         .iter()
         .find(|b| b.action == action && b.enabled)
         .map(|b| shortcuts::caps(&b.key))
-        .unwrap_or_else(|| vec!["Not set".into()])
+}
+/// How the wheel opens, to finish a sentence such as "Select some text, then": words, and the
+/// keys after them. `anywhere` is for text in other apps, where the floating button shows too.
+pub fn opener(s: &State, anywhere: bool) -> (&'static str, Option<Vec<String>>) {
+    match binding(s, "wheel") {
+        Some(keys) => ("press", Some(keys)),
+        None if anywhere && s.settings.floating => ("click the button beside it", None),
+        None => ("open the wheel, once you've given it a shortcut", None),
+    }
+}
+/// The keys `opener` or `binding` gave, or nothing.
+pub fn keys(p: Paint, keys: Option<Vec<String>>) -> Option<El> {
+    keys.map(|k| keycaps(p, &k))
 }
 /// The sidebar's Orbit: a tap's reply, else what WheelAI is doing right now. Unlike Home's, it
 /// doesn't fret about setup, which Home explains.
@@ -282,6 +295,30 @@ fn orbit_mood(s: &State) -> Mood {
         _ => Mood::Idle,
     }
 }
+/// The Try it walkthrough's second step, with whichever shortcuts are set.
+fn pick_step(s: &State, p: Paint) -> El {
+    let step = line().gap(6.);
+    match (binding(s, "wheel"), binding(s, "rephrase")) {
+        (Some(open), rephrase) => {
+            let step = step.child(note(p, "2. Press")).child(keycaps(p, &open));
+            match rephrase {
+                Some(k) => step
+                    .child(note(p, "and pick an action, or press"))
+                    .child(keycaps(p, &k))
+                    .child(note(p, "to rephrase.")),
+                None => step.child(note(p, "and pick an action.")),
+            }
+        }
+        (None, Some(k)) => step
+            .child(note(p, "2. Press"))
+            .child(keycaps(p, &k))
+            .child(note(p, "to rephrase.")),
+        (None, None) => step.child(note(
+            p,
+            "2. Press the shortcut you gave an action. The Shortcuts page sets one.",
+        )),
+    }
+}
 fn home(s: &State, p: Paint) -> Page {
     let trusted = s.trusted;
     // Windows asks no permission, so the row there is the shortcut that starts everything.
@@ -302,7 +339,10 @@ fn home(s: &State, p: Paint) -> Page {
             "Opens the action wheel in any app.",
             line()
                 .gap(10.)
-                .child(keycaps(p, &binding(s, "wheel")))
+                .child(match binding(s, "wheel") {
+                    Some(k) => keycaps(p, &k),
+                    None => note(p, "Not set"),
+                })
                 .child(control),
         )
     } else {
@@ -355,15 +395,7 @@ fn home(s: &State, p: Paint) -> Page {
     let steps = col()
         .gap(4.)
         .child(note(p, "1. Select some of the text above."))
-        .child(
-            line()
-                .gap(6.)
-                .child(note(p, "2. Press"))
-                .child(keycaps(p, &binding(s, "wheel")))
-                .child(note(p, "and pick an action, or press"))
-                .child(keycaps(p, &binding(s, "rephrase")))
-                .child(note(p, "to rephrase.")),
-        )
+        .child(pick_step(s, p))
         .child(note(
             p,
             format!(

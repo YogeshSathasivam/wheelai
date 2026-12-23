@@ -113,10 +113,7 @@ pub fn view(panel: &Panel, p: Paint) -> El {
         if let Some(n) = on_wheel {
             r = r.child(hint(p, &(n + 1).to_string()))
         }
-        if k == at {
-            r = r.fill(p.t.control_track)
-        }
-        rows = rows.child(r)
+        rows = rows.child(p.at_row(r, k == at))
     }
     if found.is_empty() {
         let typed = panel.input.text.trim();

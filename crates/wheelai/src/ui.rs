@@ -49,6 +49,9 @@ pub struct Paint {
     /// Whether the overlay's glass is drawn opaque: Windows' transparency effects are off, or a
     /// contrast theme is on.
     pub solid: bool,
+    /// Whether a Windows contrast theme is on: only its colours are used, and what a soft fill
+    /// shows elsewhere (a button's edge, the chosen one of several) is drawn plainly.
+    pub forced: bool,
 }
 /// The native look for an appearance setting. Set app-wide, it makes macOS draw its own parts
 /// (the overlay's frosted glass, menus, carets, text selection, window buttons) to match WheelAI's
@@ -110,50 +113,12 @@ pub fn paint(appearance: &str, system_dark: bool) -> Paint {
             oklcha(0.3, 0.04, INK_HUE, 0.04)
         },
         solid: false,
+        forced: false,
     }
 }
-/// On Windows, the system's colours in place of WheelAI's while a contrast theme is on, and an
-/// opaque overlay while transparency effects are off. Orbit keeps its own colours: it's an
-/// illustration. macOS draws its own accessibility looks, so nothing changes there.
-pub fn for_system<S>(mut p: Paint, cx: &rune::Cx<S>) -> Paint {
-    if !cfg!(windows) {
-        return p;
-    }
-    p.solid = cx.system_reduced_transparency();
-    match cx.system_contrast() {
-        Some(c) => contrast_theme(p, c),
-        None => p,
-    }
-}
-/// WheelAI's colours under a contrast theme: only the theme's own, each on the ground it's
-/// meant for. Warnings and errors keep their words and lose their colour.
-fn contrast_theme(mut p: Paint, c: rune::SystemContrast) -> Paint {
-    p.solid = true;
-    p.t.bg = c.window;
-    p.t.card = c.window;
-    p.side = c.window;
-    p.faint = c.window;
-    p.t.text = c.text;
-    p.t.text_secondary = c.text;
-    p.t.card_border = c.text;
-    p.t.separator = c.disabled;
-    p.t.control_track = c.button;
-    p.t.control_off = c.disabled;
-    p.t.indicator = c.highlight;
-    p.t.knob = c.highlight_text;
-    p.t.hover = c.highlight.alpha(0.25);
-    p.t.press = c.highlight.alpha(0.4);
-    p.accent = c.highlight;
-    p.accent_text = c.link;
-    p.brand = c.highlight;
-    p.on_brand = c.highlight_text;
-    p.good = c.highlight;
-    p.warn = c.text;
-    p.danger = c.text;
-    p
-}
-
+mod contrast;
 pub use crate::icons::*;
+pub use contrast::for_system;
 
 /// Saved actions' icons, by action id: the names `wheelai_core::ICONS` allows.
 pub type Own = Vec<(String, String)>;
@@ -302,7 +267,7 @@ fn quiet<M>(p: Paint, name: &str, f: impl IntoPressHandler<M>) -> El {
         .fill(p.t.control_track)
         .hover_fill(p.t.control_off)
         .focus_border(p.accent)
-        .border(1., Color::TRANSPARENT)
+        .border(1., p.edge())
 }
 /// A square icon button in the quiet style, with a tooltip. As tall as a text button, so it's easy to hit.
 pub fn quiet_tool<M>(p: Paint, i: &'static Icon, name: &str, f: impl IntoPressHandler<M>) -> El {
@@ -344,14 +309,16 @@ pub fn tool<M>(p: Paint, i: &'static Icon, name: &str, f: impl IntoPressHandler<
 pub fn switch<M>(p: Paint, name: &str, on: bool, f: impl IntoPressHandler<M>) -> El {
     let (w, h, k) = (32., 19., 15.);
     let inset = (h - k) / 2.;
-    el().role("switch")
+    let (track, knob, edge) = p.switch(on);
+    let s = el()
+        .role("switch")
         .label(name.to_string())
         .checked(on)
         .focusable(true)
         .focus_border(p.accent)
         .size(w, h)
         .radius(h / 2.)
-        .fill(if on { p.accent } else { p.t.control_off })
+        .fill(track)
         .motion(motion::SNAP)
         .on_press(f)
         .child(
@@ -359,9 +326,13 @@ pub fn switch<M>(p: Paint, name: &str, on: bool, f: impl IntoPressHandler<M>) ->
                 .size(k, k)
                 .absolute(if on { w - k - inset } else { inset }, inset)
                 .radius(k / 2.)
-                .fill(Color::WHITE)
+                .fill(knob)
                 .shadow(1., 2., p.t.knob_shadow),
-        )
+        );
+    match edge {
+        Some(c) => s.border(1., c),
+        None => s,
+    }
 }
 /// Mutually exclusive options with a sliding indicator.
 pub fn segmented<S: 'static>(
@@ -372,6 +343,7 @@ pub fn segmented<S: 'static>(
     f: fn(&mut S, &'static str),
 ) -> El {
     let (seg, h, pad) = (68., 26., 2.);
+    let (chosen, on_chosen) = p.chosen();
     let mut segs = row();
     for (i, name) in options.iter().copied().enumerate() {
         segs = segs.child(
@@ -387,7 +359,7 @@ pub fn segmented<S: 'static>(
                     text(name)
                         .font(LABEL)
                         .color(if i == current {
-                            p.t.text
+                            on_chosen
                         } else {
                             p.t.text_secondary
                         })
@@ -401,13 +373,14 @@ pub fn segmented<S: 'static>(
         .padding(pad)
         .radius(7.)
         .fill(p.t.control_track)
+        .border(p.rim(), p.edge())
         .motion(motion::SNAP)
         .child(
             el().key("indicator")
                 .size(seg, h - 2. * pad)
                 .absolute(pad + current as f32 * seg, pad)
                 .radius(5.)
-                .fill(if p.dark { p.t.control_off } else { p.t.card })
+                .fill(chosen)
                 .shadow(1., 2., p.t.shadow_soft)
                 .motion(ARRIVE),
         )
@@ -424,6 +397,7 @@ pub fn stepper<M1, M2>(
         .h(26.)
         .radius(7.)
         .fill(p.t.control_track)
+        .border(p.rim(), p.edge())
         .center_y()
         .child(tool(p, &MINUS, "Decrease", less))
         .child(
@@ -489,7 +463,7 @@ pub fn field(
         .py(6.)
         .radius(7.)
         .fill(p.t.control_track)
-        .border(1., Color::TRANSPARENT)
+        .border(1., p.edge())
         .focus_border(p.accent)
         .on_edit(edit)
 }
@@ -511,6 +485,7 @@ pub fn search(
         .radius(10.)
         .center_y()
         .fill(p.t.control_track)
+        .border(p.rim(), p.edge())
         .focus_within_ring(1.5, 0., p.accent)
         .child(icon(&SEARCH, 16.).color(p.t.text_secondary).a11y_hidden())
         .child(
@@ -680,67 +655,6 @@ pub(crate) mod tests {
                 / (luminance(t.text_secondary, t.card).min(track) + 0.05);
             if r < 4.5 {
                 failed.push(format!("secondary on track ({dark}): {r:.2}"))
-            }
-        }
-        assert!(failed.is_empty(), "{failed:#?}");
-    }
-    /// Windows 11's four contrast themes, from `C:\Windows\Resources\Ease of Access Themes`:
-    /// window, text, highlight, highlight text, disabled, button, button text, link.
-    const CONTRAST_THEMES: [&str; 4] = [
-        "Aquatic: 202020 FFFFFF 8EE3F0 263B50 A6A6A6 202020 FFFFFF 75E9FC",
-        "Desert: FFFAEF 3D3D3D 903909 FFF5E3 676767 FFFAEF 202020 1C5E75",
-        "Dusk: 2D3236 FFFFFF A1BFDE 212D3B A6A6A6 2D3236 B6F6F0 70EBDE",
-        "Night sky: 000000 FFFFFF D6B4FD 2B2B2B A6A6A6 000000 FFEE32 8080FF",
-    ];
-    /// Under a contrast theme every pairing WheelAI draws, solid glass included, is the theme's
-    /// own, whatever WheelAI's appearance setting is.
-    #[test]
-    fn contrast_themes_keep_wcag_contrast() {
-        let mut failed = vec![];
-        for row in CONTRAST_THEMES {
-            let (theme, hex) = row.split_once(": ").unwrap();
-            let hex: Vec<_> = hex.split(' ').collect();
-            let c = |i: usize| rune::Color::srgb(u32::from_str_radix(hex[i], 16).unwrap());
-            let c = rune::SystemContrast {
-                window: c(0),
-                text: c(1),
-                highlight: c(2),
-                highlight_text: c(3),
-                disabled: c(4),
-                button: c(5),
-                button_text: c(6),
-                link: c(7),
-            };
-            for appearance in ["Light", "Dark"] {
-                let p = super::contrast_theme(super::paint(appearance, false), c);
-                assert!(p.solid);
-                let t = p.t;
-                for (name, bg) in [("bg", t.bg), ("card", t.card), ("sidebar", p.side)] {
-                    for (what, fg, need) in [
-                        ("text", t.text, 4.5),
-                        ("secondary", t.text_secondary, 4.5),
-                        ("accent text", p.accent_text, 4.5),
-                        ("danger text", p.danger, 4.5),
-                        ("accent ring or icon", p.accent, 3.),
-                        ("status dot", p.good, 3.),
-                        ("warning dot", p.warn, 3.),
-                    ] {
-                        let r = contrast(fg, bg, bg);
-                        if r < need {
-                            failed.push(format!("{what} on {name} ({theme}, {appearance}): {r:.2}"))
-                        }
-                    }
-                }
-                for (what, fg, bg) in [
-                    ("on_brand on brand", p.on_brand, p.brand),
-                    ("knob on indicator", t.knob, t.indicator),
-                    ("secondary on track", t.text_secondary, t.control_track),
-                ] {
-                    let r = contrast(fg, bg, bg);
-                    if r < 4.5 {
-                        failed.push(format!("{what} ({theme}, {appearance}): {r:.2}"))
-                    }
-                }
             }
         }
         assert!(failed.is_empty(), "{failed:#?}");

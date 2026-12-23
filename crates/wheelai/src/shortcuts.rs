@@ -364,7 +364,7 @@ fn capture(s: &State, p: Paint, title: String, detail: &str, keys: El, actions: 
             el().absolute(0., 0.)
                 .size(64., 64.)
                 .radius(32.)
-                .border(1., p.t.control_off)
+                .border(1., p.box_edge())
                 .looping(LoopSpec::scale(1.4, 0., 0.9, 1.06)),
         )
         .child(icon(&KEYBOARD, 26.).color(p.t.text));
@@ -519,17 +519,20 @@ pub fn session(s: &State, p: Paint) -> Option<El> {
     }
 }
 /// The Shortcuts page: every action's shortcut, grouped, with search and timing.
+/// Which of the page's groups an action is in: General, Quick actions or Saved actions.
+fn section(settings: &Preferences, id: &str) -> usize {
+    match id {
+        "wheel" | "pause" => 0,
+        _ if settings.saved.iter().any(|a| a.id == id) => 2,
+        _ => 1,
+    }
+}
 pub fn page(s: &State, p: Paint) -> Page {
     let query = s.editor.search.text.trim().to_lowercase();
     let mut groups: [Vec<El>; 3] = Default::default();
     for (i, (id, name)) in s.settings.actions().into_iter().enumerate() {
         if name.to_lowercase().contains(&query) {
-            groups[match i {
-                0 | 1 => 0,
-                2..15 => 1,
-                _ => 2,
-            }]
-            .push(action_row(s, p, id, name))
+            groups[section(&s.settings, &id)].push(action_row(s, p, id, name))
         }
         // The floating button is the other way to open the wheel, so it sits under its shortcut.
         if i == 0 && "floating button".contains(&query) {
@@ -633,5 +636,29 @@ mod tests {
         assert_eq!(caps("double:right_shift").len(), 1);
         assert_eq!(caps("ctrl+space").len(), 2);
         assert_eq!(caps("ctrl+shift+space").len(), 3);
+    }
+    /// Saved actions come after the built-in ones, however many of those there are.
+    #[test]
+    fn every_saved_action_is_under_saved_actions() {
+        let mut settings = Preferences::default();
+        let built_in = settings.actions().len();
+        for n in 0..8 {
+            settings.saved.push(wheelai_core::Saved {
+                id: format!("saved-{n}"),
+                name: format!("Mine {n}"),
+                instruction: "Rewrite".into(),
+                enabled: true,
+                icon: String::new(),
+            })
+        }
+        let groups: Vec<_> = settings
+            .actions()
+            .iter()
+            .map(|(id, _)| section(&settings, id))
+            .collect();
+        assert_eq!(groups.len(), built_in + 8);
+        assert_eq!(groups.iter().filter(|g| **g == 0).count(), 2);
+        assert!(groups[built_in..].iter().all(|g| *g == 2));
+        assert!(groups[..built_in].iter().all(|g| *g < 2));
     }
 }

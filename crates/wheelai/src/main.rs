@@ -87,6 +87,8 @@ struct State {
     ai_search: TextEdit,
     /// The AI being dragged to a new place on the list.
     reorder: Option<reorder::Reorder>,
+    /// How tall each AI's row on the AI page is, for dragging one past another.
+    row_heights: [f32; ai::Kind::ALL.len()],
     /// The action whose row in Your wheel the pointer is over.
     wheel_at: Option<String>,
     login: login::Login,
@@ -210,6 +212,7 @@ impl State {
             links: std::array::from_fn(|_| providers::Link::Checking),
             resting: [None; ai::Kind::ALL.len()],
             reorder: None,
+            row_heights: [0.; ai::Kind::ALL.len()],
             wheel_at: None,
             key: providers::KeyEntry::default(),
             finding: vec![],

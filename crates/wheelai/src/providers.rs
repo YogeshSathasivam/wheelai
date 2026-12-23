@@ -21,10 +21,11 @@ pub struct KeyEntry {
     pub input: SecretInput,
     pub address: TextEdit,
     pub model: TextEdit,
-    pub busy: bool,
+    /// The check under way, if any: a box opened since is told apart from the one it began in.
+    pub check: Option<Arc<()>>,
     pub error: Option<&'static str>,
 }
-/// About one AI row with its hairline, the distance a drag travels to pass one place.
+/// About one AI row with its hairline, for a row whose height hasn't been measured yet.
 pub const ROW: f32 = 57.;
 impl State {
     pub fn link(&self, kind: Kind) -> &Link {
@@ -261,7 +262,7 @@ impl State {
     }
     /// Checks the pasted key with its provider and saves it when it works.
     pub fn save_ai_key(&mut self) {
-        let Some(kind) = self.key.kind.filter(|_| !self.key.busy) else {
+        let Some(kind) = self.key.kind.filter(|_| self.key.check.is_none()) else {
             return;
         };
         if self.key.input.is_empty() {
@@ -278,7 +279,8 @@ impl State {
         let key = self.key.input.take_secret();
         let address = self.key.address.text.clone();
         let model = self.key.model.text.clone();
-        self.key.busy = true;
+        let mine = Arc::new(());
+        self.key.check = Some(mine.clone());
         self.key.error = None;
         let h = self.handle();
         std::thread::spawn(move || {
@@ -287,16 +289,42 @@ impl State {
             drop(key);
             h.update(move |s, tx| {
                 tx.animated();
-                s.key.busy = false;
-                match result {
-                    Ok(a) => {
-                        s.key = KeyEntry::default();
-                        s.links[kind.index()] = Link::Ready(a)
-                    }
-                    Err(e) => s.key.error = Some(e),
-                }
+                s.key_checked(kind, &mine, result)
             });
         });
+    }
+    /// The provider has answered about `kind`'s key. The box is only touched if it's still the
+    /// one this check began in: another AI's may be open by now.
+    pub(crate) fn key_checked(
+        &mut self,
+        kind: Kind,
+        mine: &Arc<()>,
+        result: Result<Account, &'static str>,
+    ) {
+        let open = self
+            .key
+            .check
+            .as_ref()
+            .is_some_and(|c| Arc::ptr_eq(c, mine));
+        match result {
+            // Taken off the list meanwhile, it keeps no key.
+            Ok(_) if !self.listed().contains(&kind) => {
+                if let Err(e) = ai::forget(kind) {
+                    self.status = e.into()
+                }
+            }
+            Ok(a) => {
+                self.links[kind.index()] = Link::Ready(a);
+                if open {
+                    self.key = KeyEntry::default()
+                }
+            }
+            Err(e) if open => {
+                self.key.check = None;
+                self.key.error = Some(e)
+            }
+            Err(_) => {}
+        }
     }
     /// Moves an AI one place up or down the list.
     pub fn move_ai(&mut self, kind: Kind, up: bool) {
@@ -330,11 +358,20 @@ impl State {
             p.ais.insert(j, a)
         })
     }
+    /// How tall this AI's row is with its hairline: more than the others when it shows how to
+    /// install the app or a key box.
+    fn row_height(&self, kind: Kind) -> f32 {
+        match self.row_heights[kind.index()] {
+            h if h > 0. => h + 1.,
+            _ => ROW,
+        }
+    }
     /// Follows a drag on the handle of the AI at place `at`: the list makes way as it passes,
     /// and it lands on release. Says whether the list changed shape, so the rows slide.
     pub fn drag_ai(&mut self, at: usize, d: &rune::Drag) -> bool {
         let listed = self.listed();
-        let step = reorder::follow(&mut self.reorder, List::Ais, at, listed.len(), ROW, d);
+        let rows: Vec<f32> = listed.iter().map(|k| self.row_height(*k)).collect();
+        let step = reorder::follow(&mut self.reorder, List::Ais, at, &rows, d);
         if let Some((from, to)) = step.landed {
             self.move_ai_to(listed[from], to)
         }
@@ -384,7 +421,10 @@ pub fn preview(s: &mut State) {
                 label: "ChatGPT Plus".into(),
                 models: vec![
                     model("gpt-6.3-astra", "GPT-6.3-Astra", 3),
-                    model("gpt-6-luna", "GPT-6-Luna", 0),
+                    Model {
+                        fast: true,
+                        ..model("gpt-6-luna", "GPT-6-Luna", 0)
+                    },
                 ],
                 usage: Some(ai::Usage {
                     used: 66,

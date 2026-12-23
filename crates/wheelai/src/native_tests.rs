@@ -686,3 +686,55 @@ fn an_update_nobody_asked_for_stays_quiet() {
         assert_eq!(s.stage, Stage::Hidden);
     }
 }
+/// Checking one AI's key takes seconds; another AI's box opened meanwhile keeps what's typed.
+#[test]
+fn a_key_check_leaves_another_ais_box_alone() {
+    use ai::Kind::{Groq, Mistral, OpenAi};
+    let (mut s, _dir) = scratch_state();
+    s.settings.ais = [Groq, Mistral, OpenAi]
+        .map(|k| wheelai_core::Ai::new(k.id()))
+        .into();
+    let begin = |s: &mut State, kind| {
+        s.ask_key(kind);
+        let mine = Arc::new(());
+        s.key.check = Some(mine.clone());
+        mine
+    };
+    let account = || match ready("a", None) {
+        providers::Link::Ready(a) => Ok(a),
+        _ => unreachable!(),
+    };
+    let first = begin(&mut s, Groq);
+    s.ask_key(Mistral);
+    s.key.address = TextEdit::new("typed");
+    s.key_checked(Groq, &first, account());
+    assert!(matches!(s.link(Groq), providers::Link::Ready(_)));
+    assert_eq!(s.key.kind, Some(Mistral));
+    assert_eq!(s.key.address.text, "typed");
+    // A refusal doesn't show under the wrong AI either, nor end that one's own check.
+    let second = begin(&mut s, OpenAi);
+    s.key_checked(Mistral, &first, Err("Mistral's key was refused"));
+    assert!(s.key.error.is_none() && s.key.check.is_some());
+    s.key_checked(OpenAi, &second, Err("OpenAI's key was refused"));
+    assert!(s.key.error.is_some() && s.key.check.is_none());
+    let third = begin(&mut s, OpenAi);
+    s.key_checked(OpenAi, &third, account());
+    assert_eq!(s.key.kind, None);
+}
+/// Nothing tells anyone to press a shortcut that isn't there.
+#[test]
+fn words_about_the_wheel_follow_its_shortcut() {
+    let (mut s, _dir) = scratch_state();
+    assert_eq!(views::opener(&s, true).0, "press");
+    assert!(views::opener(&s, true).1.is_some());
+    s.settings.bindings.clear();
+    s.settings.floating = true;
+    assert_eq!(
+        views::opener(&s, true),
+        ("click the button beside it", None)
+    );
+    let (words, keys) = views::opener(&s, false);
+    assert!(words.starts_with("open the wheel") && keys.is_none());
+    s.settings.floating = false;
+    assert_eq!(views::opener(&s, true).0, words);
+}
