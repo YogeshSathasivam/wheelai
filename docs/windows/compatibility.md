@@ -130,6 +130,7 @@ puts that app under Other.
   hiding the tray icon (L21–L23).
 - The bubble in its own window at the bottom of the mouse's screen: above the taskbar, shown and
   auto-hidden, and that Undo, Cancel and Copy result leave typing in the person's app.
+- The bubble sliding in from the bottom or top and back, with and without Animation effects.
 - Dragging the bubble to the bottom, the top and another screen, also with the taskbar at the top:
   the outlines line up with where it lands, and the app below keeps the foreground.
 - An update's progress in the bubble, the tray menu and Settings.

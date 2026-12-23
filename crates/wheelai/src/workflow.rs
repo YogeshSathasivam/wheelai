@@ -106,8 +106,11 @@ impl State {
         let Some(overlay) = self.hand_over(before) else {
             return;
         };
+        let edge = self.side();
         overlay.update(move |panel, tx| {
             tx.animated();
+            panel.edge = edge;
+            panel.away = false;
             if fresh {
                 panel.at = 0;
                 panel.turn = 0.;

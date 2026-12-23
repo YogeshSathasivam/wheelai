@@ -50,12 +50,17 @@ taskbar. Rune measures from inside the taskbar on Windows but from the edge of t
 macOS, so `wheelai_platform::mouse_screen` says what the Dock and menu bar take. On Windows the
 platform crate finds both windows by title, to keep clicks on them from taking the foreground.
 
+The bubble slides in from the edge it sits at and back out to it (`bubble::slide`), fading as it
+goes. Its contents arrive with it as one piece; what changes while it's up plays its own motion.
+Leaving, the panel is marked `away` and Rune's `fade_out` keeps the window until the slide is done.
+Under reduced motion it only fades.
+
 Dragging the bubble (`bubble/carry.rs`) sets Rune's `FollowPointer` placement on its window, across
 screens too, and shows two small click-through windows that mark the places, placed by the same
 code as the bubble. They're small rather than one over the whole screen because Rune makes a new
 window no bigger than the main screen, which cut the marks off on a larger second one. The drag
 handler sits round the capsule, so it carries on when the words change, and nothing times out
-meanwhile. Dropped, the bubble goes for a moment and shows in the nearest place. **Settings ▸
+meanwhile. Dropped, the bubble leaves and slides in at the nearest place. **Settings ▸
 General ▸ Orbit's bubble** sets the same preference, for people who don't drag.
 
 A message that has a known way forward offers it as a button and stays up for seven seconds:

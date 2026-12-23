@@ -1,10 +1,11 @@
 //! WheelAI's overlay windows. The wheel's opens at the pointer, for picking. The bubble's sits in
-//! the middle of the bottom or top of the screen the mouse is on and says how things went. Both draw the
-//! same `Panel`; they're apart, so the wheel closes where it is while the bubble opens in its own
-//! place. Two more mark the places the bubble can go while it's dragged (`bubble/carry.rs`).
+//! the middle of the bottom or top of the screen the mouse is on, sliding in from that edge, and
+//! says how things went. Both draw the same `Panel`; they're apart, so the wheel closes where it is
+//! while the bubble opens in its own place. Two more mark the places the bubble can go while it's dragged (`bubble/carry.rs`).
 use super::*;
 use crate::panel::Mode;
 use crate::workflow::Stage;
+use rune::{El, Spring, SpringPair, Transition, el};
 use wheelai_platform::{Screen, Taken};
 
 mod carry;
@@ -19,6 +20,13 @@ const ROOM: f32 = 56.;
 const SIZE: (f32, f32) = (576., crate::status::PILL + 2. * ROOM);
 /// How long any of the windows takes to fade away.
 const FADE: Duration = Duration::from_millis(140);
+/// How long the bubble takes to slide away, long enough for its motion to finish.
+const SLIDE: Duration = Duration::from_millis(220);
+/// How far the bubble slides as it comes and goes: nearly all the room its window has, so it
+/// comes from the edge it sits at.
+const TRAVEL: f32 = ROOM - 8.;
+/// The bubble slides in without overshoot, and leaves a little faster.
+const SLIDES: SpringPair = SpringPair::new(Spring::new(0.42, 0.), Spring::new(0.24, 0.));
 
 /// Whether the bubble shows at the bottom of the screen or the top.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -124,14 +132,29 @@ pub fn overlays(app: &mut App<State>, h: &AppHandle<State>) -> Overlays {
         carry: carry::Carry::new(app),
     }
 }
-/// Fades the window for `stage` away. A bubble leaves nothing behind, so the next one arrives
-/// afresh, and nor does the wheel once it has handed over to one.
-fn fade(o: &Overlay, clear: bool) {
-    o.release_keys();
-    o.fade_out(FADE);
-    if clear {
-        o.after_hidden(|p, _| p.mode = Mode::Gone)
-    }
+/// The bubble round `content`, sliding in from the edge of the screen it sits at and back out to
+/// it. What's in it arrives with it as one piece; later changes play their own motion.
+pub fn slide(edge: Side, content: El) -> El {
+    let from = match edge {
+        Side::Bottom => TRAVEL,
+        Side::Top => -TRAVEL,
+    };
+    el().key("bubble")
+        .transition(
+            Transition::offset(0., from)
+                .combined(Transition::opacity())
+                .springs(SLIDES),
+        )
+        .child(el().key("whole").mount_whole().child(content))
+}
+/// Slides the bubble out to its edge, then hides its window.
+fn slide_out(o: &Overlay, edge: Side) {
+    o.update(move |p, tx| {
+        tx.animated();
+        p.edge = edge;
+        p.away = true
+    });
+    o.fade_out(SLIDE)
 }
 impl State {
     fn overlay_for(&self, stage: Stage) -> Option<&Overlay> {
@@ -160,10 +183,18 @@ impl State {
     pub(crate) fn hand_over(&mut self, before: Stage) -> Option<Overlay> {
         let now = on_wheel(self.stage)?;
         let was = on_wheel(before);
-        if was.is_some_and(|w| w != now)
+        if let Some(w) = was
+            && w != now
             && let Some(o) = self.overlay_for(before).cloned()
         {
-            fade(&o, true);
+            if w {
+                // The next wheel arrives afresh.
+                o.release_keys();
+                o.fade_out(FADE);
+                o.after_hidden(|p, _| p.mode = Mode::Gone)
+            } else {
+                self.leave(&o)
+            }
             self.let_go()
         }
         let o = self.shown()?.clone();
@@ -184,9 +215,29 @@ impl State {
     pub(crate) fn fade_shown(&mut self) {
         if let Some(o) = self.shown() {
             wheelai_platform::return_keys();
-            fade(o, on_wheel(self.stage) == Some(false))
+            if on_wheel(self.stage) == Some(false) {
+                self.leave(o)
+            } else {
+                o.release_keys();
+                o.fade_out(FADE)
+            }
         }
         self.let_go();
+    }
+    /// Sends the bubble `o` away, and forgets what it said once it's gone.
+    fn leave(&self, o: &Overlay) {
+        o.release_keys();
+        slide_out(o, self.side());
+        o.after_hidden(|p, _| {
+            p.app.update(|s, _| {
+                // It may be on its way back already, somewhere else.
+                if on_wheel(s.stage) != Some(false)
+                    && let Some(o) = &s.overlays.bubble
+                {
+                    o.update(|p, _| p.mode = Mode::Gone)
+                }
+            })
+        })
     }
 }
 
@@ -208,6 +259,74 @@ mod tests {
             Stage::Updating,
         ] {
             assert_eq!(on_wheel(s), Some(false), "{s:?}")
+        }
+    }
+    /// The bubble alone, saying something, as its window draws it.
+    struct One {
+        edge: Side,
+        away: bool,
+        says: &'static str,
+    }
+    fn one(o: &One, _: &mut rune::Cx<One>) -> El {
+        let content = if o.away {
+            el()
+        } else {
+            slide(
+                o.edge,
+                el().key("says").size(200., 54.).child(rune::text(o.says)),
+            )
+        };
+        rune::col().w_full().h_full().center().child(content)
+    }
+    #[test]
+    fn the_bubble_slides_in_from_its_edge_and_back() {
+        for (edge, sign) in [(Side::Bottom, 1.), (Side::Top, -1.)] {
+            let start = One {
+                edge,
+                away: true,
+                says: "one",
+            };
+            let mut r = rune::Runtime::new(start, one, SIZE, rune::Env::new(true, 1.));
+            let step = 1. / 120.;
+            // How far it is from its place, towards its edge.
+            let off = |r: &rune::Runtime<One>| {
+                r.elements()
+                    .iter()
+                    .find(|e| e.path.ends_with("says"))
+                    .map(|e| (e.rect[1] - ROOM) * sign)
+            };
+            r.frame(step);
+            r.update(|o, tx| {
+                tx.animated();
+                o.away = false
+            });
+            r.frame(step);
+            let mut last = off(&r).unwrap();
+            assert!(last > TRAVEL * 0.8, "{edge:?} starts at {last}");
+            for _ in 0..120 {
+                r.frame(step);
+                let now = off(&r).unwrap();
+                // Always closer, never past its place, and never in a jump.
+                assert!(now <= last + 0.01 && now > -0.5, "{edge:?} {last} to {now}");
+                assert!(last - now < 6., "{edge:?} jumped {last} to {now}");
+                last = now
+            }
+            assert!(last.abs() < 0.1, "{edge:?} rests at {last}");
+            // New words change in place.
+            r.update(|o, tx| {
+                tx.animated();
+                o.says = "two"
+            });
+            r.frame(step);
+            assert!(off(&r).unwrap().abs() < 0.1);
+            r.update(|o, tx| {
+                tx.animated();
+                o.away = true
+            });
+            for _ in 0..(SLIDE.as_secs_f64() * 60.) as usize {
+                r.frame(step);
+            }
+            assert!(off(&r).is_none_or(|n| n > TRAVEL * 0.5), "{edge:?} stayed");
         }
     }
     #[test]

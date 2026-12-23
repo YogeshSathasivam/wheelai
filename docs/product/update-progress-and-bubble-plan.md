@@ -13,6 +13,7 @@ in section 6. A record of the plan: for how it works today, see
 > - The bubble's window is 576 × 166.
 > - The bubble can be moved between the bottom and the top of the screen, by dragging it or in Settings,
 >   as asked for once it was built. The bottom is where it starts.
+> - It slides in from the edge it sits at and back out to it, rather than growing in place.
 > - On Windows, the platform crate looked for one overlay window by title; it now knows both.
 >
 > Still to test by hand: Dock positions, full-screen apps, and everything on Windows.

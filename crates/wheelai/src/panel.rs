@@ -54,6 +54,10 @@ pub struct Panel {
     pub recent: Vec<String>,
     /// The highlighted language, for the search text it was chosen under.
     pick: (usize, String),
+    /// The edge of the screen the bubble comes from and leaves to.
+    pub edge: crate::bubble::Side,
+    /// The bubble is sliding away, or gone.
+    pub away: bool,
     /// How much of the Undo time is left, drained by the renderer.
     pub undo: Option<Tween<[f32; 2]>>,
     /// The seconds of Undo left, on its button; `State::tick` counts them down.
@@ -76,6 +80,8 @@ impl Panel {
             appearance: "System".into(),
             recent: vec![],
             pick: (0, String::new()),
+            edge: Default::default(),
+            away: false,
             undo: None,
             undo_left: None,
         };
@@ -522,7 +528,9 @@ pub fn view(panel: &Panel, cx: &mut Cx<Panel>) -> El {
             .child(tool(p, &CLOSE, "Hide", |p: &mut Panel| {
                 p.app.update(|s, _| s.dismiss_button())
             })),
-        _ => crate::bubble::hold(status::capsule(panel, p)),
+        Mode::Gone => el(),
+        _ if panel.away => el(),
+        _ => crate::bubble::slide(panel.edge, crate::bubble::hold(status::capsule(panel, p))),
     };
     col().w_full().h_full().center().child(content)
 }

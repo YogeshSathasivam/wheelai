@@ -8,8 +8,6 @@ use rune::{Cursor, Cx, El, Phase, col, el};
 
 /// How far the mouse moves before a press on the bubble is a drag.
 const SLACK: f32 = 4.;
-/// How long the bubble is away between where it's dropped and its place.
-const HOP: Duration = Duration::from_millis(90);
 /// How wide a place is drawn: about as wide as a bubble with a short message.
 const WIDE: f32 = 220.;
 
@@ -171,15 +169,15 @@ impl State {
             o.after_hidden(|p, _| p.app.update(|s, _| s.land()))
         }
     }
-    /// Shows the bubble in its place after the side changed: it's gone for a moment, rather than
-    /// jumping there.
+    /// Shows the bubble in its place after the side changed: it leaves, then slides in from
+    /// its new edge.
     fn move_bubble(&mut self) {
         // A message starts its time over, so there's time to see it land. Undo's keeps running.
         if self.stage != Stage::Done {
             self.since = Instant::now()
         }
         if let Some(o) = &self.overlays.bubble {
-            o.fade_out(HOP);
+            slide_out(o, self.side());
             o.after_hidden(|p, _| p.app.update(|s, _| s.land()))
         }
     }
@@ -192,6 +190,12 @@ impl State {
         };
         o.set_placement(Some(self.bubble_place()));
         if on_wheel(self.stage) == Some(false) {
+            let edge = self.side();
+            o.update(move |p, tx| {
+                tx.animated();
+                p.edge = edge;
+                p.away = false
+            });
             o.show()
         }
     }

@@ -162,6 +162,9 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   scales, move the mouse to the other one before the result: the result shows there. Undo, Cancel
   and Copy result work, clicks beside the bubble reach the app below, and typing goes on in that
   app afterwards.
+- **How the bubble moves.** At the bottom it rises from the bottom edge and sinks back; at the top it
+  comes down and goes back up. It never bounces or jumps, and going from working to done changes it
+  where it is. With **Orbit's animation** on **Minimal**, it only fades.
 - **Moving the bubble.** Drag it by its face or words: two outlines show, the nearest filled, and it
   settles there when let go. The next action's bubble shows there, also after a restart. Drag
   it to another screen, and drag one that's working until it finishes: it says so in your hand. Its
