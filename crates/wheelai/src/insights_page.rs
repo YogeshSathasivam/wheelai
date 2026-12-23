@@ -478,7 +478,7 @@ fn keep(s: &State, p: Paint) -> El {
         p,
         "Keep insights on this computer",
         if on {
-            "Counts only. Your text, the AI's answers and what you type are never kept."
+            "Counts only. Insights never keeps your text, the AI's answers or what you type."
         } else {
             "Off: nothing new is counted. What's here stays until you clear it."
         },

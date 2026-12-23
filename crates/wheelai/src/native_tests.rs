@@ -447,6 +447,7 @@ fn every_page_comes_to_rest() {
     use ai::Kind;
     for tab in [
         Tab::Home,
+        Tab::History,
         Tab::Actions,
         Tab::Ai,
         Tab::Insights,

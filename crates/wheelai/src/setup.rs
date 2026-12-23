@@ -1,7 +1,7 @@
 //! Windows setup and uninstall through Rune's per-user installer, before anything else runs.
 //! A double-clicked `setup.exe` installs into `%LOCALAPPDATA%\Programs\WheelAI`, adds the Start
 //! menu shortcut and the entry in Settings ▸ Apps, and opens WheelAI. `--uninstall` (from
-//! Settings ▸ Apps) also takes WheelAI out of the apps that start with Windows; preferences stay
+//! Settings ▸ Apps) also takes WheelAI out of the apps that start with Windows and deletes the history; preferences stay
 //! unless `--purge` is given.
 use crate::{login, update};
 use rune_update::win_install::{ProductSpec, read_overlay_from_path, run_if_asked_with_product};
@@ -63,6 +63,7 @@ pub fn run() {
     }
     if first == Some("--uninstall") {
         let _ = rune::login_item::set_enabled(false);
+        crate::history::uninstall();
     }
     run_if_asked_with_product(|| Some(product()), data_dir);
     // A build outside the install folder keeps Windows' own identity, apart from the app.

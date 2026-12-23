@@ -5,6 +5,8 @@ mod apps;
 mod beat;
 mod bubble;
 mod glyph;
+mod history;
+mod history_page;
 mod icons;
 mod insights_apps;
 mod insights_page;
@@ -23,6 +25,7 @@ mod prompts;
 mod providers;
 mod reaction;
 mod reorder;
+mod scenes;
 #[cfg(windows)]
 mod setup;
 mod shortcuts;
@@ -54,6 +57,7 @@ use wheelai_platform::{Marker, Snapshot};
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
     Home,
+    History,
     Actions,
     Ai,
     Insights,
@@ -160,6 +164,8 @@ struct State {
     heard_shortcut: bool,
     /// Usage counted on this computer, for the Insights page.
     tally: tally::Tally,
+    /// Results kept on this computer, for the History page.
+    history: history::Past,
     /// Which period the Insights page shows: an index into `insights_page::SPANS`.
     insights_span: usize,
     /// The kind of text whose Try › tip is open on the Insights page.
@@ -183,6 +189,8 @@ impl State {
                 Preferences::default()
             });
         mascot::set_personality(&settings.personality);
+        // Unreadable settings can't say whether history is wanted, so it's left alone.
+        let history = history::Past::load(path.as_ref().map(|_| &settings));
         // A preview reads the real preferences but never writes them: a newer build's file
         // would stop an older installed WheelAI from loading its settings.
         if snapshot() {
@@ -253,6 +261,7 @@ impl State {
             cheered: mascot::Cheer::Spin,
             glyph: glyph::Glyph::Idle,
             tally: tally::Tally::load(folder),
+            history,
             insights_span: 1,
             insights_tip: None,
             insights_all_apps: false,
@@ -266,6 +275,7 @@ impl State {
     fn wind_down(&mut self) {
         self.cancel();
         self.save_usage(true);
+        self.save_history();
         ai::shutdown();
         self.finish_update()
     }
@@ -325,6 +335,9 @@ impl State {
         // The Insights page shows each app with its icon.
         if tab == Tab::Insights && self.apps.list.is_empty() && self.tally.stats.has_apps() {
             self.load_apps()
+        }
+        if tab == Tab::History {
+            self.history_seen()
         }
         self.status.clear()
     }
@@ -405,205 +418,6 @@ fn first_window(work: Option<(f32, f32)>) -> (f32, f32) {
 fn min_window(work: Option<(f32, f32)>) -> (f32, f32) {
     fit(SMALLEST, work)
 }
-/// Headless previews of each page: `wheelai --snap out.png --scene actions`.
-type Scene = (&'static str, fn(&mut State));
-const SCENES: &[Scene] = &[
-    ("home", |s| s.tab = Tab::Home),
-    ("actions", |s| s.tab = Tab::Actions),
-    ("ai", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["codex", "openrouter", "copilot"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        #[cfg(debug_assertions)]
-        providers::preview(s)
-    }),
-    // Codex dragged partway down past OpenRouter.
-    ("drag", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["codex", "openrouter", "copilot"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        #[cfg(debug_assertions)]
-        providers::preview(s);
-        s.reorder = Some(reorder::Reorder {
-            list: reorder::List::Ais,
-            from: 0,
-            to: 1,
-            dy: 70.,
-        })
-    }),
-    // Codex out of uses until later, with OpenRouter standing in.
-    ("spent", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["codex", "openrouter"].map(wheelai_core::Ai::new).into();
-        #[cfg(debug_assertions)]
-        providers::preview(s);
-        if let providers::Link::Ready(a) = &mut s.links[ai::Kind::Codex.index()] {
-            a.usage = Some(ai::Usage {
-                used: 100,
-                resets_at: Some(ai::now() + 12_000),
-            })
-        }
-    }),
-    // The first run on a computer with no AI app: the free way in comes first.
-    ("start", |s| {
-        s.tab = Tab::Home;
-        s.settings.onboarding_done = false;
-        s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
-        for k in [ai::Kind::Codex, ai::Kind::Copilot] {
-            s.links[k.index()] = providers::Link::Failed("Install Codex")
-        }
-    }),
-    // The Anthropic sign-in, signed out, with an Anthropic key below it as its backup.
-    ("anthropic-signin", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["anthropic-signin", "anthropic"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        let model = ai::Model {
-            id: "claude-haiku-5-5".into(),
-            name: "Claude Haiku 5.5".into(),
-            detail: String::new(),
-            cost: 0,
-            efforts: vec![],
-        };
-        s.links[ai::Kind::AnthropicSignIn.index()] =
-            providers::Link::Failed("Sign in to Anthropic");
-        s.links[ai::Kind::Anthropic.index()] = providers::Link::Ready(ai::Account {
-            label: "Key ending 1234".into(),
-            models: vec![model],
-            usage: None,
-        });
-        #[cfg(debug_assertions)]
-        providers::preview(s)
-    }),
-    // The Anthropic sign-in with no `ant` app installed yet.
-    ("anthropic-install", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["codex", "anthropic-signin"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        s.links[ai::Kind::AnthropicSignIn.index()] = providers::Link::Failed("Install the ant app");
-        #[cfg(debug_assertions)]
-        providers::preview(s)
-    }),
-    // A free OpenRouter account first, with a Groq key being pasted as its backup.
-    ("keys", |s| {
-        s.tab = Tab::Ai;
-        s.settings.ais = ["openrouter", "codex", "groq"]
-            .map(wheelai_core::Ai::new)
-            .into();
-        #[cfg(debug_assertions)]
-        providers::preview(s);
-        s.ask_key(ai::Kind::Groq)
-    }),
-    // Actions ▸ Library with Friendly's prompt rewritten and open; render it tall to reach it.
-    ("prompt", |s| {
-        s.tab = Tab::Actions;
-        let _ = s
-            .settings
-            .set_prompt("friendly", "Make this warm, and keep my sign-off.");
-        s.open_prompt("friendly")
-    }),
-    // A wheel action dragged two places down, mid-drag, with room for one more.
-    ("wheel-drag", |s| {
-        s.tab = Tab::Actions;
-        s.settings.wheel.truncate(6);
-        s.reorder = Some(reorder::Reorder {
-            list: reorder::List::Wheel,
-            from: 0,
-            to: 2,
-            dy: 86.,
-        });
-    }),
-    // The Create action dialog as the wheel's Add opens it, partly filled in.
-    ("create", |s| {
-        s.tab = Tab::Actions;
-        s.settings.wheel.truncate(5);
-        s.create_action(action_form::Origin::Wheel);
-        s.name = TextEdit::new("Say yes");
-        s.icon = "rocket-launch".into();
-    }),
-    // A full wheel, and a name that's taken.
-    ("create-full", |s| {
-        s.tab = Tab::Actions;
-        s.create_action(action_form::Origin::Library);
-        s.name = TextEdit::new("Shorten");
-        s.instruction = TextEdit::new("Cut it to one line.");
-        s.save_action();
-    }),
-    ("prompt-translate", |s| {
-        s.tab = Tab::Actions;
-        s.open_prompt("translate")
-    }),
-    // The Insights page with a month of sample use, with nothing counted, and switched off.
-    ("insights", |s| {
-        s.tab = Tab::Insights;
-        #[cfg(debug_assertions)]
-        insights_page::preview(s)
-    }),
-    ("insights-empty", |s| s.tab = Tab::Insights),
-    ("insights-off", |s| {
-        s.tab = Tab::Insights;
-        s.settings.keep_usage = false;
-        #[cfg(debug_assertions)]
-        insights_page::preview(s)
-    }),
-    // Its apps and kinds of text: a Try › tip open and every app listed, then apps not counted.
-    ("insights-apps", |s| {
-        s.tab = Tab::Insights;
-        s.insights_tip = Some(wheelai_core::Kind::Code);
-        s.insights_all_apps = true;
-        #[cfg(debug_assertions)]
-        insights_page::preview(s);
-        // No code yet, so Code offers its tip.
-        let st = &mut s.tally.stats;
-        for d in st.days.values_mut().chain([&mut st.total]) {
-            d.kinds.remove("code");
-        }
-    }),
-    ("insights-no-apps", |s| {
-        s.tab = Tab::Insights;
-        s.settings.count_apps = false;
-        #[cfg(debug_assertions)]
-        insights_page::preview(s)
-    }),
-    ("shortcuts", |s| s.tab = Tab::Shortcuts),
-    ("settings", |s| s.tab = Tab::Settings),
-    ("updating", |s| {
-        s.tab = Tab::Settings;
-        s.update = update::Update::Downloading("2.1.0".into(), Some(45))
-    }),
-    ("about", |s| s.tab = Tab::About),
-    // Home once setup is done, and About at Orbit's tenth tap; neither is saved.
-    ("ready", |s| {
-        s.tab = Tab::Home;
-        s.settings.onboarding_done = true
-    }),
-    // Home after an update that macOS wants Accessibility for again, Settings opened once.
-    ("access", |s| {
-        s.tab = Tab::Home;
-        s.settings.onboarding_done = true;
-        s.trusted = false;
-        s.asked_access = true
-    }),
-    ("boop", |s| {
-        s.tab = Tab::About;
-        s.boops = 10;
-        s.boop_at = Some(Instant::now())
-    }),
-    ("apps", |s| {
-        // Settings ▸ Never use in with the picker open, apps read here so the frame has them.
-        s.tab = Tab::Settings;
-        s.preview_apps();
-        s.apps.open = true
-    }),
-    ("skipped", |s| {
-        s.tab = Tab::Settings;
-        s.preview_apps()
-    }),
-];
 fn main() {
     // Setup and uninstall end here; Settings ▸ Apps runs `wheelai.exe --uninstall`.
     #[cfg(windows)]
@@ -625,7 +439,7 @@ fn main() {
     let quiet = state.settings.onboarding_done && !state.needs_access();
     let work = wheelai_platform::work_area();
     let mut app = App::new(AppSpec {
-        scenes: SCENES,
+        scenes: scenes::SCENES,
         min_size: Some(min_window(work)),
         ..AppSpec::new("WheelAI", first_window(work), State::new, views::view)
     })
@@ -636,6 +450,7 @@ fn main() {
     .on_key_capture(shortcuts::record_key)
     .on_close(|s, _| {
         s.end_recording();
+        s.leave_history();
         if s.local.is_some() || s.local_undo.is_some() {
             s.cancel()
         }

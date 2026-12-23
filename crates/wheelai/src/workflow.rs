@@ -389,7 +389,8 @@ impl State {
     }
     /// The AI damaged the formatting twice: the text stays as it was, and the words can be copied.
     fn unkept(&mut self, words: String) {
-        self.pending = None;
+        let app = self.pending.take().and_then(|t| t.source().cloned());
+        self.keep_result(&words.as_str().into(), app.as_ref(), false);
         self.count_offered(&words);
         self.display(Mode::Failed("Couldn't keep the formatting".into(), words))
     }
@@ -420,7 +421,9 @@ impl State {
             self.count_end(Outcome::Cancelled, None);
             return self.hide();
         };
+        let app = tx.source().cloned();
         if !tx.writable() {
+            self.keep_result(&edit, app.as_ref(), false);
             self.count_offered(&answer);
             return self.display(Mode::Copy(answer));
         }
@@ -443,6 +446,7 @@ impl State {
                     return;
                 }
                 s.job = None;
+                s.keep_result(&edit, app.as_ref(), placed.is_ok());
                 match placed {
                     Ok(u) => {
                         s.count_end(Outcome::Replaced, Some(&answer));
@@ -487,6 +491,7 @@ impl State {
             }
         }
         self.hide();
+        let kept = self.last_kept();
         let Some(u) = self.undo.take() else {
             if had {
                 self.count_undone()
@@ -498,7 +503,12 @@ impl State {
         std::thread::spawn(move || {
             let back = u.restore();
             h.update(move |s, _| match back {
-                Ok(()) => s.count_undone(),
+                Ok(()) => {
+                    s.count_undone();
+                    if let Some(id) = kept {
+                        s.forget_result(id)
+                    }
+                }
                 // Something newer may be showing by now.
                 Err(e) if s.stage == Stage::Hidden => s.message(e),
                 Err(_) => {}
@@ -508,6 +518,9 @@ impl State {
     pub fn tick(&mut self) -> bool {
         self.show_glyph();
         self.save_usage(false);
+        if self.tend_history() {
+            return true;
+        }
         if self.recording_timeout() {
             return true;
         }

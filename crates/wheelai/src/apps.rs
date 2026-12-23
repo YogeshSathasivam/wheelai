@@ -96,9 +96,17 @@ impl State {
         }
         self.change(|p| {
             if !p.excluded.iter().any(|e| e.eq_ignore_ascii_case(&app)) {
-                p.excluded.push(app)
+                p.excluded.push(app.clone())
             }
-        })
+        });
+        if !self.settings.excluded.contains(&app) {
+            return;
+        }
+        match self.forget_app(&app) {
+            0 => {}
+            1 => self.status = "Saved. 1 result from it was deleted from History.".into(),
+            n => self.status = format!("Saved. {n} results from it were deleted from History."),
+        }
     }
     /// Ticks or unticks an app in the picker.
     fn toggle_app(&mut self, app: &App) {

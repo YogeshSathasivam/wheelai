@@ -237,6 +237,10 @@ impl Page {
         self.0.push(section);
         self
     }
+    pub fn children(mut self, sections: impl IntoIterator<Item = El>) -> Self {
+        self.0.extend(sections);
+        self
+    }
 }
 /// Grows in from the centre and leaves quickly.
 pub fn pop() -> Transition {

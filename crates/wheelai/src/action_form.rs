@@ -229,13 +229,15 @@ pub fn dialog(s: &State, p: Paint) -> Option<El> {
                 |s: &mut State| s.save_action(),
             )),
     );
-    Some(
-        el().key("scrim")
-            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-            .fill(Color::BLACK.alpha(if p.dark { 0.45 } else { 0.25 }))
-            .center()
-            .child(sheet),
-    )
+    Some(scrim(p, sheet))
+}
+/// A dialog, centred over the window with everything behind it dimmed.
+pub fn scrim(p: Paint, sheet: El) -> El {
+    el().key("scrim")
+        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+        .fill(Color::BLACK.alpha(if p.dark { 0.45 } else { 0.25 }))
+        .center()
+        .child(sheet)
 }
 /// Whether the action goes on the wheel. When the wheel is full and it isn't there, or it's
 /// switched off, the reason shows instead of the switch.

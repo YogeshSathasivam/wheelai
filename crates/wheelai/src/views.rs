@@ -11,8 +11,9 @@ pub fn paint(s: &State, cx: &Cx<State>) -> Paint {
 }
 /// Each page, with its icon and the filled one it shows while chosen.
 type Icons = (&'static Icon, &'static Icon);
-const TABS: [(Tab, &str, Icons); 6] = [
+const TABS: [(Tab, &str, Icons); 7] = [
     (Tab::Home, "Home", (&HOME, &HOME_ON)),
+    (Tab::History, "History", (&CLOCK, &CLOCK_ON)),
     (Tab::Actions, "Actions", (&GRID, &GRID_ON)),
     (Tab::Ai, "AI", (&SPARK, &SPARK_ON)),
     (Tab::Insights, "Insights", (&CHART, &CHART_ON)),
@@ -182,6 +183,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let top = if cx.titlebar_inset() > 0. { 46. } else { 18. };
     let (title, body) = match s.tab {
         Tab::Home => ("Home", home(s, p)),
+        Tab::History => ("History", history_page::page(s, p, cx.system_hour_cycle())),
         Tab::Actions => ("Actions", pages::actions(s, p)),
         Tab::Ai => ("AI", ai_page::page(s, p)),
         Tab::Insights => (
@@ -246,6 +248,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(el().w(1.).h_full().fill(p.t.separator))
         .child(content)
         .children(crate::action_form::dialog(s, p))
+        .children(history_page::warning(s, p))
 }
 pub fn binding(s: &State, action: &str) -> Vec<String> {
     s.settings
@@ -401,6 +404,7 @@ fn home(s: &State, p: Paint) -> Page {
     };
     view.child(tips::greeting(s, p, orbit_mood(s)))
         .child(tip)
+        .children(history_page::news(s, p))
         .child(try_it)
         .child(group(
             p,
@@ -482,7 +486,7 @@ fn settings(s: &State, p: Paint) -> Page {
                 item(
                     p,
                     "Reset all settings",
-                    "Shortcuts, actions and preferences return to their defaults, saved AI keys are deleted and insights are cleared.",
+                    "Shortcuts, actions and preferences return to their defaults, saved AI keys are deleted, and insights and history are cleared.",
                     danger(p, "Reset…", |s: &mut State| {
                         if s.status == "Click Reset again to confirm" {
                             s.cancel();
@@ -490,6 +494,9 @@ fn settings(s: &State, p: Paint) -> Page {
                             s.change(|p| *p = Preferences::default());
                             s.clear_usage();
                             s.key = Default::default();
+                            if let Err(e) = s.clear_history() {
+                                s.status = e.into()
+                            }
                             if let Err(e) = ai::forget_all() {
                                 s.status = e.into()
                             }
@@ -608,6 +615,22 @@ fn about(s: &State, p: Paint) -> Page {
                 .transition(pop()),
         )
     }
+    let kept = if s.settings.keep_history {
+        let days = history_page::days(s.settings.history_days);
+        item(
+            p,
+            format!("Results kept for {days}, on this computer only"),
+            "Copy or delete them on the History page, or turn it off there. No clipboard monitoring, keystroke logging or analytics.",
+            el(),
+        )
+    } else {
+        item(
+            p,
+            "Nothing kept",
+            "No history, clipboard monitoring, keystroke logging or analytics.",
+            el(),
+        )
+    };
     Page::new()
         .child(
             line()
@@ -628,12 +651,7 @@ fn about(s: &State, p: Paint) -> Page {
                     "Text is read when you use a shortcut and sent to your chosen AI for that one rewrite.",
                     el(),
                 ),
-                item(
-                    p,
-                    "Nothing kept",
-                    "No history, clipboard monitoring, keystroke logging or analytics.",
-                    el(),
-                ),
+                kept,
                 item(
                     p,
                     "Locked-down AI",
