@@ -89,7 +89,10 @@ action to the next AI.
 - **Codex:** OpenAI's signed `codex` CLI, any version, in a temporary folder. WheelAI reads its
   `features list` and switches off everything enabled, so features a later release adds are off
   too; tools and web search are off. Of `exec --json`'s events it skips notices, reasoning,
-  streamed updates and commentary, takes one final answer, and refuses any tool.
+  streamed updates and commentary, takes one final answer, and refuses any tool. The answer is used
+  as soon as the turn ends (`Session::ask`), while Codex closes by itself. **Faster Codex**
+  (`Preferences::fast_codex`, off by default) adds `service_tier="fast"` when the account's
+  model lists that tier.
 - **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions, run as a
   recipe on the shared ACP engine (below). On Copilot Free, which lists no models, actions run
   with Auto.
@@ -122,11 +125,13 @@ action to the next AI.
 what it keeps of a session. WheelAI offers the app no capabilities (no files, no terminal), and
 any tool call, plan, permission request, request from the app or unknown update ends the action
 and the process. One process per app stays warm, which keeps replies to about three seconds: it
-starts when the wheel opens, and a fresh session is prepared after each answer. It
+starts when the wheel opens or an action's own shortcut is pressed, and a fresh session is
+prepared after each answer. Starting takes about 2.2 s for Copilot and 3.5 s for Antigravity;
+choosing the model and effort takes 0.04 s or less (timed December 2026). It
 ends after two idle minutes, and is replaced after the recipe's number of actions: 25 for
 Copilot, one for Antigravity, whose replacement starts as soon as an answer arrives. Reading the
-account starts the app too, so only AIs on the list are checked (`State::looked_at`), and an app
-started just for that ends right after.
+account starts the app too, so after the first run only AIs on the list are checked
+(`State::looked_at`), and an app started just for that ends right after.
 
 **APIs.** OpenRouter, Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are called
 directly at their official addresses; Azure OpenAI, Cloudflare Workers AI and **Other** at the
@@ -169,7 +174,10 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
   been checked, and the MCP servers Kiro ships start even in its untrusted mode.
 - **A faster Codex:** Codex's `app-server` would keep a process warm like the ACP apps, but it
   has no switch that turns every tool off, which `exec` gets from `features list`. Codex stays
-  on `exec` until one exists and can be tested.
+  on `exec` until one exists and can be tested. Replacing Codex's own long instructions
+  (`model_instructions_file`) was tried too: the middle answer took 2.9 s instead of 4.8 s over
+  eight rewrites, but Fix grammar then left two sentences joined by a comma every time, so
+  Codex keeps its own.
 - **ChatGPT Free through Codex:** should work like any ChatGPT plan, but hasn't been tested with
   a Free account.
 - **A stronger cage for the apps:** on Windows, see
@@ -185,6 +193,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `main.rs` | App state, startup and timers |
 | `scenes.rs` | The pages `--snap` can draw, each in a named state |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
+| `add_ai.rs` | Looking for the AIs this computer already has, and the AI page's Add an AI: search, those found here, then the rest by what they cost |
 | `history_page.rs` | The History page: results by day with Copy and Delete, search, the switch, how long they're kept, Clear and the warnings, and Home's note about it |
 | `history.rs` | Keeping results as actions end, and loading, saving, expiring and deleting `history.json` |
 | `insights_page.rs` | The Insights page: time saved, actions, words, the streak and its calendar (as many weeks as the window fits), each action and AI, how actions start, the old-way stepper, the switch and Clear |
@@ -326,6 +335,16 @@ connect an AI (`State::route` succeeds), and a first rewrite (`State::tried`, se
 shows Done). Each step reads live state, so a step done in System Settings or on the AI page
 ticks here too; `track_first_run` notices it on the next tick and Orbit cheers for a few
 seconds. **Skip for now** or **Done** ends it.
+
+Someone new has an empty list, and `Preferences::find_ais` is on. At launch `State::find_ais`
+then asks every AI for its account once: the signed AI apps, and the keys WheelAI saved. No
+other app or file is read. Each that's ready joins the list in the order the AI page offers them
+(`Kind::ALL`, grouped by `Kind::offer`), except those billed per use, which are only offered. When
+the last has answered the flag goes off and leaves the file, so an update never looks again; a
+file from before the flag reads as done. Reset turns it back on. **Check this computer** on the AI
+page asks again, but adds by itself only while the list is empty, so an AI taken off stays off. A
+file with no `ais` at all is from before the list and still becomes Codex and Copilot
+(`Preferences::upgrade`); an empty list is a choice and stays empty.
 
 Windows asks no permission for UI Automation, so its first step is **Check your shortcut**: the
 wheel's keycaps and **Press it now**, which opens the shortcut tester; the step ticks once a

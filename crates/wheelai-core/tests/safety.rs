@@ -209,7 +209,13 @@ fn ai_list() {
     assert_eq!(ids, ["codex", "copilot"]);
     write(serde_json::json!({"provider": "gemini"}));
     assert!(Preferences::load(&file).is_err());
-    // Router-style model ids are allowed; duplicates, odd ids and an empty list aren't.
+    // Someone new has no AI and is looked for once; an emptied list stays empty.
+    assert!(p.ais.is_empty() && p.find_ais);
+    p.find_ais = false;
+    p.save(&file).unwrap();
+    assert_eq!(Preferences::load(&file).unwrap(), p);
+    // Router-style model ids are allowed; duplicates and odd ids aren't.
+    p.ais = vec![Ai::new("codex")];
     p.ais[0].model = "meta-llama/llama-4-scout:free".into();
     p.validate().unwrap();
     for bad in ["Bad Model", "a\"b"] {
@@ -221,10 +227,23 @@ fn ai_list() {
     assert!(p.validate().is_err());
     p.ais = vec![Ai::new("../x")];
     assert!(p.validate().is_err());
-    p.ais.clear();
-    assert!(p.validate().is_err());
-    p.ais.push(Ai::new("future-ai"));
+    p.ais = vec![Ai::new("future-ai")];
     p.validate().unwrap();
+}
+/// A new version of WheelAI keeps the AIs, their order and their models, and never looks for more.
+#[test]
+fn an_update_keeps_the_ais() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("prefs");
+    let mut p = Preferences::default();
+    p.find_ais = false;
+    p.ais = vec![Ai::new("groq"), Ai::new("codex")];
+    p.ais[1].model = "gpt-6-luna".into();
+    p.save(&file).unwrap();
+    // As written by the versions before: nothing about looking for AIs.
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("find_ais"));
+    let back = Preferences::load(&file).unwrap();
+    assert_eq!((back.ais, back.find_ais), (p.ais, false));
 }
 #[test]
 fn personality() {

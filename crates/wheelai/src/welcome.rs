@@ -147,23 +147,45 @@ pub fn steps(s: &State, p: Paint) -> El {
         }
     };
     let checking = |s: &State| {
-        s.listed()
-            .into_iter()
-            .any(|k| matches!(s.link(k), Link::Checking | Link::SigningIn))
+        !s.finding.is_empty()
+            || s.listed()
+                .into_iter()
+                .any(|k| matches!(s.link(k), Link::Checking | Link::SigningIn))
     };
+    let found = s.found().first().copied();
     let ai_detail = match s.route().ok().and_then(|r| r.into_iter().next()) {
         Some((kind, m)) => format!("Using {} with {}.", kind.name(), m.name),
-        None if checking(s) => "Looking for your AIs…".to_string(),
-        None => "Free with an OpenRouter account, about 50 rewrites a day. Nothing to install."
-            .to_string(),
+        None if checking(s) => "Checking this computer for your AIs…".to_string(),
+        None => match found {
+            Some(kind) if s.signed_out(kind) => {
+                format!("{} is on this computer. Sign in to use it.", kind.name())
+            }
+            Some(kind) => format!("{} is ready to use. It's charged per use.", kind.name()),
+            None => {
+                "Pick the one you like. Several are free, and OpenRouter's needs nothing installed."
+                    .to_string()
+            }
+        },
     };
+    let choose = |s: &mut State| s.go(Tab::Ai);
+    let ai_action = line().gap(8.);
     let ai_action = if !done[1] && checking(s) {
-        spinner(p, 14.)
+        ai_action
+            .child(spinner(p, 14.))
+            .child(button(p, "Choose an AI…", choose))
+    } else if let Some(kind) = found {
+        let add = if s.signed_out(kind) {
+            "Sign in…"
+        } else {
+            "Add"
+        };
+        ai_action
+            .child(button(p, "Choose another…", choose))
+            .child(ask(1, add, State::add_found))
     } else {
-        line()
-            .gap(8.)
-            .child(button(p, "More ways", |s: &mut State| s.go(Tab::Ai)))
-            .child(ask(1, "Sign in free…", State::start_free))
+        ai_action
+            .child(button(p, "Sign in free…", State::start_free))
+            .child(ask(1, "Choose an AI…", choose))
     };
     let first = if cfg!(windows) {
         shortcut_step(s, p, done[0], next == Some(0))

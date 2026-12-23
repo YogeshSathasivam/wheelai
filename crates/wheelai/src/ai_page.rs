@@ -1,11 +1,11 @@
-//! The AI page: the user's AIs in the order they run, and the ones they can add.
+//! The AI page: the user's AIs in the order they run, with the ones to add (`add_ai`) below.
 use super::*;
 use crate::install::{instructions, setup, version_note};
 use crate::logos::logo;
 use crate::providers::{Link, ROW, cost_word};
 use crate::reorder::{List, Reorder};
 use crate::ui::*;
-use ai::{Account, Door, Kind};
+use ai::{Account, Kind};
 use rune::{El, Tx, col, el, icon, row, secret_input, text};
 
 /// A link that opens a web page.
@@ -231,11 +231,7 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         (false, 0) => "First choice".to_string(),
         (false, _) => format!("Backup {at}"),
     };
-    let remove = if of > 1 {
-        quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| s.remove_ai(kind))
-    } else {
-        el()
-    };
+    let remove = quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| s.remove_ai(kind));
     row()
         .key(kind.id())
         .min_h(56.)
@@ -257,37 +253,6 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         .child(trailing)
         .child(remove)
 }
-/// An AI not on the list yet: what it costs, who sees the text, and how it's added.
-fn addable(p: Paint, kind: Kind) -> El {
-    let add = match kind.door() {
-        Door::App => "Add",
-        Door::Account => "Sign in…",
-        Door::Key => "Add key…",
-    };
-    let title = if kind == Kind::OpenRouter {
-        format!("{} · Free to start", kind.name())
-    } else {
-        kind.name().to_string()
-    };
-    row()
-        .key(format!("add-{}", kind.id()))
-        .min_h(48.)
-        .px(14.)
-        .py(8.)
-        .gap(12.)
-        .center_y()
-        .child(logo(p, kind, 20.))
-        .child(
-            col()
-                .gap(2.)
-                .grow(1.)
-                .shrink()
-                .child(label(p, title))
-                .child(note(p, kind.note()))
-                .help(format!("Your text goes to {}.", kind.company())),
-        )
-        .child(button(p, add, move |s: &mut State| s.add_ai(kind)))
-}
 pub fn page(s: &State, p: Paint) -> Page {
     let listed = s.listed();
     let mut shown = listed.clone();
@@ -308,7 +273,38 @@ pub fn page(s: &State, p: Paint) -> Page {
             }
         })
         .collect();
-    let mut page = Page::new()
+    let (check, rows) = if rows.is_empty() {
+        let empty = if s.finding.is_empty() {
+            "No AI yet. Add one below."
+        } else {
+            "Checking this computer for your AIs…"
+        };
+        (el(), vec![note(p, empty).key("none").px(14.).py(14.)])
+    } else {
+        (button(p, "Check again", State::refresh_all).h(24.), rows)
+    };
+    let mut order = vec![item(
+        p,
+        "Use free options first",
+        "Try AIs covered by your plan or free before ones charged per use.",
+        switch(
+            p,
+            "Use free options first",
+            s.settings.free_first,
+            |s: &mut State| s.change(|p| p.free_first = !p.free_first),
+        ),
+    )];
+    if s.can_hurry() {
+        order.push(item(
+            p,
+            "Faster Codex",
+            "Codex answers sooner, but each action uses more of your ChatGPT plan.",
+            switch(p, "Faster Codex", s.settings.fast_codex, |s: &mut State| {
+                s.change(|p| p.fast_codex = !p.fast_codex)
+            }),
+        ))
+    }
+    Page::new()
         .child(note(
             p,
             "WheelAI runs each action with the first AI on your list that can. Your text goes only to the one running the action.",
@@ -322,33 +318,10 @@ pub fn page(s: &State, p: Paint) -> Page {
                         .justify_between()
                         .center_y()
                         .child(heading(p, "Your AIs"))
-                        .child(button(p, "Check again", State::refresh_all).h(24.)),
+                        .child(check),
                 )
                 .child(group(p, "list", "", rows)),
         )
-        .child(group(
-            p,
-            "order",
-            "",
-            [item(
-                p,
-                "Use free options first",
-                "Try AIs covered by your plan or free before ones charged per use.",
-                switch(
-                    p,
-                    "Use free options first",
-                    s.settings.free_first,
-                    |s: &mut State| s.change(|p| p.free_first = !p.free_first),
-                ),
-            )],
-        ));
-    let more: Vec<El> = Kind::ALL
-        .into_iter()
-        .filter(|k| k.offered() && !listed.contains(k))
-        .map(|k| addable(p, k))
-        .collect();
-    if !more.is_empty() {
-        page = page.child(group(p, "add", "Add an AI", more))
-    }
-    page
+        .child(group(p, "order", "", order))
+        .children(crate::add_ai::section(s, p))
 }

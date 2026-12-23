@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod action_form;
+mod add_ai;
 mod ai_page;
 mod apps;
 mod beat;
@@ -80,6 +81,10 @@ struct State {
     /// Until when each AI rests after a limit or a busy reply, so the others go first.
     resting: [Option<Instant>; ai::Kind::ALL.len()],
     key: providers::KeyEntry,
+    /// The AIs still being looked for on this computer.
+    finding: Vec<ai::Kind>,
+    /// What's typed in the AI page's search.
+    ai_search: TextEdit,
     /// The AI being dragged to a new place on the list.
     reorder: Option<reorder::Reorder>,
     /// The action whose row in Your wheel the pointer is over.
@@ -207,6 +212,8 @@ impl State {
             reorder: None,
             wheel_at: None,
             key: providers::KeyEntry::default(),
+            finding: vec![],
+            ai_search: TextEdit::new(""),
             login: login::Login::Checking,
             trusted: wheelai_platform::trusted(),
             update_ask: Default::default(),
@@ -394,7 +401,11 @@ impl State {
     /// and the first is returned.
     fn reset(&mut self) -> Result<(), &'static str> {
         let done = self.reset_with(ai::forget_all);
-        self.refresh_all();
+        if self.settings.find_ais {
+            self.finding.clear();
+            self.links = std::array::from_fn(|_| providers::Link::Checking)
+        }
+        self.read_ais();
         done
     }
     fn reset_with(
@@ -524,7 +535,7 @@ fn main() {
         }
     });
     h.update(|s, _| {
-        s.refresh_all();
+        s.read_ais();
         s.check_login();
         if let Err(e) = s.install(&s.settings.clone()) {
             s.status = e.into();

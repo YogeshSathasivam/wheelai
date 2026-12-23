@@ -93,12 +93,19 @@ pub struct Preferences {
     #[serde(default = "bottom", skip_serializing_if = "is_bottom")]
     pub bubble: String,
     /// The AIs that run actions, in order: the first runs them and the others are backups,
-    /// used only when the ones above can't answer. Never empty once loaded.
+    /// used only when the ones above can't answer. Empty until one is found or added.
     #[serde(default)]
     pub ais: Vec<Ai>,
+    /// Whether to look for the AIs this computer already has, once, for someone new. Left out of
+    /// the file when it's done, so files from before it never start it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub find_ais: bool,
     /// Try the free AIs in the list before the ones that charge per use.
     #[serde(default, skip_serializing_if = "is_false")]
     pub free_first: bool,
+    /// Ask Codex for its faster answers, which use more of the ChatGPT plan.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fast_codex: bool,
     /// Files from before the ordered list name one AI, a model for each of the two, and
     /// whether the other is a backup. They're read into `ais` on load and not written again.
     #[serde(default, skip_serializing)]
@@ -241,8 +248,10 @@ impl Default for Preferences {
             bubble: bottom(),
             diagnostics: false,
             login: true,
-            ais: vec![Ai::new("codex"), Ai::new("copilot")],
+            ais: vec![],
+            find_ais: true,
             free_first: false,
+            fast_codex: false,
             provider: None,
             codex_model: None,
             copilot_model: None,
@@ -422,8 +431,7 @@ impl Preferences {
             return Err("Check preference limits");
         }
         let mut seen = HashSet::new();
-        if self.ais.is_empty()
-            || self.ais.len() > MOST_AIS
+        if self.ais.len() > MOST_AIS
             || self
                 .ais
                 .iter()
@@ -484,7 +492,14 @@ impl Preferences {
         };
         let mut value: Self = serde_json::from_slice(&data)
             .map_err(|_| "Invalid preferences. Original file preserved.")?;
-        value.upgrade()?;
+        // An empty list is a choice; a missing one is a file from before the list.
+        #[derive(Deserialize)]
+        struct Listed {
+            ais: Option<serde::de::IgnoredAny>,
+        }
+        let listed: Listed = serde_json::from_slice(&data)
+            .map_err(|_| "Invalid preferences. Original file preserved.")?;
+        value.upgrade(listed.ais.is_some())?;
         value.upgrade_wheel();
         // Some development builds could also put the bubble at the sides of the screen.
         if matches!(value.bubble.as_str(), "Left" | "Right") {
@@ -496,12 +511,12 @@ impl Preferences {
     /// Reads the settings of files from before the ordered AI list into it: the chosen AI
     /// first, then the other when it was the backup. Nothing is lost, and the next save writes
     /// only the list.
-    fn upgrade(&mut self) -> Check<()> {
+    fn upgrade(&mut self, listed: bool) -> Check<()> {
         let provider = self.provider.take();
         let codex = self.codex_model.take().unwrap_or_default();
         let copilot = self.copilot_model.take().unwrap_or_default();
         let fallback = self.fallback.take().unwrap_or(true);
-        if !self.ais.is_empty() {
+        if listed {
             return Ok(());
         }
         if !model_id(&codex) || !model_id(&copilot) {

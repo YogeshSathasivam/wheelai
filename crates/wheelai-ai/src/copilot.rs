@@ -226,6 +226,7 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
             detail,
             cost: if multiplier > 1. { 3 } else { price },
             efforts: vec![],
+            fast: false,
         })
     }
     if models.is_empty() {

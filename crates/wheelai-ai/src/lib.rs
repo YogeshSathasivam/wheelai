@@ -23,7 +23,7 @@ mod place;
 #[cfg(windows)]
 mod win;
 pub use acp::shutdown;
-pub use kind::{Ask, Billing, Door, Kind, handover};
+pub use kind::{Ask, Billing, Door, Kind, Offer, handover};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -76,6 +76,9 @@ pub struct Model {
     pub cost: u8,
     /// Reasoning levels the model accepts, when the provider says.
     pub efforts: Vec<String>,
+    /// Whether it can answer sooner for more of the plan's usage: offered, in an account's list,
+    /// and asked for, in a rewrite.
+    pub fast: bool,
 }
 /// How much of the current usage window is spent.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -478,6 +481,57 @@ impl<'a> Session<'a> {
         }
         Ok((ok, data))
     }
+    /// Sends `input`, closes stdin and returns the output up to the line `last` recognises, or
+    /// all of it, 256 KiB at most. The answer doesn't wait for the process, which gets a moment
+    /// to close by itself, with its folder, before it's stopped.
+    fn ask(
+        &self,
+        dir: tempfile::TempDir,
+        args: &[&str],
+        input: &str,
+        last: fn(&str) -> bool,
+    ) -> Check<Vec<u8>> {
+        const LIMIT: usize = 262_144;
+        let mut child = self.spawn(dir.path(), args)?;
+        let out = lines(&mut child, LIMIT as u64 + 1)?;
+        let sent = child
+            .stdin
+            .take()
+            .is_some_and(|mut stdin| stdin.write_all(input.as_bytes()).is_ok());
+        if !sent {
+            stop(&mut child);
+            return Err("Cannot reach the AI");
+        }
+        let mut data = String::new();
+        loop {
+            self.expired(&mut child)?;
+            match out.recv_timeout(Duration::from_millis(20)) {
+                Ok(line) => {
+                    data.push_str(&line);
+                    if data.len() > LIMIT {
+                        stop(&mut child);
+                        return Err("Response too long");
+                    }
+                    if last(&line) {
+                        break;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        thread::spawn(move || {
+            for _ in 0..100 {
+                if !matches!(child.try_wait(), Ok(None)) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20))
+            }
+            stop(&mut child);
+            drop(dir)
+        });
+        Ok(data.into_bytes())
+    }
     /// Sends JSON-RPC `requests` with stdin held open and returns the responses with the `want`
     /// ids, in that order, then stops the process.
     fn converse(
@@ -488,17 +542,7 @@ impl<'a> Session<'a> {
         want: &[u64],
     ) -> Check<Vec<Value>> {
         let mut child = self.spawn(dir, args)?;
-        let out = child.stdout.take().ok_or("Cannot read the AI")?;
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let mut lines = BufReader::new(out.take(4 << 20));
-            let mut line = String::new();
-            while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
-                if tx.send(std::mem::take(&mut line)).is_err() {
-                    break;
-                }
-            }
-        });
+        let rx = lines(&mut child, 4 << 20)?;
         let Some(mut stdin) = child.stdin.take() else {
             stop(&mut child);
             return Err("Cannot reach the AI");
@@ -538,6 +582,21 @@ impl<'a> Session<'a> {
         stop(&mut child);
         Ok(found.into_iter().flatten().collect())
     }
+}
+/// The process's output a line at a time, `limit` bytes at most. It ends when the output does.
+fn lines(child: &mut Proc, limit: u64) -> Check<mpsc::Receiver<String>> {
+    let out = child.stdout.take().ok_or("Cannot read the AI")?;
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut out = BufReader::new(out.take(limit));
+        let mut line = String::new();
+        while matches!(out.read_line(&mut line), Ok(n) if n > 0) {
+            if tx.send(std::mem::take(&mut line)).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(rx)
 }
 /// A running provider; on Windows with the Job Object that holds its process tree.
 struct Proc {
@@ -632,6 +691,7 @@ mod tests {
             detail: String::new(),
             cost,
             efforts: vec![],
+            fast: false,
         }
     }
     #[test]
@@ -709,6 +769,28 @@ mod tests {
         let steps = [Ok(()), Err("first"), Ok(()), Err("last"), Ok(())];
         let done = all(steps.into_iter().inspect(|_| tried.set(tried.get() + 1)));
         assert_eq!((done, tried.get()), (Err("first"), 5));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_doesnt_wait_for_the_app_to_close() {
+        let cancel = AtomicBool::new(false);
+        let shell = Path::new("/bin/sh");
+        let run = |script: &str, seconds| {
+            let dir = tempfile::tempdir().unwrap();
+            let last: fn(&str) -> bool = |l| l.contains("end");
+            Session::new(shell, seconds, &cancel)
+                .unwrap()
+                .ask(dir, &["-c", script], "hi\n", last)
+                .map(|out| String::from_utf8(out).unwrap())
+        };
+        let start = Instant::now();
+        let slow = run("read x; echo $x; echo end; sleep 5; echo late", 10);
+        assert_eq!(slow.as_deref(), Ok("hi\nend\n"));
+        assert!(start.elapsed() < Duration::from_secs(3));
+        // One that closes early gives what it wrote, for the caller to refuse.
+        assert_eq!(run("read x; echo part", 10).as_deref(), Ok("part\n"));
+        let late = run("read x; sleep 5", 0);
+        assert_eq!(late, Err("The AI took too long. Try again."));
     }
     #[test]
     fn whitespace() {

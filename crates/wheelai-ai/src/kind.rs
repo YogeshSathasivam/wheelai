@@ -52,15 +52,36 @@ pub struct Ask {
     pub model: Option<&'static str>,
 }
 
+/// What an AI offers someone choosing one, the free ones first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Offer {
+    /// A free allowance from its maker, whatever else it sells.
+    Free,
+    /// A plan the person may already pay for.
+    Plan,
+    PerUse,
+}
+impl Offer {
+    pub const ALL: [Offer; 3] = [Offer::Free, Offer::Plan, Offer::PerUse];
+    pub fn title(self) -> &'static str {
+        match self {
+            Offer::Free => "Free limits",
+            Offer::Plan => "Your plan",
+            Offer::PerUse => "Pay per use",
+        }
+    }
+}
+
 /// An AI that runs actions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
-    Codex,
-    Copilot,
-    Antigravity,
     OpenRouter,
     Groq,
     Gemini,
+    Copilot,
+    Antigravity,
+    Cloudflare,
+    Codex,
     OpenAi,
     Anthropic,
     AnthropicSignIn,
@@ -68,18 +89,18 @@ pub enum Kind {
     DeepSeek,
     Xai,
     Azure,
-    Cloudflare,
     Compatible,
 }
 impl Kind {
-    /// Every AI, in the order the AI page offers them.
+    /// Every AI, in the order the AI page offers them: by [`Kind::offer`], free ones first.
     pub const ALL: [Kind; 15] = [
-        Kind::Codex,
-        Kind::Copilot,
-        Kind::Antigravity,
         Kind::OpenRouter,
         Kind::Groq,
         Kind::Gemini,
+        Kind::Copilot,
+        Kind::Antigravity,
+        Kind::Cloudflare,
+        Kind::Codex,
         Kind::OpenAi,
         Kind::Anthropic,
         Kind::AnthropicSignIn,
@@ -87,7 +108,6 @@ impl Kind {
         Kind::DeepSeek,
         Kind::Xai,
         Kind::Azure,
-        Kind::Cloudflare,
         Kind::Compatible,
     ];
     /// Its place in [`Kind::ALL`].
@@ -146,6 +166,19 @@ impl Kind {
             Kind::Codex | Kind::Copilot | Kind::Antigravity | Kind::AnthropicSignIn => Door::App,
             Kind::OpenRouter => Door::Account,
             _ => Door::Key,
+        }
+    }
+    /// What it offers someone who hasn't added it, as its maker published it in December 2026.
+    pub fn offer(self) -> Offer {
+        match self {
+            Kind::OpenRouter
+            | Kind::Groq
+            | Kind::Gemini
+            | Kind::Copilot
+            | Kind::Antigravity
+            | Kind::Cloudflare => Offer::Free,
+            Kind::Codex => Offer::Plan,
+            _ => Offer::PerUse,
         }
     }
     /// What an action costs with `model`.
@@ -275,6 +308,7 @@ mod tests {
             assert_eq!(Kind::from_id(k.id()), Some(k));
         }
         assert_eq!(Kind::from_id("future-ai"), None);
+        assert!(Kind::ALL.is_sorted_by_key(|k| k.offer() as u8));
     }
     #[test]
     fn the_anthropic_sign_in_is_an_app_billed_per_use() {

@@ -133,6 +133,7 @@ fn catalog(reply: &Value) -> Check<Account> {
             detail: String::new(),
             cost: u8::from(id != current),
             efforts: vec![],
+            fast: false,
         })
     }
     if models.is_empty() {

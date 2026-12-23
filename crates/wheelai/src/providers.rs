@@ -44,7 +44,8 @@ impl State {
             self.refresh(kind)
         }
     }
-    /// Whether WheelAI looks at this AI. One reached through an app waits until it's on the list:
+    /// Whether WheelAI looks at this AI. One reached through an app waits until it's on the list,
+    /// apart from the search for someone new (`find_ais`):
     /// looking starts the app, which takes a hundred megabytes or more, and asking `ant` can renew
     /// a sign-in that other tools share.
     pub fn looked_at(&self, kind: Kind) -> bool {
@@ -63,7 +64,8 @@ impl State {
             };
             h.update(move |s, tx| {
                 tx.animated();
-                s.links[kind.index()] = link
+                s.links[kind.index()] = link;
+                s.looked(kind)
             });
         });
     }
@@ -112,6 +114,16 @@ impl State {
             .or_else(|| ai::cheapest(&a.models))
             .cloned()
     }
+    /// The model as an action asks for it: with faster answers only when they're switched on.
+    fn asked(&self, kind: Kind) -> Option<Model> {
+        let mut model = self.model(kind)?;
+        model.fast &= kind == Kind::Codex && self.settings.fast_codex;
+        Some(model)
+    }
+    /// Whether Codex is on the list with a model that offers faster answers.
+    pub fn can_hurry(&self) -> bool {
+        self.listed().contains(&Kind::Codex) && self.model(Kind::Codex).is_some_and(|m| m.fast)
+    }
     /// What an action costs with this AI's model.
     pub fn billing(&self, kind: Kind) -> Billing {
         kind.billing(&self.model(kind).map(|m| m.id).unwrap_or_default())
@@ -134,7 +146,7 @@ impl State {
         kinds.sort_by_key(|k| self.tired(*k));
         let mut route: Vec<_> = kinds
             .into_iter()
-            .filter_map(|k| self.model(k).map(|m| (k, m)))
+            .filter_map(|k| self.asked(k).map(|m| (k, m)))
             .collect();
         if route.iter().any(|(k, _)| !self.tired(*k)) {
             route.retain(|(k, _)| !self.tired(*k))
@@ -211,6 +223,7 @@ impl State {
             return;
         }
         match kind.door() {
+            Door::App if self.signed_out(kind) => self.sign_in(kind),
             Door::App => self.refresh(kind),
             Door::Account => self.sign_in(kind),
             Door::Key => {
@@ -219,12 +232,8 @@ impl State {
             }
         }
     }
-    /// Takes an AI off the list, and deletes its key if WheelAI saved one. The last one stays,
-    /// so actions always have somewhere to go.
+    /// Takes an AI off the list, and deletes its key if WheelAI saved one.
     pub fn remove_ai(&mut self, kind: Kind) {
-        if self.settings.ais.len() <= 1 {
-            return;
-        }
         let mut p = self.settings.clone();
         p.ais.retain(|a| a.id != kind.id());
         // Still on the list, it keeps its key.
@@ -363,6 +372,7 @@ pub fn preview(s: &mut State) {
         detail: String::new(),
         cost,
         efforts: vec![],
+        fast: false,
     };
     for kind in Kind::ALL {
         // A scene may have set an AI already; the startup refresh keeps it.

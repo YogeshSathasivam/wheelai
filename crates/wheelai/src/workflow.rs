@@ -241,6 +241,8 @@ impl State {
             self.prewarm();
             self.wheel()
         } else {
+            // Its app starts while the selection's formatting is copied.
+            self.prewarm();
             self.run(id, "")
         }
     }

@@ -62,10 +62,10 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 
 | Page | Scenes |
 | --- | --- |
-| Home | `home`; `start` (the first run with no AI app); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
+| Home | `home`; `start` (the first run with no AI found); `start-found` (Codex found, signed out); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
 | History | `history` (a few results, one open); `history-warning` (turning it off); `history-empty`; `history-off` |
 | Actions | `actions`; `wheel-drag` (one of the wheel's actions being dragged); `create` (the Create action dialog as the wheel's Add opens it); `create-full` (the dialog over a full wheel, refusing a name that's taken); `prompt` (Friendly's rewritten prompt open in the Library); `prompt-translate` (Translate's prompt open) |
-| AI | `ai`; `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
+| AI | `ai`; `ai-empty` (nothing on the list, Codex found signed out); `ai-search` (searching for "free"); `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
 | Insights | `insights` (sample use); `insights-empty` (nothing counted yet); `insights-off` (counting switched off); `insights-apps` (every app listed and Code's Try › tip open); `insights-no-apps` (Count which apps off) |
 | Shortcuts | `shortcuts` |
 | Settings | `settings`; `reset` (the warning before Reset); `updating` (an update partway through its download); `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
@@ -169,6 +169,10 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
 - **Reset.** Use test keys. **Settings ▸ Reset…** warns first; Return and Esc cancel and nothing
   changes. **Reset everything** brings back the default shortcuts and actions, empties History and
   Insights, and deletes every `WheelAI` key in Keychain Access or Credential Manager.
+- **A new start.** With no `preferences.json`, open WheelAI: Home says it's checking this computer,
+  then the AIs you're signed in to are on the AI page, free ones first, and one that's signed out
+  shows **Sign in…**. Remove them all and restart: the list stays empty. **Check this computer**
+  finds them again. Update or reinstall with AIs on the list: they, their order and models stay.
 - **An AI app that updates.** Run an action with Codex or Copilot, update that app without quitting
   WheelAI, and run it again: it works. Uninstall it: the next AI takes over.
 - **Slow answers.** With the wheel open, wait half a minute before picking an action: it still

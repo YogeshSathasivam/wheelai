@@ -80,6 +80,7 @@ some text, run an action and undo it.
 
 1. Add it to `Kind` in `crates/wheelai-ai/src/kind.rs`: its id, name, how it's reached
    (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a one-line note.
+   `offer` groups it under Add an AI, and its place in `Kind::ALL` follows: free limits, a plan, pay per use.
    The settings file stores only the id, so ids never change.
 2. An AI with an OpenAI-style chat API needs only its address, headers and messages in `api.rs`
    and its model filter in `api/catalog.rs`; it should support JSON answers. One whose address

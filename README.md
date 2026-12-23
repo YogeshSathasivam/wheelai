@@ -83,7 +83,9 @@ Then:
 
 1. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
    needs it to read and replace the text you select.
-2. Add an AI on the **AI** page. Any one of these works:
+2. Connect an AI. WheelAI checks this computer once for AI apps you're already signed in to and
+   adds the ones that are free or on your plan. If there are none, add one on the **AI** page. Any
+   one of these works:
    - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
      account and use its free models (about 50 uses a day).
    - **Your plan:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
@@ -174,11 +176,20 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
 The first time it opens, Home walks you through three steps: allow Accessibility, connect an
-AI, and try a first rewrite in the **Try it here** box. If no AI app is found, the Connect step
-offers **Sign in free…** with OpenRouter, so you can start without a plan or installing
-anything. If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
+AI, and try a first rewrite in the **Try it here** box. For the second step WheelAI looks once for
+Codex, Copilot, Antigravity, `ant` and keys it saved before; it reads no other files or apps. Those
+ready to use go on your list, free ones first. One that charges per use is only offered, and one
+that's signed out shows **Sign in…**. With none, **Choose an AI…** opens the AI page and
+**Sign in free…** uses OpenRouter, so you can start without a plan or installing anything.
+Updating WheelAI keeps your AIs, their order and their models, and never looks again; Reset does.
+
+If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
 command to copy and picks the app up as soon as it's there. Under
-**Add an AI**, each AI says what it costs and who sees your text before you add it. An AI that
+**Add an AI**, those with free limits come first, then the ones on a plan, then those that charge
+per use. Each says what it costs and who sees your text before you add it. Search by name,
+company or "free", and **Check this computer** looks for installed AIs again. You can remove any
+AI, even the last one. When your Codex model offers it, **Faster Codex** asks for sooner answers,
+which use more of your ChatGPT plan; it's off until you turn it on. An AI that
 is out of uses says when it's back, and the one running actions in its place reads
 **Standing in**.
 

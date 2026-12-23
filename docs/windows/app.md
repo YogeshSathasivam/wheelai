@@ -83,7 +83,7 @@ there. Three steps keep the same shape and the same Orbit cheer:
 | Step | macOS | Windows |
 | --- | --- | --- |
 | 1 | Allow Accessibility | **Check your shortcut:**<br>• Shows the wheel shortcut. If a CJK IME is installed, it offers the alternative from §8.1.<br>• "Press it now" uses the existing shortcut test mode ("Recognized").<br>• It's done once the shortcut has been recognized.<br>• Footnote with a **Show me** link to `ms-settings:taskbar`: "Keep Orbit in view: Settings ▸ Personalization ▸ Taskbar ▸ Other system tray icons" |
-| 2 | Connect an AI | Same, with Windows install help (§12.4) |
+| 2 | Connect an AI: looks once for the AIs already on the computer | Same, with Windows install help (§12.4) |
 | 3 | Try a first rewrite | Same: the Try it box or any app |
 
 `trusted()` returns `true` on Windows, so every check that reads it holds:

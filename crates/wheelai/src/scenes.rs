@@ -1,6 +1,13 @@
 //! The pages `--snap` can draw without a window, each in the state its name says.
 use super::*;
 
+/// Someone new on `tab`, on a computer with none of the AIs on it.
+fn new_here(s: &mut State, tab: Tab) {
+    s.tab = tab;
+    s.settings.onboarding_done = false;
+    s.settings.ais.clear();
+    s.links = std::array::from_fn(|_| providers::Link::Failed("Install the AI's app"))
+}
 /// Headless previews of each page: `wheelai --snap out.png --scene actions`.
 type Scene = (&'static str, fn(&mut State));
 pub const SCENES: &[Scene] = &[
@@ -64,14 +71,21 @@ pub const SCENES: &[Scene] = &[
             })
         }
     }),
-    // The first run on a computer with no AI app: the free way in comes first.
-    ("start", |s| {
-        s.tab = Tab::Home;
-        s.settings.onboarding_done = false;
-        s.settings.ais = ["codex", "copilot"].map(wheelai_core::Ai::new).into();
-        for k in [ai::Kind::Codex, ai::Kind::Copilot] {
-            s.links[k.index()] = providers::Link::Failed("Install Codex")
-        }
+    // The first run on a computer with no AI on it.
+    ("start", |s| new_here(s, Tab::Home)),
+    // The first run with Codex installed but signed out.
+    ("start-found", |s| {
+        new_here(s, Tab::Home);
+        s.links[ai::Kind::Codex.index()] = providers::Link::Failed("Sign in to Codex")
+    }),
+    // The AI page with nothing on the list, and Codex found signed out.
+    ("ai-empty", |s| {
+        new_here(s, Tab::Ai);
+        s.links[ai::Kind::Codex.index()] = providers::Link::Failed("Sign in to Codex")
+    }),
+    ("ai-search", |s| {
+        new_here(s, Tab::Ai);
+        s.ai_search = rune::TextEdit::new("free")
     }),
     // The Anthropic sign-in, signed out, with an Anthropic key below it as its backup.
     ("anthropic-signin", |s| {
@@ -85,6 +99,7 @@ pub const SCENES: &[Scene] = &[
             detail: String::new(),
             cost: 0,
             efforts: vec![],
+            fast: false,
         };
         s.links[ai::Kind::AnthropicSignIn.index()] =
             providers::Link::Failed("Sign in to Anthropic");
