@@ -179,10 +179,7 @@ impl Panel {
                 Fix::of("Allow Accessibility"),
             ),
             "update" => Mode::Updating(rune::LiveText::new("Downloading WheelAI 2.1.0… 45%")),
-            "fix" => Mode::Message(
-                "Install Codex to use your ChatGPT plan".into(),
-                Some(Fix::Ai),
-            ),
+            "fix" => Mode::Message("Install the Codex CLI".into(), Some(Fix::Ai)),
             _ => Mode::Floating,
         };
         self

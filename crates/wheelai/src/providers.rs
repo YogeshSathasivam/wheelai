@@ -417,6 +417,7 @@ pub fn preview(s: &mut State) {
                     window: Some(10_080),
                 }),
             }),
+            Kind::ChatGpt => Link::Failed(Why::SignedOut.say("Sign in to ChatGPT")),
             Kind::Copilot => Link::Failed(Why::SignedOut.say("Sign in to Copilot")),
             Kind::Antigravity => Link::Failed(Why::Missing.say("Install the Antigravity CLI")),
             Kind::OpenRouter => Link::Ready(Account {

@@ -179,6 +179,17 @@ impl State {
     }
 }
 
+impl State {
+    /// The way in for someone who pays for ChatGPT.
+    fn use_chatgpt(&mut self) {
+        if self.listed().contains(&Kind::ChatGpt) {
+            self.sign_in(Kind::ChatGpt)
+        } else {
+            self.add_ai(Kind::ChatGpt)
+        }
+    }
+}
+
 /// Orbit, how far along the setup is, and a bar that fills.
 fn hero(s: &State, p: Paint, at: Step) -> El {
     let n = done(s).iter().filter(|d| **d).count();
@@ -322,6 +333,15 @@ fn connect(s: &State, p: Paint) -> El {
                     "Come back here. WheelAI notices by itself.",
                 ],
             )
+        } else if kind == Kind::ChatGpt {
+            numbered(
+                p,
+                &[
+                    "Sign in with the account that has your ChatGPT plan.",
+                    "Approve WheelAI.",
+                    "Come back here. WheelAI notices by itself.",
+                ],
+            )
         } else {
             numbered(
                 p,
@@ -336,17 +356,23 @@ fn connect(s: &State, p: Paint) -> El {
             "signing-in",
             &format!("Finish in your browser: {}", kind.short()),
             "Its sign-in page has opened in your browser.",
-            vec![
-                steps,
-                line()
-                    .child(spinner(p, 14.))
-                    .child(button(p, "Open the page again", move |s: &mut State| {
-                        s.sign_in(kind)
-                    }))
-                    .child(button(p, "Cancel", move |s: &mut State| {
-                        s.cancel_sign_in(kind)
-                    })),
-            ],
+            [
+                Some(steps),
+                (kind == Kind::ChatGpt).then(|| note(p, crate::ai_page::PLAN_REFUSED)),
+                Some(
+                    line()
+                        .child(spinner(p, 14.))
+                        .child(button(p, "Open the page again", move |s: &mut State| {
+                            s.sign_in(kind)
+                        }))
+                        .child(button(p, "Cancel", move |s: &mut State| {
+                            s.cancel_sign_in(kind)
+                        })),
+                ),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
         );
     }
     let mut rest = vec![];
@@ -377,6 +403,22 @@ fn connect(s: &State, p: Paint) -> El {
                 "The text you rewrite goes to OpenRouter and the maker of the free model, who may keep it. Leave out passwords and secrets.",
             )),
     );
+    if matches!(s.link(Kind::ChatGpt), Link::Failed(_)) {
+        rest.push(
+            line()
+                .key("chatgpt")
+                .child(crate::logos::logo(p, Kind::ChatGpt, 18.))
+                .child(
+                    note(
+                        p,
+                        "Already pay for ChatGPT? Use your plan, with no API key.",
+                    )
+                    .grow(1.)
+                    .shrink(),
+                )
+                .child(button(p, "Sign in with ChatGPT", State::use_chatgpt)),
+        )
+    }
     // What's here already, one click away.
     for kind in s.found().into_iter().take(3) {
         let (words, act) = if s.signed_out(kind) {

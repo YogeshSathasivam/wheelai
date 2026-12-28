@@ -13,11 +13,13 @@ mod ant;
 mod antigravity;
 mod api;
 mod app;
+mod chatgpt;
 mod codex;
 mod copilot;
 mod fault;
 mod keys;
 mod kind;
+mod loopback;
 mod net;
 mod openrouter;
 mod place;
@@ -127,6 +129,7 @@ pub struct Account {
 /// Reads the account's plan, models and usage. Fails with a short, user-facing reason.
 pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
     match kind {
+        Kind::ChatGpt => chatgpt::account(cancel),
         Kind::Codex => codex::account(cancel),
         Kind::Copilot => copilot::account(cancel),
         Kind::Antigravity => antigravity::account(cancel),
@@ -134,9 +137,11 @@ pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
     }
 }
 /// Runs the provider's own browser sign-in, waiting up to five minutes. App tokens stay with the
-/// CLI; OpenRouter's key goes to the key safe. `open` shows a web page in the browser.
+/// CLI; OpenRouter's key and the ChatGPT sign-in go to the key safe. `open` shows a web page
+/// in the browser.
 pub fn sign_in(kind: Kind, open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
     match kind {
+        Kind::ChatGpt => chatgpt::sign_in(open, cancel),
         Kind::Codex => codex::sign_in(cancel),
         Kind::Copilot => copilot::sign_in(cancel),
         Kind::Antigravity => antigravity::sign_in(cancel),
@@ -177,6 +182,7 @@ pub fn test(kind: Kind, model: &Model, cancel: &AtomicBool) -> Check<()> {
 pub fn forget(kind: Kind) -> Check<()> {
     match kind.door() {
         Door::App => Ok(()),
+        _ if kind == Kind::ChatGpt => chatgpt::forget(),
         _ if kind.ask().is_some() => keys::forget(kind.id()).and(place::forget(kind)),
         _ => keys::forget(kind.id()),
     }
@@ -336,6 +342,7 @@ fn ask(
     }
     let prompt = || json!({"rules": rules, "instruction": instruction, "text": text}).to_string();
     let answer = match kind {
+        Kind::ChatGpt => chatgpt::rewrite(model, rules, instruction, text, cancel)?,
         Kind::Codex => codex::rewrite(model, &prompt(), cancel)?,
         Kind::Copilot => copilot::rewrite(model, &prompt(), cancel)?,
         Kind::Antigravity => antigravity::rewrite(model, &prompt(), cancel)?,

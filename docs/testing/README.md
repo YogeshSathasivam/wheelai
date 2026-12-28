@@ -65,10 +65,10 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 
 | Page | Scenes |
 | --- | --- |
-| Home | `home`; `update-ready` (an update waiting to start); `updated` (the run after it did); `start` (the first run with no AI found); `start-found` (Codex found, signed out); `guide-welcome`, `guide-reach`, `guide-sign-in`, `guide-test`, `guide-test-failed`, `guide-rewrite`, `guide-done` (the setup's other steps); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
+| Home | `home`; `update-ready` (an update waiting to start); `updated` (the run after it did); `start` (the first run with no AI found); `start-found` (Codex found, signed out); `guide-welcome`, `guide-reach`, `guide-sign-in`, `guide-test`, `guide-test-failed`, `guide-rewrite`, `guide-done` (the setup's other steps); `guide-chatgpt` (its ChatGPT sign-in waiting for the browser); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
 | History | `history` (a few results, one open); `history-warning` (turning it off); `history-empty`; `history-off` |
 | Actions | `actions`; `wheel-drag` (one of the wheel's actions being dragged); `create` (the Create action dialog as the wheel's Add opens it); `create-full` (the dialog over a full wheel, refusing a name that's taken); `prompt` (Friendly's rewritten prompt open in the Library); `prompt-translate` (Translate's prompt open) |
-| AI | `ai`; `ai-empty` (nothing on the list, Codex found signed out); `ai-search` (searching for "free"); `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
+| AI | `ai`; `ai-empty` (nothing on the list, Codex found signed out); `ai-search` (searching for "free"); `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed); `chatgpt` (waiting for the browser, above Codex) |
 | Insights | `insights` (sample use); `insights-empty` (nothing counted yet); `insights-off` (counting switched off); `insights-apps` (every app listed and Code's Try › tip open); `insights-no-apps` (Count which apps off) |
 | Shortcuts | `shortcuts` |
 | Settings | `settings`; `reset` (the warning before Reset); `updating` (an update partway through its download); `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
@@ -186,6 +186,11 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   gone and a paid one. It passes only if they answer and OpenRouter's own total hasn't moved. Run it
   after any change to `api/free.rs`; it uses about nine free uses and leaves a key to delete at
   OpenRouter.
+- **ChatGPT.** `cargo test -p wheelai-ai live_chatgpt -- --ignored --nocapture` signs
+  in with a paid account, rewrites with every model, renews the sign-in (three actions at once,
+  cancelled midway, after a relaunch), then removes it and checks that OpenAI refuses it. In the
+  app: add ChatGPT and sign in; quit, reopen and run an action; remove
+  it, and no `WheelAI` item named `chatgpt` is left in the key safe. Then try a ChatGPT Free account.
 - **Reconnect.** On a working AI, **⋯ ▸ Test connection** says it works and how fast. **Sign in
   again…**, then **Cancel**: it still works. **Change key…** with a wrong key: refused, and the old
   one still works. Remove OpenRouter while its page is open, then approve there: no `WheelAI` key

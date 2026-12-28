@@ -58,6 +58,13 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
   `https://` only, with no name, password, query or fragment in it; Azure only at Azure's own
   host names, Cloudflare only at `api.cloudflare.com`. An **Other** service sees the text and the
   key, so the AI page says to use only one you trust.
+- **ChatGPT:** you sign in on OpenAI's own page in your
+  browser (OAuth with PKCE, back to a one-time port on this computer). WheelAI never sees your
+  password. It keeps a renewal token, the ID OpenAI gave the sign-in and a random name for this
+  computer in the Keychain or Credential Manager; access tokens last an hour and stay in memory.
+  OpenAI's reply also names who signed in, which WheelAI doesn't keep. Removing ChatGPT or resetting
+  deletes all of it and asks OpenAI to end the sign-in; without a connection, it ends by itself
+  within 30 days. Requests go only to `api.openai.com`, which is asked not to store them.
 - **Anthropic sign-in (Mac):** you sign in through Anthropic's own `ant` app, and WheelAI runs it
   only if it carries Anthropic's Developer ID signature. WheelAI asks `ant` for a short-lived
   access token, keeps it in memory for ten minutes at most and sends it only to Anthropic's API.

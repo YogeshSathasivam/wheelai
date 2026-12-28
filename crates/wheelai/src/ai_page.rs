@@ -162,6 +162,8 @@ fn provider(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn: usi
     let row = provider_row(s, p, kind, (at, of), turn);
     let under = if s.key.kind == Some(kind) {
         key_entry(s, p, kind)
+    } else if kind == Kind::ChatGpt && matches!(s.link(kind), Link::SigningIn) {
+        note(p, PLAN_REFUSED).pl(44.).pr(14.).pb(14.)
     } else if let Link::Failed(e) = s.link(kind) {
         if let Some(setup) = setup(kind, e.why) {
             instructions(p, kind, setup)
@@ -178,6 +180,8 @@ fn provider(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn: usi
         .child(row)
         .child(under.ml(if of > 1 { GRIP_W } else { 0. }))
 }
+/// OpenAI's page stops there without telling WheelAI, so it's said while the page is open.
+pub const PLAN_REFUSED: &str = "If ChatGPT says you can't continue with your plan, click Cancel, then try Codex or another AI.";
 /// What signing in to Anthropic through `ant` also does, said before the person signs in.
 fn shared_note(kind: Kind, why: Why) -> Option<String> {
     (kind == Kind::AnthropicSignIn && why == Why::SignedOut).then(|| {

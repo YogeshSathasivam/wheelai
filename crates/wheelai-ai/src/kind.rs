@@ -6,7 +6,7 @@
 pub enum Door {
     /// The maker's own command-line app, signed in with the user's account.
     App,
-    /// A sign-in in the browser that hands WheelAI a key.
+    /// A sign-in in the browser, which WheelAI keeps.
     Account,
     /// A key the user pastes.
     Key,
@@ -80,6 +80,7 @@ pub enum Kind {
     Gemini,
     Copilot,
     Antigravity,
+    ChatGpt,
     Codex,
     OpenAi,
     Anthropic,
@@ -93,12 +94,13 @@ pub enum Kind {
 }
 impl Kind {
     /// Every AI, in the order the AI page offers them: by [`Kind::offer`], free ones first.
-    pub const ALL: [Kind; 15] = [
+    pub const ALL: [Kind; 16] = [
         Kind::OpenRouter,
         Kind::Groq,
         Kind::Gemini,
         Kind::Copilot,
         Kind::Antigravity,
+        Kind::ChatGpt,
         Kind::Codex,
         Kind::OpenAi,
         Kind::Anthropic,
@@ -114,8 +116,9 @@ impl Kind {
     pub fn index(self) -> usize {
         self as usize
     }
-    pub fn id(self) -> &'static str {
+    pub const fn id(self) -> &'static str {
         match self {
+            Kind::ChatGpt => "chatgpt",
             Kind::Codex => "codex",
             Kind::Copilot => "copilot",
             Kind::Antigravity => "antigravity",
@@ -135,7 +138,8 @@ impl Kind {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Codex => "ChatGPT (Plans) / Codex",
+            Kind::ChatGpt => "ChatGPT (Plans)",
+            Kind::Codex => "Codex",
             Kind::Copilot => "GitHub Copilot",
             Kind::Antigravity => "Google Antigravity",
             Kind::OpenRouter => "OpenRouter",
@@ -152,10 +156,10 @@ impl Kind {
             Kind::Compatible => "Other (OpenAI-compatible)",
         }
     }
-    /// Its name inside a sentence, where the full one of Codex would read badly.
+    /// Its name inside a sentence, where the full one of ChatGPT would read badly.
     pub fn short(self) -> &'static str {
         match self {
-            Kind::Codex => "ChatGPT",
+            Kind::ChatGpt => "ChatGPT",
             _ => self.name(),
         }
     }
@@ -171,7 +175,7 @@ impl Kind {
     pub fn door(self) -> Door {
         match self {
             Kind::Codex | Kind::Copilot | Kind::Antigravity | Kind::AnthropicSignIn => Door::App,
-            Kind::OpenRouter => Door::Account,
+            Kind::OpenRouter | Kind::ChatGpt => Door::Account,
             _ => Door::Key,
         }
     }
@@ -181,14 +185,14 @@ impl Kind {
             Kind::OpenRouter | Kind::Groq | Kind::Gemini | Kind::Copilot | Kind::Antigravity => {
                 Offer::Free
             }
-            Kind::Codex => Offer::Plan,
+            Kind::ChatGpt | Kind::Codex => Offer::Plan,
             _ => Offer::PerUse,
         }
     }
     /// What an action costs.
     pub fn billing(self) -> Billing {
         match self {
-            Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
+            Kind::ChatGpt | Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
             // Only its free models are used (`api/free.rs`).
             Kind::OpenRouter => Billing::Free,
             // Cloudflare has a daily allowance too, but its paid plan charges past it unasked.
@@ -199,7 +203,7 @@ impl Kind {
     /// Who sees the text: the company the request goes to.
     pub fn company(self) -> &'static str {
         match self {
-            Kind::Codex | Kind::OpenAi => "OpenAI",
+            Kind::ChatGpt | Kind::Codex | Kind::OpenAi => "OpenAI",
             Kind::Copilot => "GitHub",
             Kind::OpenRouter => "OpenRouter and the model's maker",
             Kind::Groq => "Groq",
@@ -229,6 +233,10 @@ impl Kind {
             _ => None,
         }
     }
+    /// Where its maker shows how much of a plan is used.
+    pub fn usage_page(self) -> Option<&'static str> {
+        matches!(self, Kind::ChatGpt | Kind::Codex).then_some("https://chatgpt.com/settings/usage")
+    }
     /// What an AI needs besides its key, when it has no fixed address.
     pub fn ask(self) -> Option<Ask> {
         match self {
@@ -250,9 +258,10 @@ impl Kind {
     /// What to know before adding it: cost and privacy, in a sentence.
     pub fn note(self) -> &'static str {
         match self {
-            Kind::Codex => {
-                "Use your ChatGPT plan. No API key needed. Works through OpenAI's Codex app."
+            Kind::ChatGpt => {
+                "Use your paid ChatGPT plan by signing in with your browser. No API key and nothing to install."
             }
+            Kind::Codex => "Uses OpenAI's Codex app and the ChatGPT plan it's signed in to.",
             Kind::Copilot => "Uses the Copilot app and your GitHub plan, including Copilot Free.",
             Kind::Antigravity => {
                 "Uses the Antigravity app and your Google account, including its free weekly allowance. Unless you turn off Enable Telemetry in Antigravity, Google may use your text to improve its models."
@@ -309,6 +318,16 @@ mod tests {
     fn cloudflare_counts_as_charged_per_use() {
         let k = Kind::Cloudflare;
         assert_eq!((k.offer(), k.billing()), (Offer::PerUse, Billing::PerUse));
+    }
+    /// Two ways to the same plan, each on its own row.
+    #[test]
+    fn chatgpt_and_codex_are_both_a_plan() {
+        for k in [Kind::ChatGpt, Kind::Codex] {
+            assert_eq!((k.offer(), k.billing()), (Offer::Plan, Billing::Plan));
+            assert!(k.usage_page().is_some() && k.key_page().is_none());
+        }
+        assert_eq!(Kind::ChatGpt.door(), Door::Account);
+        assert_eq!(Kind::Codex.door(), Door::App);
     }
     #[test]
     fn the_anthropic_sign_in_is_an_app_billed_per_use() {

@@ -100,6 +100,15 @@ hands the action to the next AI.
   too; tools and web search are off. Of `exec --json`'s events it skips notices, reasoning,
   streamed updates and commentary, takes one final answer, and refuses any tool. The answer is used
   as soon as the turn ends (`Session::ask`), while Codex closes by itself.
+- **ChatGPT** (`chatgpt.rs`): the same plan as Codex's, with no app. It's OpenAI's
+  [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) for
+  open-source apps, a preview: a new registration per sign-in, then the Responses API with
+  `store: false` and a strict JSON answer. The renewal token is replaced each time it's used, so
+  renewals run one at a time on their own thread and are never cancelled, and only OpenAI's word
+  that it's spent (`refusal`) deletes the sign-in. The ID token's signature isn't checked, as it
+  comes straight from OpenAI over HTTPS and nothing goes by it. OpenAI gives no plan name or usage
+  here, and stops an account it won't take on its own page without telling WheelAI, so the row says
+  what to do while that page is open.
 - **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions, run as a
   recipe on the shared ACP engine (below). On Copilot Free, which lists no models, actions run
   with Auto.
@@ -149,6 +158,8 @@ address the user gives:
   to curl on stdin as a config file. Only `https://`, no redirects, a deadline and a size cap.
 - `keys.rs` keeps each key in the macOS Keychain (service `WheelAI`, account = the AI's id) or
   Windows Credential Manager (`WheelAI/<id>`). Keys are never written to settings or logs.
+- `loopback.rs` is what the browser sign-ins share: the one-time listener, random values and
+  encodings.
 - `openrouter.rs` signs in with OpenRouter's PKCE flow: a random verifier and path, a one-time
   listener on `127.0.0.1` and `::1`, five minutes to finish in the browser, then the code is
   exchanged for a key that goes to the key store. The sign-in page is asked to suggest a limit of
@@ -197,8 +208,9 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
   (`model_instructions_file`) was tried too: the middle answer took 2.9 s instead of 4.8 s over
   eight rewrites, but Fix grammar then left two sentences joined by a comma every time, so
   Codex keeps its own.
-- **Sign in with ChatGPT:** OpenAI's sign-in for open-source apps refused a ChatGPT Free account
-  ("You can't continue with this workspace and plan"). Paid plans haven't been tested.
+- **ChatGPT Free through its own sign-in:** OpenAI's sign-in for open-source apps refused a Free account
+  ("You can't continue with this workspace and plan"). A paid account worked; which plans do isn't
+  published.
 - **ChatGPT Free through Codex:** should work like any ChatGPT plan, but hasn't been tested with
   a Free account.
 - **A stronger cage for the apps:** on Windows, see

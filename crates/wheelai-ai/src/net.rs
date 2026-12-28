@@ -39,6 +39,20 @@ fn quote(s: &str) -> String {
 }
 /// The config curl reads from stdin. Refuses what could break out of a line or read a file.
 fn config(url: &str, headers: &[(&str, &str)], body: Option<&Value>) -> Check<String> {
+    let mut c = head(url, headers)?;
+    if let Some(body) = body {
+        // Compact JSON has no raw line breaks, and an object never starts with curl's `@`.
+        let json = body.to_string();
+        if !json.starts_with('{') {
+            return Err(UNREACHED);
+        }
+        c += "header = \"Content-Type: application/json\"\n";
+        c += &format!("data-binary = {}\n", quote(&json));
+    }
+    Ok(c)
+}
+/// The address and headers of a request, for curl's config.
+fn head(url: &str, headers: &[(&str, &str)]) -> Check<String> {
     let clean = |s: &str| !s.chars().any(char::is_control);
     if !url.starts_with("https://") || !clean(url) {
         return Err(UNREACHED);
@@ -49,15 +63,6 @@ fn config(url: &str, headers: &[(&str, &str)], body: Option<&Value>) -> Check<St
             return Err(UNREACHED);
         }
         c += &format!("header = {}\n", quote(&format!("{name}: {value}")));
-    }
-    if let Some(body) = body {
-        // Compact JSON has no raw line breaks, and an object never starts with curl's `@`.
-        let json = body.to_string();
-        if !json.starts_with('{') {
-            return Err(UNREACHED);
-        }
-        c += "header = \"Content-Type: application/json\"\n";
-        c += &format!("data-binary = {}\n", quote(&json));
     }
     Ok(c)
 }
@@ -84,7 +89,25 @@ pub fn request(
     limit: usize,
     cancel: &AtomicBool,
 ) -> Check<Response> {
-    let input = config(url, headers, body)?;
+    run(config(url, headers, body)?, seconds, limit, cancel)
+}
+/// Posts a form, as OAuth's token requests want. `form` is already percent-encoded.
+pub fn post_form(
+    url: &str,
+    form: &str,
+    seconds: u64,
+    limit: usize,
+    cancel: &AtomicBool,
+) -> Check<Response> {
+    if form.starts_with('@') || form.chars().any(char::is_control) {
+        return Err(UNREACHED);
+    }
+    let mut input = head(url, &[])?;
+    input += &format!("data-binary = {}\n", quote(form));
+    run(input, seconds, limit, cancel)
+}
+/// Runs curl with a config on its stdin.
+fn run(input: String, seconds: u64, limit: usize, cancel: &AtomicBool) -> Check<Response> {
     let curl = curl().ok_or(UNREACHED)?;
     let dir = scratch()?;
     let max = seconds.saturating_sub(2).max(5).to_string();

@@ -87,7 +87,11 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     // The first run on a computer with no AI on it.
-    ("start", |s| new_here(s, Tab::Home)),
+    ("start", |s| {
+        new_here(s, Tab::Home);
+        s.links[ai::Kind::ChatGpt.index()] =
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to ChatGPT"))
+    }),
     // Each other step of the setup.
     ("guide-welcome", |s| {
         new_here(s, Tab::Home);
@@ -125,13 +129,30 @@ pub const SCENES: &[Scene] = &[
     ("start-found", |s| {
         new_here(s, Tab::Home);
         s.links[ai::Kind::Codex.index()] =
-            providers::Link::Failed(ai::Why::SignedOut.say("Sign in with your ChatGPT account"))
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"))
+    }),
+    // Setup's sign-in to ChatGPT.
+    ("guide-chatgpt", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Connect);
+        s.settings.ais = vec![wheelai_core::Ai::new("chatgpt")];
+        s.links[ai::Kind::ChatGpt.index()] = providers::Link::SigningIn
+    }),
+    // ChatGPT waiting for the browser, above Codex.
+    ("chatgpt", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["chatgpt", "codex", "openrouter"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        s.links[ai::Kind::ChatGpt.index()] = providers::Link::SigningIn;
+        #[cfg(debug_assertions)]
+        providers::preview(s)
     }),
     // The AI page with nothing on the list, and Codex found signed out.
     ("ai-empty", |s| {
         new_here(s, Tab::Ai);
         s.links[ai::Kind::Codex.index()] =
-            providers::Link::Failed(ai::Why::SignedOut.say("Sign in with your ChatGPT account"))
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"))
     }),
     ("ai-search", |s| {
         new_here(s, Tab::Ai);

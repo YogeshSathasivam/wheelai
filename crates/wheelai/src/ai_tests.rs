@@ -112,7 +112,7 @@ fn the_clearest_failure_is_shown() {
     use ai::Kind::{Codex, OpenRouter};
     use providers::last_word;
     let busy = ai::Why::Busy.say("OpenRouter is busy. Try again soon.");
-    let limit = ai::Why::Limit.say("ChatGPT usage limit reached. Try again later.");
+    let limit = ai::Why::Limit.say("Codex usage limit reached. Try again later.");
     assert_eq!(last_word(&[(Codex, limit), (OpenRouter, busy)]), busy);
     let sign = ai::Why::SignedOut.say("Sign in to OpenRouter");
     assert_eq!(last_word(&[(OpenRouter, sign), (Codex, limit)]), sign);

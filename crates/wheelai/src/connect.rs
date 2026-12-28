@@ -163,7 +163,12 @@ impl State {
             return;
         }
         self.links[kind.index()] = Link::Checking;
-        self.status = "Removed, and its key deleted from this computer".into()
+        self.status = if kind == Kind::ChatGpt {
+            "Removed, and its sign-in deleted from this computer"
+        } else {
+            "Removed, and its key deleted from this computer"
+        }
+        .into()
     }
     pub fn tested(&self, kind: Kind) -> Option<Tested> {
         self.connecting.tests[kind.index()]
@@ -217,6 +222,9 @@ impl State {
         };
         if let Some(url) = kind.key_page() {
             menu = menu.item(PopupItem::new(url, "Manage keys on its website"));
+        }
+        if let Some(url) = kind.usage_page() {
+            menu = menu.item(PopupItem::new(url, "See usage on its website"));
         }
         let menu = menu.separator().item(PopupItem::new("remove", "Remove"));
         tx.popup_menu(
@@ -296,6 +304,23 @@ mod tests {
         assert_eq!(s.status, "Couldn't remove the key. Try Remove again.");
         s.remove_with(FREE, |_| Ok(()));
         assert!(s.listed().is_empty() && s.status.contains("deleted"));
+    }
+    #[test]
+    fn chatgpt_and_codex_come_and_go_apart() {
+        let (chatgpt, codex) = (Kind::ChatGpt, Kind::Codex);
+        let (mut s, _dir) = scratch_state();
+        s.change(|p| {
+            p.ais = [codex, chatgpt]
+                .map(|k| wheelai_core::Ai::new(k.id()))
+                .into()
+        });
+        for k in [codex, chatgpt] {
+            s.links[k.index()] = ready("gpt-6-luna", None)
+        }
+        s.remove_with(chatgpt, |_| Ok(()));
+        assert!(s.status.contains("sign-in deleted"));
+        assert_eq!(s.listed(), [codex]);
+        assert_eq!(s.route().unwrap()[0].0, codex);
     }
     #[test]
     fn closing_the_key_box_drops_the_key_being_checked() {
