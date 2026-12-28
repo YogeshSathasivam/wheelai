@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(find(" CLAUDE "), [Anthropic, AnthropicSignIn]);
         assert_eq!(find("google"), [Kind::Gemini, Kind::Antigravity]);
         assert!(find("free").iter().all(|k| k.offer() == Offer::Free));
-        assert_eq!(find("free").len(), 6);
+        assert_eq!(find("free").len(), 5);
         assert_eq!(find("pay per use").last(), Some(&Compatible));
         assert!(find("nothing like this").is_empty());
     }

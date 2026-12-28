@@ -107,7 +107,7 @@ Then:
      [xAI](https://console.x.ai/team/default/api-keys), which charge per use.
    - **Your own service:** [Azure OpenAI](https://ai.azure.com) (its endpoint, a deployment name
      and a key), [Cloudflare Workers AI](https://dash.cloudflare.com/profile/api-tokens) (your
-     account ID and an API token for Workers AI, with a free daily allowance), or **Other**: any
+     account ID and an API token for Workers AI; pay per use past a daily allowance), or **Other**: any
      service that speaks the OpenAI API, at an `https://` address you give.
 
 <details>

@@ -80,7 +80,6 @@ pub enum Kind {
     Gemini,
     Copilot,
     Antigravity,
-    Cloudflare,
     Codex,
     OpenAi,
     Anthropic,
@@ -88,6 +87,7 @@ pub enum Kind {
     Mistral,
     DeepSeek,
     Xai,
+    Cloudflare,
     Azure,
     Compatible,
 }
@@ -99,7 +99,6 @@ impl Kind {
         Kind::Gemini,
         Kind::Copilot,
         Kind::Antigravity,
-        Kind::Cloudflare,
         Kind::Codex,
         Kind::OpenAi,
         Kind::Anthropic,
@@ -107,6 +106,7 @@ impl Kind {
         Kind::Mistral,
         Kind::DeepSeek,
         Kind::Xai,
+        Kind::Cloudflare,
         Kind::Azure,
         Kind::Compatible,
     ];
@@ -171,12 +171,9 @@ impl Kind {
     /// What it offers someone who hasn't added it, as its maker published it in December 2026.
     pub fn offer(self) -> Offer {
         match self {
-            Kind::OpenRouter
-            | Kind::Groq
-            | Kind::Gemini
-            | Kind::Copilot
-            | Kind::Antigravity
-            | Kind::Cloudflare => Offer::Free,
+            Kind::OpenRouter | Kind::Groq | Kind::Gemini | Kind::Copilot | Kind::Antigravity => {
+                Offer::Free
+            }
             Kind::Codex => Offer::Plan,
             _ => Offer::PerUse,
         }
@@ -187,7 +184,8 @@ impl Kind {
             Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
             // Only its free models are used (`api/free.rs`).
             Kind::OpenRouter => Billing::Free,
-            Kind::Groq | Kind::Gemini | Kind::Cloudflare => Billing::Mixed,
+            // Cloudflare has a daily allowance too, but its paid plan charges past it unasked.
+            Kind::Groq | Kind::Gemini => Billing::Mixed,
             _ => Billing::PerUse,
         }
     }
@@ -275,7 +273,7 @@ impl Kind {
                 "Your organization's own Azure OpenAI, pay per use. Needs its endpoint and a deployment name."
             }
             Kind::Cloudflare => {
-                "A free daily allowance, then pay per use. Needs your Cloudflare account ID and an API token for Workers AI."
+                "Pay per use past a daily allowance. Needs your Cloudflare account ID and an API token for Workers AI."
             }
             Kind::Compatible => {
                 "Any service that speaks the OpenAI API. It sees your text and key, so use one you trust."
@@ -295,6 +293,11 @@ mod tests {
         }
         assert_eq!(Kind::from_id("future-ai"), None);
         assert!(Kind::ALL.is_sorted_by_key(|k| k.offer() as u8));
+    }
+    #[test]
+    fn cloudflare_counts_as_charged_per_use() {
+        let k = Kind::Cloudflare;
+        assert_eq!((k.offer(), k.billing()), (Offer::PerUse, Billing::PerUse));
     }
     #[test]
     fn the_anthropic_sign_in_is_an_app_billed_per_use() {
