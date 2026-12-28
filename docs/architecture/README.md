@@ -233,7 +233,8 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `panel_wheel.rs`, `panel_search.rs` | The overlay's wheel and its list form; Search, which ranks every action by name |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
-| `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
+| `guide.rs` | The guided setup on Home, one step at a time: allow Accessibility (on Windows, check the shortcut), connect an AI, test it, try a first rewrite |
+| `welcome.rs` | The setup's Windows pieces, and allowing Accessibility again |
 | `connect.rs` | Signing in, again or for the first time, testing an AI, its ⋯ menu, and removing it with nothing left behind |
 | `install.rs` | The install and update commands the AI page offers for Codex, Copilot, Antigravity and `ant` |
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
@@ -363,13 +364,14 @@ button.
 
 ## First run
 
-Until it's finished, Home walks through three steps (`welcome.rs`): allow Accessibility,
-connect an AI (`State::route` succeeds), and a first rewrite (`State::tried`, set when the overlay
-shows Done). Each step reads live state, so a step done in System Settings or on the AI page
-ticks here too; `track_first_run` notices it on the next tick and Orbit cheers for a few
-seconds. **Skip for now** or **Done** ends it.
-The AI step has one button, **Add AI**, which opens the AI page: signing in happens there, and an AI
-is named only when it's in use or was found on this computer.
+Until it's finished, Home walks through the setup one step at a time (`guide.rs`): a welcome,
+allow Accessibility, connect an AI (`State::route` succeeds), WheelAI testing it (`ai::test`), and
+a first rewrite (`State::tried`, set when the overlay shows Done). `guide::step` works the step out
+from live state, so one done in System Settings or on the AI page counts and setup left for later
+goes on where it was; `track_first_run` notices it on the next tick, starts the test and lets Orbit
+cheer. It can't be left before an AI has answered (`guide::can_skip`); then **Skip** ends it without the
+first rewrite. Closing the window keeps it unfinished: it's back the next time WheelAI opens, and a
+shortcut pressed before then opens it (`State::needs_setup`). **Settings ▸ Set up again** runs it with every setting kept.
 
 Each sign-in and key check holds a `Ticket` (`connect.rs`). Cancelling stops it. Removing its AI or
 resetting voids it, so a key saved at the last moment is deleted as it ends.

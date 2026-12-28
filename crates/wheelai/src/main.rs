@@ -10,6 +10,7 @@ mod beat;
 mod bubble;
 mod connect;
 mod glyph;
+mod guide;
 mod history;
 mod history_page;
 mod icons;
@@ -98,6 +99,8 @@ struct State {
     connecting: connect::Connecting,
     /// When OpenRouter's free models were last read, in Unix seconds.
     free_read: u64,
+    /// Where someone is in the guided setup.
+    guide: guide::Guide,
     /// The action whose row in Your wheel the pointer is over.
     wheel_at: Option<String>,
     login: login::Login,
@@ -172,8 +175,6 @@ struct State {
     visits: u32,
     /// Whether a rewrite has gone through since launch: the first run's last step.
     tried: bool,
-    /// The first run's steps done, and when the latest one was, so Orbit can cheer it.
-    cheer: (Option<usize>, Option<Instant>),
     /// When a missing AI app was last looked for.
     rechecked: Instant,
     /// When AIs that couldn't be reached were last tried again.
@@ -238,6 +239,7 @@ impl State {
             row_heights: [0.; ai::Kind::ALL.len()],
             connecting: Default::default(),
             free_read: 0,
+            guide: Default::default(),
             wheel_at: None,
             key: providers::KeyEntry::default(),
             finding: vec![],
@@ -270,7 +272,6 @@ impl State {
             forward: true,
             visits: 0,
             tried: false,
-            cheer: (None, None),
             rechecked: Instant::now(),
             retried: Instant::now(),
             asked_access: false,

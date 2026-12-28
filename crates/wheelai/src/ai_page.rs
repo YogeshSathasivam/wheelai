@@ -352,9 +352,10 @@ pub fn page(s: &State, p: Paint) -> Page {
         ))
     }
     Page::new()
+        .children(crate::guide::back(s, p))
         .child(note(
             p,
-            "WheelAI runs each action with the first AI on your list that can. Your text goes only to the one running the action.",
+            "WheelAI runs each action with the first AI on your list that can; the others are backups. Your text goes only to the one running the action.",
         ))
         .child(
             col()

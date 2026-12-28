@@ -87,6 +87,39 @@ pub const SCENES: &[Scene] = &[
     }),
     // The first run on a computer with no AI on it.
     ("start", |s| new_here(s, Tab::Home)),
+    // Each other step of the setup.
+    ("guide-welcome", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Welcome)
+    }),
+    ("guide-reach", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Reach)
+    }),
+    ("guide-sign-in", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Connect);
+        s.settings.ais = vec![wheelai_core::Ai::new("openrouter")];
+        s.links[ai::Kind::OpenRouter.index()] = providers::Link::SigningIn
+    }),
+    ("guide-test", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Test)
+    }),
+    ("guide-test-failed", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Test);
+        let busy = ai::Why::Busy.say("OpenRouter is busy. Try again soon.");
+        s.set_tested(ai::Kind::OpenRouter, Some(connect::Tested::Failed(busy)))
+    }),
+    ("guide-rewrite", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Rewrite)
+    }),
+    ("guide-done", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Done)
+    }),
     // The first run with Codex installed but signed out.
     ("start-found", |s| {
         new_here(s, Tab::Home);

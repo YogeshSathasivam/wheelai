@@ -65,7 +65,7 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 
 | Page | Scenes |
 | --- | --- |
-| Home | `home`; `update-ready` (an update waiting to start); `updated` (the run after it did); `start` (the first run with no AI found); `start-found` (Codex found, signed out); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
+| Home | `home`; `update-ready` (an update waiting to start); `updated` (the run after it did); `start` (the first run with no AI found); `start-found` (Codex found, signed out); `guide-welcome`, `guide-reach`, `guide-sign-in`, `guide-test`, `guide-test-failed`, `guide-rewrite`, `guide-done` (the setup's other steps); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
 | History | `history` (a few results, one open); `history-warning` (turning it off); `history-empty`; `history-off` |
 | Actions | `actions`; `wheel-drag` (one of the wheel's actions being dragged); `create` (the Create action dialog as the wheel's Add opens it); `create-full` (the dialog over a full wheel, refusing a name that's taken); `prompt` (Friendly's rewritten prompt open in the Library); `prompt-translate` (Translate's prompt open) |
 | AI | `ai`; `ai-empty` (nothing on the list, Codex found signed out); `ai-search` (searching for "free"); `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
@@ -175,7 +175,11 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   Insights, and deletes every `WheelAI` key in Keychain Access or Credential Manager.
 - **A new start.** With no `preferences.json`, open WheelAI: Home says it's checking this computer,
   then the AIs you're signed in to are on the AI page, free ones first, and one that's signed out
-  shows **Sign in…** there. Home's setup offers only **Add AI**, and with none found names no AI. Remove them all and restart: the list stays empty. **Check this computer**
+  shows **Sign in…** there. With none found, Home's setup leads with **Start free with OpenRouter**, which opens
+  its sign-in; close that tab, then **Open the page again** and **Cancel** both work at once. Signed
+  in, setup tests the AI by itself, and the AI page shows **Auto (free)**. No step before
+  **Try your first rewrite** can be skipped, and a shortcut only brings setup back. Quit halfway and
+  open WheelAI again: the same step shows. Remove them all and restart: the list stays empty. **Check this computer**
   finds them again. Update or reinstall with AIs on the list: they, their order and models stay.
 - **OpenRouter never charges.** `cargo test -p wheelai-ai live_openrouter -- --ignored --nocapture`
   checks every offered model's price, then signs in and rewrites with each free model, one that's

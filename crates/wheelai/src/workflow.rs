@@ -240,6 +240,10 @@ impl State {
         if self.paused || self.job.is_some() {
             return;
         }
+        // Not set up yet: the step that's left, not an error.
+        if self.needs_setup() {
+            return self.open_tab(Tab::Home);
+        }
         self.cancel();
         let (start, end) = self.scratch.range();
         if self.scratch.focused && start < end {

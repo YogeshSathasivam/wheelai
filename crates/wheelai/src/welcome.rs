@@ -1,228 +1,16 @@
-//! The first run on Home: three steps with Orbit, each cheered as it's done.
-//!
-//! Allow Accessibility (on Windows, check the shortcut), connect an AI, then try a first rewrite
-//! on the sample text. Each step reads live state, so a step done anywhere (System Settings, the
-//! AI page, the overlay) ticks here too.
+//! Pieces of the guided setup (`guide`) that belong to one system: Windows' shortcut check and tray
+//! tip, and the way back when macOS stops trusting WheelAI.
 use super::*;
-use crate::mascot::{Mood, orbit};
-use crate::providers::Link;
 use crate::ui::*;
 use rune::{Color, El, Spring, SpringPair, Transition, col, el, icon, row, text};
 
-/// How long Orbit cheers a step once it's done.
-const CHEER: Duration = Duration::from_millis(3500);
-
-/// Which of the three steps are done. Windows asks no permission, so its first step is hearing
-/// the shortcut once; a rewrite already proves it.
-fn done(s: &State) -> [bool; 3] {
-    let first = if cfg!(windows) {
-        s.heard_shortcut || s.tried
-    } else {
-        s.trusted
-    };
-    [first, s.route().is_ok(), s.tried]
-}
-fn count(s: &State) -> usize {
-    done(s).iter().filter(|d| **d).count()
-}
-
+/// macOS doesn't trust this build: Accessibility isn't on, or it was turned on for a build
+/// signed differently. Windows has no Accessibility switch to guide to.
 impl State {
-    /// Notices a step done since the last tick, and when Orbit's cheer for it is over.
-    pub fn track_first_run(&mut self) -> bool {
-        if self.settings.onboarding_done {
-            return false;
-        }
-        let n = count(self);
-        match self.cheer {
-            // What was already done at launch isn't news.
-            (None, _) => {
-                self.cheer = (Some(n), None);
-                false
-            }
-            (Some(seen), _) if n > seen => {
-                self.cheer = (Some(n), Some(Instant::now()));
-                true
-            }
-            (Some(seen), at) if n < seen => {
-                self.cheer = (Some(n), at);
-                true
-            }
-            (Some(seen), Some(at)) if at.elapsed() >= CHEER => {
-                self.cheer = (Some(seen), None);
-                true
-            }
-            _ => false,
-        }
-    }
-    /// macOS doesn't trust this build: Accessibility isn't on, or it was turned on for a build
-    /// signed differently. Windows has no Accessibility switch to guide to.
     pub fn needs_access(&self) -> bool {
         cfg!(target_os = "macos") && !self.trusted
     }
-    /// Ends the first run; Home then shows status instead, and the window steps aside. WheelAI
-    /// opens at login from here on, unless that was switched off along the way.
-    fn finish_first_run(&mut self) {
-        self.change(|p| p.onboarding_done = true);
-        if self.settings.onboarding_done {
-            let h = self.handle();
-            h.set_dock_icon(false);
-            h.hide();
-            if self.settings.login {
-                self.start_at_login()
-            }
-        }
-    }
 }
-
-/// Orbit and a greeting that follows the steps, with a bar that fills as they're done.
-pub fn hero(s: &State, p: Paint) -> El {
-    let n = count(s);
-    let cheering = s.cheer.1.is_some();
-    let mood = if n == 3 || cheering {
-        Mood::Happy
-    } else if s.stage == workflow::Stage::Busy {
-        Mood::Thinking
-    } else if !s.trusted {
-        Mood::Oops
-    } else {
-        Mood::Idle
-    };
-    let (title, detail) = match n {
-        3 => (
-            "You're all set".to_string(),
-            "Select text in any app and use your shortcut. Orbit takes it from there.".to_string(),
-        ),
-        0 => (
-            "Welcome to WheelAI".to_string(),
-            "Three quick steps and Orbit is ready to rewrite with you.".to_string(),
-        ),
-        n => ("Welcome to WheelAI".to_string(), format!("{n} of 3 done.")),
-    };
-    let bar = row()
-        .key("progress")
-        .h(4.)
-        .w_full()
-        .radius(2.)
-        .fill(p.t.separator)
-        .clip_rounded(2.)
-        .motion(GLIDE)
-        .child(el().grow(n as f32).h_full().radius(2.).fill(p.good))
-        .child(el().grow((3 - n) as f32));
-    row()
-        .gap(18.)
-        .center_y()
-        .child(
-            orbit(72., mood)
-                .square()
-                .boop(s.cheer.0.unwrap_or_default() as u32)
-                .el()
-                .a11y_hidden(),
-        )
-        .child(
-            col()
-                .gap(6.)
-                .grow(1.)
-                .shrink()
-                .child(
-                    text(title.clone())
-                        .key(format!("hello-{title}"))
-                        .transition(pop())
-                        .font(HEADLINE)
-                        .color(p.t.text),
-                )
-                .child(note(p, detail).key(format!("hello-{n}")).transition(pop()))
-                .child(bar.mt(4.)),
-        )
-}
-
-/// Whether an AI's answer is still on its way.
-fn checking(s: &State) -> bool {
-    !s.finding.is_empty()
-        || s.listed()
-            .into_iter()
-            .any(|k| matches!(s.link(k), Link::Checking | Link::SigningIn))
-}
-/// Where connecting an AI stands. Only one that's in use or was found here is named: with none,
-/// nothing is suggested.
-fn ai_words(s: &State) -> String {
-    if let Some((kind, m)) = s.route().ok().and_then(|r| r.into_iter().next()) {
-        return format!("Using {} with {}.", kind.name(), m.name);
-    }
-    if checking(s) {
-        return "Checking this computer for your AIs…".into();
-    }
-    match s.found().first() {
-        Some(k) if s.signed_out(*k) => {
-            format!("{} is on this computer, but signed out.", k.name())
-        }
-        Some(k) => format!("{} is ready to add. It's charged per use.", k.name()),
-        None => "Add the AI you want to use.".into(),
-    }
-}
-/// The three steps, the next one leading with the primary button.
-pub fn steps(s: &State, p: Paint) -> El {
-    let done = done(s);
-    let next = done.iter().position(|d| !d);
-    let ask = |n: usize, name: &str, f: fn(&mut State)| {
-        if next == Some(n) {
-            primary(p, name, f)
-        } else {
-            button(p, name, f)
-        }
-    };
-    // Signing in and choosing happen on the AI page, so this is the step's one button.
-    let ai_action = line()
-        .gap(8.)
-        .children((!done[1] && checking(s)).then(|| spinner(p, 14.)))
-        .child(ask(1, "Add AI", |s| s.go(Tab::Ai)).key("add-ai"));
-    let first = if cfg!(windows) {
-        shortcut_step(s, p, done[0], next == Some(0))
-    } else {
-        (
-            "Allow Accessibility",
-            if done[0] {
-                "WheelAI can read and replace the text you select.".to_string()
-            } else if s.asked_access {
-                // The entry of a build signed differently stays switched on but doesn't match.
-                "Already on in the list? Select WheelAI, click −, then click Allow… again."
-                    .to_string()
-            } else {
-                "So WheelAI can read and replace the text you select.".to_string()
-            },
-            ask(0, "Allow…", State::ask_trust),
-        )
-    };
-    let (verb, keys) = crate::views::opener(s, false);
-    let rows = [
-        first,
-        ("Connect an AI", ai_words(s), ai_action),
-        (
-            "Try your first rewrite",
-            if done[2] {
-                "Nice. Undo is in the capsule if you change your mind.".to_string()
-            } else {
-                format!("Select some of the sample below, then {verb}")
-            },
-            match keys {
-                Some(k) => keycaps(p, &k),
-                None => button(p, "Open Shortcuts", |s: &mut State| s.go(Tab::Shortcuts)),
-            },
-        ),
-    ];
-    let rows = rows
-        .into_iter()
-        .enumerate()
-        .map(|(i, (title, detail, action))| {
-            let action = if done[i] && i < 2 {
-                status(p, "Done", p.good)
-            } else {
-                action
-            };
-            step(p, i, done[i], next == Some(i), title, &detail, action)
-        });
-    group(p, "first-run", "Get started", rows)
-}
-
 /// Whether a Chinese, Japanese or Korean input method is installed, read once per launch.
 #[cfg(windows)]
 fn cjk() -> bool {
@@ -253,46 +41,36 @@ impl State {
         })
     }
 }
-/// Windows' first step, in place of Accessibility: pressing the wheel's shortcut once.
-fn shortcut_step(s: &State, p: Paint, done: bool, next: bool) -> (&'static str, String, El) {
-    let clash = !done
-        && cjk()
+/// Windows' first step, in place of Accessibility: pressing the wheel's shortcut once. What to say
+/// about it, and what to press.
+pub fn shortcut(s: &State, p: Paint) -> (&'static str, El) {
+    let keys = crate::views::binding(s, "wheel");
+    let clash = cjk()
         && s.settings
             .bindings
             .iter()
             .any(|b| b.action == "wheel" && b.enabled && b.key == "ctrl+space");
-    let detail = if done {
-        "WheelAI hears it in any app."
-    } else if crate::views::binding(s, "wheel").is_none() {
-        "The wheel has none. Give it one to open it from any app."
+    let (words, action) = if keys.is_none() {
+        (
+            "The wheel has no shortcut. Give it one to open it from any app.",
+            primary(p, "Open Shortcuts", |s: &mut State| s.go(Tab::Shortcuts)),
+        )
     } else if clash {
-        "Ctrl+Space also switches your input method."
+        (
+            "Ctrl+Space also switches your input method, so WheelAI should use another shortcut.",
+            primary(p, "Use Ctrl+Shift+Space", State::avoid_input_switch),
+        )
     } else {
-        "Press it once to check that WheelAI hears it."
+        (
+            "This shortcut opens WheelAI in any app. Press it once to check that WheelAI hears it.",
+            primary(p, "Press it now", State::listen_for_shortcut),
+        )
     };
-    let ask = |name: &str, f: fn(&mut State)| {
-        if next {
-            primary(p, name, f)
-        } else {
-            button(p, name, f)
-        }
-    };
-    let keys = crate::views::binding(s, "wheel");
-    let action = if keys.is_none() {
-        ask("Open Shortcuts", |s| s.go(Tab::Shortcuts))
-    } else if clash {
-        ask("Use Ctrl+Shift+Space", State::avoid_input_switch)
-    } else {
-        ask("Press it now", State::listen_for_shortcut)
-    };
-    (
-        "Check your shortcut",
-        detail.to_string(),
-        line()
-            .gap(10.)
-            .children(crate::views::keys(p, keys))
-            .child(action),
-    )
+    let action = line()
+        .gap(10.)
+        .children(crate::views::keys(p, keys))
+        .child(action);
+    (words, action)
 }
 
 /// One step: a number that turns into a tick when done, what it is, and how to do it.
@@ -388,28 +166,14 @@ pub fn regrant(s: &State, p: Paint) -> El {
     group(p, "access-again", "Allow Accessibility again", rows)
 }
 
-/// What happens to WheelAI when the window closes, and the way out of the first run.
-pub fn footer(s: &State, p: Paint) -> El {
-    let all = count(s) == 3;
-    let footer = row()
-        .justify_between()
-        .center_y()
-        .child(note(p, crate::os::STAYS))
-        .child(if all {
-            primary(p, "Done", State::finish_first_run)
-        } else {
-            button(p, "Skip for now", State::finish_first_run)
-        });
-    tray_tip(p, footer)
-}
 #[cfg(not(windows))]
-fn tray_tip(_: Paint, footer: El) -> El {
+pub fn tray_tip(_: Paint, footer: El) -> El {
     footer
 }
 /// Windows tucks new tray icons into the overflow, so the first run shows how to keep Orbit in
 /// view.
 #[cfg(windows)]
-fn tray_tip(p: Paint, footer: El) -> El {
+pub fn tray_tip(p: Paint, footer: El) -> El {
     col().gap(6.).child(footer).child(
         line()
             .gap(6.)
@@ -424,24 +188,4 @@ fn tray_tip(p: Paint, footer: El) -> El {
                 |_, _| wheelai_platform::open_settings("ms-settings:taskbar"),
             )),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::native_tests::scratch_state;
-    use ai::Kind;
-    #[test]
-    fn an_ai_is_named_only_when_it_was_found() {
-        let (mut s, _dir) = scratch_state();
-        for kind in Kind::ALL {
-            s.links[kind.index()] = Link::Failed(ai::Why::NoKey.say("Add your key"))
-        }
-        let words = ai_words(&s);
-        assert!(Kind::ALL.iter().all(|k| !words.contains(k.name())));
-        s.links[Kind::Codex.index()] = Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"));
-        assert_eq!(ai_words(&s), "Codex is on this computer, but signed out.");
-        s.finding = vec![Kind::Copilot];
-        assert!(ai_words(&s).starts_with("Checking"));
-    }
 }

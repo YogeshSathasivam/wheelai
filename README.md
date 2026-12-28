@@ -85,8 +85,8 @@ Then:
 1. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
    needs it to read and replace the text you select.
 2. Connect an AI. WheelAI checks this computer once for AI apps you're already signed in to and
-   adds the ones that are free or on your plan. If there are none, add one on the **AI** page. Any
-   one of these works:
+   adds the ones that are free or on your plan. If there are none, **Start free with OpenRouter** gets
+   you going, or add another on the **AI** page. Any one of these works:
    - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
      account and use its free models (about 50 uses a day). WheelAI never uses its
      paid ones, and reads which are free again every day.
@@ -177,11 +177,13 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 | **Settings ▸ General ▸ Open at login** | On once you finish setting up, so WheelAI is ready when you log in. Switch it off here |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
-The first time it opens, Home walks you through three steps: allow Accessibility, connect an
-AI, and try a first rewrite in the **Try it here** box. For the second step WheelAI looks once for
-Codex, Copilot, Antigravity, `ant` and keys it saved before; it reads no other files or apps. Those
-ready to use go on your list, free ones first. Otherwise the step names one it found that's signed
-out or charged per use, and **Add AI** opens the AI page, where you choose one and sign in.
+The first time it opens, Home walks you through setup one step at a time: allow Accessibility,
+connect an AI, see WheelAI test that it answers, and try a first rewrite. For the second step
+WheelAI looks once for Codex, Copilot, Antigravity, `ant` and keys it saved before; it reads no
+other files or apps. Those ready to use go on your list, free ones first. Otherwise **Start free
+with OpenRouter** opens its sign-in in your browser: a free account is all it needs. **I already
+have an AI** opens the AI page. WheelAI needs an AI to work, so setup can't be skipped until one has
+answered; after that, **Skip** leaves out the first rewrite. Close the window and it keeps your place. **Settings ▸ Set up again** goes through it once more and changes nothing.
 Updating WheelAI keeps your AIs, their order and their models, and never looks again; Reset does.
 
 If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
