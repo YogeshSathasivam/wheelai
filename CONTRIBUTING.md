@@ -71,7 +71,8 @@ some text, run an action and undo it.
   say why. Never send messages or press Enter in another app.
 - **Rune stays pinned.** Move the Rune revision on purpose and test both platforms.
 - **Providers stay isolated.** Check the provider's current documentation before changing how
-  Codex, Copilot, Antigravity or `ant` is started, or how an API is called. WheelAI runs whatever Codex
+  Codex, Copilot, Antigravity or `ant` is started, how ChatGPT or OpenRouter signs in, or how an
+  API is called. WheelAI runs whatever Codex
   is installed; when a release changes its output, run `WHEELAI_PROBE=codex cargo test -p
   wheelai-ai live_probe -- --ignored --nocapture` against it, and after changing a built-in
   prompt, to read what it gives.
@@ -79,7 +80,10 @@ some text, run an action and undo it.
 ## Adding an AI
 
 1. Add it to `Kind` in `crates/wheelai-ai/src/kind.rs`: its id, name, how it's reached
-   (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a one-line note.
+   (`Door`), what it costs (`Billing`), who sees the text, where to get a key and a short note.
+   The note says its limit or cost, then what it needs, then who may use the text. Check each
+   against the maker's own pages, call a command-line tool a CLI, and don't say "free" without its
+   limit.
    `offer` groups it under Add an AI, and its place in `Kind::ALL` follows: free limits, a plan, pay per use.
    The settings file stores only the id, so ids never change.
 2. An AI with an OpenAI-style chat API needs only its address, headers and messages in `api.rs`
@@ -90,6 +94,7 @@ some text, run an action and undo it.
    executable, start it with every tool off or denied in a throwaway folder, give each failure its reason and
    words (`Why::Limit.say("…")`, in `fault.rs`: what happens next goes by the reason),
    and give it a warm slot (raise `SLOTS`). Anything else gets its own module, like `codex.rs`.
+   A sign-in in the browser uses `loopback.rs`, like `openrouter.rs` and `chatgpt.rs`.
    An app that only hands over a sign-in for a provider's API, like `ant.rs`, reuses that API's
    request in `api.rs` (`wire`) with its token in place of a key. Add the app's install commands
    to `install.rs`.

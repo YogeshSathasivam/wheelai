@@ -10,7 +10,8 @@ provider was checked against that provider's own, current documentation on this 
 at the end.*
 
 > **Since then:** the [Anthropic sign-in](claude-sign-in-plan.md) was added on 22 December 2026,
-> which makes 15 AIs on a Mac and 14 on Windows. For how each one works today, see
+> and [ChatGPT's own sign-in](../architecture/README.md#providers) on 28 December 2026, which makes
+> 16 AIs on a Mac and 15 on Windows. For how each one works today, see
 > [the architecture](../architecture/README.md#providers).
 
 > **Where it ended up.** This plan finished with 14 AIs:

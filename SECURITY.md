@@ -49,7 +49,7 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
 - **AI providers:** Codex and Copilot run with tools, web search and file access turned off, in a
   temporary folder. Antigravity has no switch that removes its tools, so it runs with rules that
   deny every file, command, web and MCP tool, its paid credits off, in a temporary folder deleted
-  after each action; WheelAI also stops any app the moment it tries a tool. You sign in to these
+  after each action; WheelAI also stops any CLI the moment it tries a tool. You sign in to these
   three with their own tools, and WheelAI never handles their passwords or tokens. OpenRouter,
   Groq, Gemini, OpenAI, Anthropic, Mistral, DeepSeek and xAI are reached only over HTTPS at their
   official API addresses, through the system's `curl` with redirects refused, and get only the
@@ -58,13 +58,13 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
   `https://` only, with no name, password, query or fragment in it; Azure only at Azure's own
   host names, Cloudflare only at `api.cloudflare.com`. An **Other** service sees the text and the
   key, so the AI page says to use only one you trust.
-- **ChatGPT:** you sign in on OpenAI's own page in your
-  browser (OAuth with PKCE, back to a one-time port on this computer). WheelAI never sees your
-  password. It keeps a renewal token, the ID OpenAI gave the sign-in and a random name for this
+- **ChatGPT:** you sign in on OpenAI's own page in your browser (OAuth with PKCE, back to a one-time
+  port on this computer). WheelAI never sees your password. It keeps a renewal token, the ID OpenAI gave the sign-in and a random name for this
   computer in the Keychain or Credential Manager; access tokens last an hour and stay in memory.
   OpenAI's reply also names who signed in, which WheelAI doesn't keep. Removing ChatGPT or resetting
   deletes all of it and asks OpenAI to end the sign-in; without a connection, it ends by itself
-  within 30 days. Requests go only to `api.openai.com`, which is asked not to store them.
+  within 30 days. The sign-in goes only to `auth.openai.com`, and your text only to
+  `api.openai.com`, which is asked not to store it.
 - **Anthropic sign-in (Mac):** you sign in through Anthropic's own `ant` CLI, and WheelAI runs it
   only if it carries Anthropic's Developer ID signature. WheelAI asks `ant` for a short-lived
   access token, keeps it in memory for ten minutes at most and sends it only to Anthropic's API.

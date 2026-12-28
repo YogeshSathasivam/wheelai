@@ -346,9 +346,10 @@ arm64 (D3):
 - [x] Antigravity (`agy` 1.6.1) as a second ACP app, signed by Google LLC, under the same job.
 - [x] OpenRouter and the key-based AIs (§12.6) through `System32\curl.exe`, with keys and
   addresses in Credential Manager. OpenRouter and Groq tested live; the rest need keys to test.
+- [ ] ChatGPT's own sign-in (§12.6), added after this phase: not yet built or tried on Windows.
 
 **Exit:**
-- [ ] P1–P14 pass (by hand).
+- [ ] P1–P15 pass (by hand).
 - [x] The live provider tests (`WHEELAI_PROBE`) pass with Codex 0.179.0 and Copilot 1.0.129.
 - [ ] Task Manager shows no orphans after 100 cancels, or after quitting or signing out
   mid-request.

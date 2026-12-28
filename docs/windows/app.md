@@ -274,6 +274,8 @@ between providers follows the same rules.
   Windows build. An Anthropic key works.
 - **OpenRouter sign-in** opens the default browser and waits up to five minutes on a one-time
   `localhost` port. Windows Firewall doesn't prompt for loopback listeners.
+- **ChatGPT sign-in** works the same way, and is kept as `WheelAI/chatgpt`. It's a way to use a
+  ChatGPT plan where Codex can't run.
 - Codex's Windows 11 24H2 requirement doesn't apply: these AIs work on any Windows 11.
 
 ## 13. Never use in: the app picker
@@ -594,6 +596,7 @@ macOS.
 | P12 | Antigravity asked, through the selected text, to read a file or run a command | Its deny rules refuse, and WheelAI ends the action on the tool call; the text isn't replaced |
 | P13 | A key-based AI: wrong key, an `http://` or non-Azure address for Azure, a badly formed Cloudflare account ID | Each is refused with WheelAI's own message and nothing is saved |
 | P14 | Remove a key-based AI | Its `WheelAI/<id>` entry, and `WheelAI/<id>-address` for Azure, Cloudflare or Other, are gone from Credential Manager |
+| P15 | Sign in to ChatGPT with a paid plan, reopen WheelAI, run an action, then remove it | The browser returns to WheelAI with no firewall prompt; it's still signed in after reopening; `WheelAI/chatgpt` is gone from Credential Manager |
 
 ### 15.6 Updates and install
 

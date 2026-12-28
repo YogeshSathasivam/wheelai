@@ -71,6 +71,8 @@ Checked on Windows 11 build 26300, x64, on 19 December 2026.
 - **WinForms `TextBox`:** unsupported. It refuses, as above.
 - **Providers:** only the makers' signed builds from their installers or WinGet are found. npm
   copies are refused. Codex needs Windows 11 24H2 or later for MXC.
+- **ChatGPT sign-in:** shared code, **not built or tried on Windows yet**: the browser's
+  return to WheelAI, and the sign-in in Credential Manager.
 - **Revocation:** if Windows can't reach the revocation servers, the signature check fails and
   the provider is refused.
 - **Never use in:** apps come from the shell's AppsFolder and are matched by package family (Store

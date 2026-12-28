@@ -1,6 +1,6 @@
-//! A ChatGPT plan without the Codex app, through OpenAI's "Sign in with ChatGPT" for open-source
+//! A ChatGPT plan without the Codex CLI, through OpenAI's "Sign in with ChatGPT" for open-source
 //! apps (<https://developers.openai.com/siwc/token-sharing-open-source>). `Kind::Codex` is the other
-//! way to the same plan, through the app.
+//! way to the same plan, through its CLI.
 //!
 //! What's saved, in the key safe, is only what a new access token takes: the ID OpenAI gave this
 //! sign-in, a random name for this computer, and the renewal token. Who signed in isn't kept.

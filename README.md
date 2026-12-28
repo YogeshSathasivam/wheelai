@@ -21,8 +21,8 @@
 
 WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
 document, select it, and run an action without copying, switching apps or typing a prompt. It uses
-the AI you already have: your **ChatGPT** plan, your **GitHub Copilot** plan
-(Copilot Free included), a free **OpenRouter** account, your **Claude Console** sign-in through
+the AI you already have: your paid **ChatGPT** plan, **Codex**, your **GitHub Copilot** plan
+(Copilot Free included), **Google Antigravity**, a free **OpenRouter** account, your **Claude Console** sign-in through
 Anthropic's `ant` CLI on a Mac, or your own key for **Groq**, **Google Gemini**, **OpenAI**,
 **Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**, **Cloudflare Workers
 AI** or any OpenAI-compatible service. There is no WheelAI account, server or
@@ -92,10 +92,12 @@ Then:
      paid ones, and reads which are free again every day.
    - **Your paid ChatGPT plan, nothing to install:** add **ChatGPT (Plans)** and sign in with
      your browser. ChatGPT Free can't be used this way.
-   - **A plan, through its CLI:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`,
-     with a ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
-     Copilot Free and its monthly limit included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
-     (`agy`, with a Google account and its free weekly limit).
+   - **A plan, through its CLI:** the [OpenAI Codex CLI](https://github.com/openai/codex)
+     (`codex`, with a ChatGPT plan), the
+     [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`, Copilot Free and its
+     monthly limit included) or the
+     [Google Antigravity CLI](https://antigravity.google/docs/cli) (`agy`, with a Google account
+     and its free weekly limit).
    - **Your Claude Console sign-in (Mac):** add **Anthropic sign-in** and sign in through
      Anthropic's [`ant` CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
      No key to paste; Claude is billed per use to your Console organization, apart from Claude
@@ -109,8 +111,9 @@ Then:
      [xAI](https://console.x.ai/team/default/api-keys), which charge per use.
    - **Your own service:** [Azure OpenAI](https://ai.azure.com) (its endpoint, a deployment name
      and a key), [Cloudflare Workers AI](https://dash.cloudflare.com/profile/api-tokens) (your
-     account ID and an API token for Workers AI; free up to a daily limit, after which free accounts stop and paid ones are charged), or **Other**: any
-     service that speaks the OpenAI API, at an `https://` address you give.
+     account ID and an API token for Workers AI; free up to a daily limit, after which free
+     accounts stop and paid ones are charged), or **Other**: any service that speaks the OpenAI
+     API, at an `https://` address you give.
 
 <details>
 <summary>Install by hand instead</summary>
@@ -181,23 +184,27 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 
 The first time it opens, Home walks you through setup one step at a time: allow Accessibility,
 connect an AI, see WheelAI test that it answers, and try a first rewrite. For the second step
-WheelAI looks once for Codex, Copilot, Antigravity, `ant` and keys it saved before; it reads no
-other files or apps. Those ready to use go on your list, free ones first. Otherwise **Start free
+WheelAI looks once for Codex, Copilot, Antigravity, `ant`, and keys and sign-ins it saved before; it
+reads no other files or apps. Those ready to use go on your list, free ones first. Otherwise **Start free
 with OpenRouter** opens its sign-in in your browser: a free account is all it needs. **Sign in with
-ChatGPT** uses a plan you already pay for. **I already
-have an AI** opens the AI page. WheelAI needs an AI to work, so setup can't be skipped until one has
-answered; after that, **Skip** leaves out the first rewrite. Close the window and it keeps your place. **Settings ▸ Set up again** goes through it once more and changes nothing.
+ChatGPT** uses a plan you already pay for. **I already have an AI** opens the AI page. WheelAI needs
+an AI to work, so setup can't be skipped until one has answered; after that, **Skip** leaves out the
+first rewrite. Close the window and it keeps your place. **Settings ▸ Set up again** goes through it
+once more and changes nothing.
 Updating WheelAI keeps your AIs, their order and their models, and never looks again; Reset does.
 
 If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
-command to copy and picks the app up as soon as it's there. Under
+command to copy and picks the CLI up as soon as it's there. Under
 **Add an AI**, those with free limits come first, then the ones on a plan, then those that charge
-per use. Each says what it costs and who sees your text before you add it. Search by name,
-company or "free", and **Check this computer** looks for installed AIs again. You can remove any
+per use. Each says its limits or cost and what it needs, and some warn that their maker may use or
+store your text. Point at one to see which company gets the text. Search by name, company or "free",
+and **Check this computer** looks for installed AIs again. You can remove any
 AI, even the last one. Codex and OpenRouter show how much is left and of which limit, as in
 "46% of daily limit left"; Codex shows whichever of its limits is closer to used up. OpenAI doesn't
-tell WheelAI how much of ChatGPT is left, so **⋯ ▸ See usage on its website** opens its page. An
-AI that is out of uses says when it's back, and the one running actions in its place reads **Standing in**.
+tell WheelAI how much of ChatGPT is left, so **⋯ ▸ See usage on its website** opens its page.
+ChatGPT and Codex on the same account use the same plan, so one may not help when the other runs
+out. An AI that is out of uses says when it's back, and the one running actions in its place reads
+**Standing in**.
 
 After that, Home greets you and shows a new tip each time you open it.
 
@@ -249,8 +256,8 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
   in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when
   you remove that AI or reset WheelAI. That deletes them from your computer; to cancel a key for
   good, delete it on the AI's website too (**⋯ ▸ Manage keys on its website**).
-- Your ChatGPT sign-in is kept in the same place. It can use your plan, and
-  WheelAI doesn't keep your name or email. Removing ChatGPT deletes it and ends it at OpenAI.
+- Your ChatGPT sign-in is kept in the same place. It lets WheelAI use your plan; your name and email
+  aren't kept. Removing ChatGPT deletes it and ends it at OpenAI.
 - The **⋯** beside an AI tests the connection with a sentence of WheelAI's own, signs in again or
   changes the key. The old key stays until the new one works.
 - For the Anthropic sign-in, WheelAI asks `ant` for a short-lived token, holds it in memory only
@@ -299,7 +306,7 @@ As on the Mac, source builds don't update themselves.
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
 | `crates/wheelai-core` | Preferences, actions, usage counts and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
-| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity CLIs, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
+| `crates/wheelai-ai` | The AIs: the ChatGPT sign-in, the Codex, Copilot and Antigravity CLIs, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
 | `docs/` | Start at the [index](docs/README.md): [architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md), Windows and the plans behind each feature |
 | `scripts/` | Installers, packaging, icons and release helpers |
 

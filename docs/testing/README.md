@@ -175,9 +175,9 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   Insights, and deletes every `WheelAI` key in Keychain Access or Credential Manager.
 - **A new start.** With no `preferences.json`, open WheelAI: Home says it's checking this computer,
   then the AIs you're signed in to are on the AI page, free ones first, and one that's signed out
-  shows **Sign in…** there. With none found, Home's setup leads with **Start free with OpenRouter**, which opens
-  its sign-in; close that tab, then **Open the page again** and **Cancel** both work at once. Signed
-  in, setup tests the AI by itself, and the AI page shows **Auto (free)**. No step before
+  shows **Sign in…** there. With none found, Home's setup leads with **Start free with OpenRouter** and
+  offers **Sign in with ChatGPT** below it. Each opens its sign-in; close that tab, then **Open the page again** and **Cancel** both work at once. Signed
+  in, setup tests the AI by itself; for OpenRouter, the AI page shows **Auto (free)**. No step before
   **Try your first rewrite** can be skipped, and a shortcut only brings setup back. Quit halfway and
   open WheelAI again: the same step shows. Remove them all and restart: the list stays empty. **Check this computer**
   finds them again. Update or reinstall with AIs on the list: they, their order and models stay.
@@ -186,11 +186,13 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   gone and a paid one. It passes only if they answer and OpenRouter's own total hasn't moved. Run it
   after any change to `api/free.rs`; it uses about nine free uses and leaves a key to delete at
   OpenRouter.
-- **ChatGPT.** `cargo test -p wheelai-ai live_chatgpt -- --ignored --nocapture` signs
-  in with a paid account, rewrites with every model, renews the sign-in (three actions at once,
-  cancelled midway, after a relaunch), then removes it and checks that OpenAI refuses it. In the
-  app: add ChatGPT and sign in; quit, reopen and run an action; remove
-  it, and no `WheelAI` item named `chatgpt` is left in the key safe. Then try a ChatGPT Free account.
+- **ChatGPT.** `cargo test -p wheelai-ai live_chatgpt -- --ignored --nocapture` signs in
+  with a paid account, rewrites with every model, renews the sign-in (three actions at once,
+  cancelled midway, after a relaunch), then removes it and checks that OpenAI refuses it. Run it
+  after any change to `chatgpt.rs`; it uses a little of the plan. In the app, with Codex on the list
+  too: add ChatGPT and sign in; quit, reopen and run an action; remove it. Codex stays, and no
+  `WheelAI` item named `chatgpt` is left in Keychain Access or Credential Manager. With a ChatGPT
+  Free account, OpenAI's page refuses it, and the row says to cancel and try another AI.
 - **Reconnect.** On a working AI, **⋯ ▸ Test connection** says it works and how fast. **Sign in
   again…**, then **Cancel**: it still works. **Change key…** with a wrong key: refused, and the old
   one still works. Remove OpenRouter while its page is open, then approve there: no `WheelAI` key
@@ -208,7 +210,7 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   floating button, or to set a shortcut, and never "press Not set".
 - **Checking keeps its place.** Click **Check this computer**, then **Check again**: each keeps the
   focus while it looks, and the search box never takes it.
-- **An AI CLI that updates.** Run an action with Codex or Copilot, update that app without quitting
+- **An AI CLI that updates.** Run an action with Codex or Copilot, update that CLI without quitting
   WheelAI, and run it again: it works. Uninstall it: the next AI takes over.
 - **An app that hangs (Mac).** With the floating button on, run `kill -STOP` on a test app's process
   id with that app in front: WheelAI's window still scrolls and switches pages, and the wheel's
