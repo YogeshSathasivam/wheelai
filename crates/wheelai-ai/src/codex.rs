@@ -180,6 +180,7 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
         w["usedPercent"].as_f64().map(|u| Usage {
             used: u.clamp(0., 100.) as u8,
             resets_at: w["resetsAt"].as_u64(),
+            window: w["windowDurationMins"].as_u64(),
         })
     };
     // The five-hour and weekly windows: whichever is closer to used up is what's left.
@@ -424,6 +425,25 @@ mod tests {
         assert!(features(b"").is_err());
     }
     #[test]
+    fn whats_left_names_its_limit() {
+        let left = |window| {
+            let used = 54;
+            Usage {
+                used,
+                resets_at: None,
+                window,
+            }
+            .left()
+        };
+        assert_eq!(left(Some(300)), "46% of 5-hour limit left");
+        assert_eq!(left(Some(1_440)), "46% of daily limit left");
+        assert_eq!(left(Some(10_080)), "46% of weekly limit left");
+        assert_eq!(left(Some(43_200)), "46% of monthly limit left");
+        // A length it can't name is left out, never guessed.
+        assert_eq!(left(Some(77)), "46% left");
+        assert_eq!(left(None), "46% left");
+    }
+    #[test]
     fn account_catalog() {
         let who = json!({"result": {"account": {"type": "chatgpt", "planType": "plus"}}});
         let models = json!({"result": {"data": [
@@ -432,8 +452,7 @@ mod tests {
             {"id": "Bad Id", "displayName": "Bad", "description": "", "hidden": false},
             {"id": "gpt-6-luna", "displayName": "GPT-6-Luna", "description": "Fast", "hidden": false}
         ]}});
-        let limits =
-            json!({"result": {"rateLimits": {"primary": {"usedPercent": 34.4, "resetsAt": 100}}}});
+        let limits = json!({"result": {"rateLimits": {"primary": {"usedPercent": 34.4, "resetsAt": 100, "windowDurationMins": 300}}}});
         let a = catalog(&who, &models, &limits).unwrap();
         assert_eq!(a.label, "ChatGPT Plus");
         let ids: Vec<_> = a.models.iter().map(|m| m.id.as_str()).collect();
@@ -444,6 +463,7 @@ mod tests {
             Some(Usage {
                 used: 34,
                 resets_at: Some(100),
+                window: Some(300)
             })
         );
         let out = json!({"result": {"account": null}});
@@ -453,7 +473,7 @@ mod tests {
         );
         let weekly = json!({"result": {"rateLimits": {
             "primary": {"usedPercent": 20, "resetsAt": 100},
-            "secondary": {"usedPercent": 100, "resetsAt": 900}
+            "secondary": {"usedPercent": 100, "resetsAt": 900, "windowDurationMins": 10080}
         }}});
         let a = catalog(&who, &models, &weekly).unwrap();
         assert_eq!(
@@ -461,6 +481,7 @@ mod tests {
             Some(Usage {
                 used: 100,
                 resets_at: Some(900),
+                window: Some(10_080)
             })
         );
     }

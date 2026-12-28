@@ -191,7 +191,8 @@ command to copy and picks the app up as soon as it's there. Under
 **Add an AI**, those with free limits come first, then the ones on a plan, then those that charge
 per use. Each says what it costs and who sees your text before you add it. Search by name,
 company or "free", and **Check this computer** looks for installed AIs again. You can remove any
-AI, even the last one. An AI that is
+AI, even the last one. Codex and OpenRouter show how much is left and of which limit, as in
+"46% of daily limit left"; Codex shows whichever of its limits is closer to used up. An AI that is
 out of uses says when it's back, and the one running actions in its place reads **Standing in**.
 
 After that, Home greets you and shows a new tip each time you open it.

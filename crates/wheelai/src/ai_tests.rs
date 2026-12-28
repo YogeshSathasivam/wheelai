@@ -27,6 +27,7 @@ fn tired_ais_wait_while_another_can_run() {
     let spent = ai::Usage {
         used: 100,
         resets_at: Some(ai::now() + 3600),
+        window: None,
     };
     s.links[Codex.index()] = ready("gpt-6-luna", Some(spent));
     s.links[OpenRouter.index()] = ready("a/b:free", None);

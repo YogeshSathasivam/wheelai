@@ -112,11 +112,10 @@ fn usage(p: Paint, a: &Account) -> El {
         .resets_at
         .filter(|r| *r > ai::now())
         .map(|r| format!("Resets in {}", wait(r)));
-    let mut r = line().gap(7.).child(ticks).child(
-        text(format!("{left}% left"))
-            .font(SMALL)
-            .color(p.t.text_secondary),
-    );
+    let mut r = line()
+        .gap(7.)
+        .child(ticks)
+        .child(text(u.left()).font(SMALL).color(p.t.text_secondary));
     if let Some(reset) = reset {
         r = r.help(reset)
     }

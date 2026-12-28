@@ -84,8 +84,25 @@ pub struct Usage {
     pub used: u8,
     /// Unix seconds.
     pub resets_at: Option<u64>,
+    /// How long the window lasts, in minutes, when the provider says.
+    pub window: Option<u64>,
 }
 impl Usage {
+    /// What's left, and of which limit: "46% of daily limit left".
+    pub fn left(&self) -> String {
+        let left = 100 - self.used.min(100);
+        let limit = match self.window {
+            Some(1_440) => "daily".to_string(),
+            Some(10_080) => "weekly".to_string(),
+            // 28 to 31 days.
+            Some(40_320..=44_640) => "monthly".to_string(),
+            Some(m) if (60..1_440).contains(&m) && m.is_multiple_of(60) => {
+                format!("{}-hour", m / 60)
+            }
+            _ => return format!("{left}% left"),
+        };
+        format!("{left}% of {limit} limit left")
+    }
     /// Whether the window is used up and hasn't reset yet.
     pub fn spent(&self) -> bool {
         self.used >= 100 && self.resets_at.is_none_or(|r| r > now())

@@ -414,6 +414,7 @@ pub fn preview(s: &mut State) {
                 usage: Some(ai::Usage {
                     used: 66,
                     resets_at: None,
+                    window: Some(10_080),
                 }),
             }),
             Kind::Copilot => Link::Failed(Why::SignedOut.say("Sign in to Copilot")),
@@ -424,6 +425,7 @@ pub fn preview(s: &mut State) {
                 usage: Some(ai::Usage {
                     used: 16,
                     resets_at: None,
+                    window: Some(1_440),
                 }),
             }),
             _ => Link::Failed(Why::NoKey.say("Add your key")),

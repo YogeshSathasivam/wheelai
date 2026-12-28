@@ -290,6 +290,7 @@ fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
                     .map(|used| Usage {
                         used: used as u8,
                         resets_at: None,
+                        window: Some(free::DAY / 60),
                     });
             } else {
                 label = "Free account".into();

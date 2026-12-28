@@ -82,6 +82,7 @@ pub const SCENES: &[Scene] = &[
             a.usage = Some(ai::Usage {
                 used: 100,
                 resets_at: Some(ai::now() + 12_000),
+                window: Some(300),
             })
         }
     }),
