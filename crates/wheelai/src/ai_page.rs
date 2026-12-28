@@ -1,5 +1,6 @@
 //! The AI page: the user's AIs in the order they run, with the ones to add (`add_ai`) below.
 use super::*;
+use crate::connect::Tested;
 use crate::install::{instructions, setup, version_note};
 use crate::logos::logo;
 use crate::providers::{Link, cost_word};
@@ -35,9 +36,13 @@ fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
             p,
             match kind.ask() {
                 Some(_) => "WheelAI checks these, then keeps them in your system's password store. Your text and key go only to this address.",
-                None => "WheelAI checks the key, then keeps it in your system's password store. It's sent only to this AI.",
+                None => "A key is a long password the AI's maker gives you, so WheelAI can use it for you. WheelAI checks it, keeps it in your system's password store and sends it only to this AI.",
             },
-        ));
+        ))
+        .children(matches!(s.link(kind), Link::Ready(_)).then(|| {
+            note(p, "The key you have now stays until the new one works.")
+        }))
+        .children(how_to(p, kind));
     if let Some(ask) = kind.ask() {
         c = c.child(field(p, "key-address", &s.key.address, ask.address, |s| {
             &mut s.key.address
@@ -52,7 +57,7 @@ fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
         p,
         &CLOSE,
         "Cancel",
-        |s: &mut State| s.key = Default::default(),
+        State::close_key,
     )));
     if let Some(e) = s.key.error {
         c = c.child(status(p, e, p.warn))
@@ -66,6 +71,20 @@ fn key_entry(s: &State, p: Paint, kind: Kind) -> El {
         ))
     }
     c
+}
+/// Where to click for a key, for the AIs with a free allowance.
+fn how_to(p: Paint, kind: Kind) -> Option<El> {
+    let site = match kind {
+        Kind::Groq => "Groq",
+        Kind::Gemini => "Google",
+        _ => return None,
+    };
+    let steps = [
+        format!("1. Click Get a key below, and sign in to {site} for free."),
+        "2. Create an API key there, and copy it.".to_string(),
+        "3. Paste it here and click Save.".to_string(),
+    ];
+    Some(col().gap(4.).children(steps.map(|s| note(p, s))))
 }
 /// How long until a time `at` (seconds since 1970), in hours and minutes.
 pub fn wait(at: u64) -> String {
@@ -193,7 +212,14 @@ fn provider_row(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn:
         Link::Checking => ("Connecting…".to_string(), spinner(p, 14.)),
         Link::SigningIn => (
             "Finish signing in in your browser…".to_string(),
-            spinner(p, 14.),
+            line()
+                .child(spinner(p, 14.))
+                .child(button(p, "Open the page again", move |s: &mut State| {
+                    s.sign_in(kind)
+                }))
+                .child(button(p, "Cancel", move |s: &mut State| {
+                    s.cancel_sign_in(kind)
+                })),
         ),
         Link::Failed(e) if e.why == Why::SignedOut => (
             "Not signed in".to_string(),
@@ -209,9 +235,7 @@ fn provider_row(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn:
         ),
         Link::Failed(e) => (
             e.to_string(),
-            tool(p, &REPHRASE, "Check again", move |s: &mut State| {
-                s.refresh(kind)
-            }),
+            button(p, "Try again", move |s: &mut State| s.refresh(kind)),
         ),
         Link::Ready(a) => (
             match a.usage.filter(|u| u.spent()) {
@@ -220,7 +244,14 @@ fn provider_row(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn:
                     None => "Out of uses for now".to_string(),
                 },
                 None if s.tired(kind) => "Resting · the next AI runs actions for now".to_string(),
-                None => format!("{} · {}", a.label, s.billing(kind).words()),
+                None => match s.tested(kind) {
+                    Some(Tested::Running) => "Testing with a short sentence…".to_string(),
+                    Some(Tested::Works(took)) => {
+                        format!("Works. It answered in {:.1} seconds.", took.as_secs_f32())
+                    }
+                    Some(Tested::Failed(e)) => format!("The test failed. {}", e.words),
+                    None => format!("{} · {}", a.label, s.billing(kind).words()),
+                },
             },
             line()
                 .gap(14.)
@@ -230,7 +261,14 @@ fn provider_row(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn:
     };
     let runs = s.route().ok().and_then(|r| r.first().map(|(k, _)| *k)) == Some(kind);
     let place = place(runs, turn);
-    let remove = quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| s.remove_ai(kind));
+    let more = tool(
+        p,
+        &DOTS,
+        &format!("Test, reconnect or remove {}", kind.name()),
+        move |s: &mut State, tx: &mut Tx| s.ai_menu(kind, tx),
+    )
+    .fill(p.t.control_track)
+    .key(format!("more-{}", kind.id()));
     row()
         .key(kind.id())
         .min_h(56.)
@@ -250,7 +288,7 @@ fn provider_row(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn:
                 .child(note(p, detail)),
         )
         .child(trailing)
-        .child(remove)
+        .child(more)
 }
 pub fn page(s: &State, p: Paint) -> Page {
     let listed = s.listed();

@@ -145,6 +145,20 @@ pub fn add_key(
     }
     api::add_key(kind, key, address, model, cancel)
 }
+/// Asks an AI to correct a sentence of WheelAI's own, to show that it answers. The user's text
+/// isn't sent.
+pub fn test(kind: Kind, model: &Model, cancel: &AtomicBool) -> Check<()> {
+    let (instruction, text) = ("Fix the spelling mistakes.", "Thank you for yor help tday.");
+    match rewrite(kind, model, instruction, text, None, false, cancel) {
+        Ok(_) => Ok(()),
+        // It answered, and that's what counts.
+        Err(e) if e.why == Why::Unchanged => Ok(()),
+        Err(e) if e.why == Why::Other => {
+            Err("It answered, but not with a rewrite. Try another model.".into())
+        }
+        Err(e) => Err(e),
+    }
+}
 /// Deletes the saved key, and any address, for this AI. App sign-ins stay with their app.
 pub fn forget(kind: Kind) -> Check<()> {
     match kind.door() {

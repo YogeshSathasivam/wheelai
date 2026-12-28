@@ -113,9 +113,13 @@ pub fn save(id: &str, key: &str) -> crate::Check<()> {
     }
     store::save(id, key)
 }
-/// Deletes this AI's key; nothing to delete is fine.
+/// Deletes this AI's key and looks that it's gone; nothing to delete is fine.
 pub fn forget(id: &str) -> crate::Check<()> {
-    store::forget(id)
+    store::forget(id)?;
+    match store::load(id) {
+        Some(_) => Err("Couldn't remove the key".into()),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

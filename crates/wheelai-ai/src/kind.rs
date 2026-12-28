@@ -208,9 +208,10 @@ impl Kind {
             Kind::Compatible => "the service at the address you gave",
         }
     }
-    /// Where to create a key, for AIs that take one.
+    /// Where keys are created and cancelled, for AIs that use one.
     pub fn key_page(self) -> Option<&'static str> {
         match self {
+            Kind::OpenRouter => Some("https://openrouter.ai/settings/keys"),
             Kind::Groq => Some("https://console.groq.com/keys"),
             Kind::Gemini => Some("https://aistudio.google.com/apikey"),
             Kind::OpenAi => Some("https://platform.openai.com/api-keys"),

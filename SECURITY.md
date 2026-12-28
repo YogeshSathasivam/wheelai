@@ -68,7 +68,9 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
   and wiped from memory; the key travels to `curl` on standard input, not the command line.
   OpenRouter's sign-in uses its PKCE flow with a one-time listener on `localhost`. The address
   and model given for Azure, Cloudflare or Other are kept next to the key and checked again each
-  time they're read. Removing an AI or resetting WheelAI deletes its key and address. Provider
+  time they're read. Removing an AI or resetting WheelAI deletes its key and address, checks
+  that they're gone, and ends any sign-in or key check still under way, so none is saved later.
+  A key also exists at its provider until it's deleted there. Provider
   error text is never shown or logged.
 - **Updates:** downloaded only from this repository's GitHub releases over HTTPS, checked
   against the release's SHA-256 and version. On a Mac the bundle ID and `codesign` signature are

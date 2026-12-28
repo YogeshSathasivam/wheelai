@@ -8,6 +8,7 @@ mod ai_tests;
 mod apps;
 mod beat;
 mod bubble;
+mod connect;
 mod glyph;
 mod history;
 mod history_page;
@@ -93,6 +94,8 @@ struct State {
     reorder: Option<reorder::Reorder>,
     /// How tall each AI's row on the AI page is, for dragging one past another.
     row_heights: [f32; ai::Kind::ALL.len()],
+    /// The sign-ins, key checks and tests of the AIs.
+    connecting: connect::Connecting,
     /// When OpenRouter's free models were last read, in Unix seconds.
     free_read: u64,
     /// The action whose row in Your wheel the pointer is over.
@@ -233,6 +236,7 @@ impl State {
             resting: [None; ai::Kind::ALL.len()],
             reorder: None,
             row_heights: [0.; ai::Kind::ALL.len()],
+            connecting: Default::default(),
             free_read: 0,
             wheel_at: None,
             key: providers::KeyEntry::default(),
@@ -442,6 +446,10 @@ impl State {
         self.cancel();
         self.close_prompt();
         self.commit(Preferences::default())?;
+        self.void(None);
+        for kind in ai::Kind::ALL {
+            self.set_tested(kind, None)
+        }
         self.key = Default::default();
         let insights = self.clear_usage();
         let history = self.clear_history();

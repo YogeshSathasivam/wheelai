@@ -182,6 +182,10 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   gone and a paid one. It passes only if they answer and OpenRouter's own total hasn't moved. Run it
   after any change to `api/free.rs`; it uses about nine free uses and leaves a key to delete at
   OpenRouter.
+- **Reconnect.** On a working AI, **⋯ ▸ Test connection** says it works and how fast. **Sign in
+  again…**, then **Cancel**: it still works. **Change key…** with a wrong key: refused, and the old
+  one still works. Remove OpenRouter while its page is open, then approve there: no `WheelAI` key
+  appears in Keychain Access or Credential Manager.
 - **Free options first.** Take `free_first` out of `preferences.json` and open WheelAI: **Use free
   options first** is on. With a paid key at the top of the list and a free AI below it, the free one
   reads **Runs actions** and the paid one **Backup**. Switch it off and restart: it stays off.

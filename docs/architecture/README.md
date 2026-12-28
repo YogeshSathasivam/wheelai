@@ -234,6 +234,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
 | `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
+| `connect.rs` | Signing in, again or for the first time, testing an AI, its ⋯ menu, and removing it with nothing left behind |
 | `install.rs` | The install and update commands the AI page offers for Codex, Copilot, Antigravity and `ant` |
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
 | `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
@@ -370,6 +371,8 @@ seconds. **Skip for now** or **Done** ends it.
 The AI step has one button, **Add AI**, which opens the AI page: signing in happens there, and an AI
 is named only when it's in use or was found on this computer.
 
+Each sign-in and key check holds a `Ticket` (`connect.rs`). Cancelling stops it. Removing its AI or
+resetting voids it, so a key saved at the last moment is deleted as it ends.
 The AI page marks OpenRouter **Easiest free start** while the list is empty.
 
 Someone new has an empty list, and `Preferences::find_ais` is on. At launch `State::find_ais`

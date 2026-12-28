@@ -13,10 +13,10 @@ pub(crate) mod free;
 
 use crate::place::{self, Place};
 use crate::prices::{level, price};
-use crate::{Account, Check, Fault, Kind, Model, Usage, Why, ant, keys, net, reply};
+use crate::{Account, CANCELLED, Check, Fault, Kind, Model, Usage, Why, ant, keys, net, reply};
 use catalog::{models, strict};
 use serde_json::{Value, json};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the user reads when this AI can't run an action. Fixed per AI, so no provider text is
 /// ever shown.
@@ -376,6 +376,10 @@ pub fn add_key(
         _ if e == w.missing => "Check the address".into(),
         _ => e,
     })?;
+    // Given up while the provider answered: nothing is kept.
+    if cancel.load(Ordering::Acquire) {
+        return Err(CANCELLED);
+    }
     let save = || keys::save(kind.id(), key);
     if kind.ask().is_some() {
         replace(

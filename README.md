@@ -241,7 +241,10 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
   says it may cost nothing, and the key WheelAI asks for is limited to one cent.
 - Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
   in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when
-  you remove that AI or reset WheelAI.
+  you remove that AI or reset WheelAI. That deletes them from your computer; to cancel a key for
+  good, delete it on the AI's website too (**⋯ ▸ Manage keys on its website**).
+- The **⋯** beside an AI tests the connection with a sentence of WheelAI's own, signs in again or
+  changes the key. The old key stays until the new one works.
 - For the Anthropic sign-in, WheelAI asks `ant` for a short-lived token, holds it in memory only
   and sends it only to Anthropic. `ant` keeps the sign-in itself.
 - Password fields are never read.

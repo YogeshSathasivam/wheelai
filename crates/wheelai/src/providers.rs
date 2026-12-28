@@ -1,5 +1,6 @@
 //! The AIs that run actions: linking them, choosing a model for each and the order they run in.
 use super::*;
+use crate::connect::Ticket;
 use crate::reorder::{self, List};
 use crate::ui::*;
 use ai::{Account, Billing, Door, Fault, Kind, Model, Why};
@@ -22,7 +23,7 @@ pub struct KeyEntry {
     pub address: TextEdit,
     pub model: TextEdit,
     /// The check under way, if any: a box opened since is told apart from the one it began in.
-    pub check: Option<Arc<()>>,
+    pub check: Option<Arc<Ticket>>,
     pub error: Option<&'static str>,
 }
 /// About one AI row with its hairline, for a row whose height hasn't been measured yet.
@@ -54,6 +55,10 @@ impl State {
     }
     /// Reads where this AI stands. One that's ready stays usable while it's read again.
     pub fn refresh(&mut self, kind: Kind) {
+        // It's read once its sign-in ends.
+        if matches!(self.link(kind), Link::SigningIn) {
+            return self.looked(kind);
+        }
         if !matches!(self.link(kind), Link::Ready(_)) {
             self.links[kind.index()] = Link::Checking;
         }
@@ -68,28 +73,11 @@ impl State {
             };
             h.update(move |s, tx| {
                 tx.animated();
-                s.links[kind.index()] = link;
-                s.looked(kind)
-            });
-        });
-    }
-    pub fn sign_in(&mut self, kind: Kind) {
-        self.links[kind.index()] = Link::SigningIn;
-        let h = self.handle();
-        std::thread::spawn(move || {
-            let browser = h.clone();
-            let open = move |url: String| {
-                browser.update(move |_, tx| {
-                    let _ = tx.open_url(&url);
-                })
-            };
-            let result = ai::sign_in(kind, &open, &AtomicBool::new(false));
-            h.update(move |s, tx| {
-                tx.animated();
-                if let Err(e) = result {
-                    s.status = e.words.into()
+                // A sign-in begun meanwhile speaks for it now.
+                if !matches!(s.link(kind), Link::SigningIn) {
+                    s.links[kind.index()] = link;
                 }
-                s.refresh(kind)
+                s.looked(kind)
             });
         });
     }
@@ -136,7 +124,7 @@ impl State {
             && now.abs_diff(self.free_read) >= ai::DAY
     }
     /// The model as an action asks for it: with faster answers only when they're switched on.
-    fn asked(&self, kind: Kind) -> Option<Model> {
+    pub fn asked(&self, kind: Kind) -> Option<Model> {
         let mut model = self.model(kind)?;
         model.fast &= kind == Kind::Codex && self.settings.fast_codex;
         Some(model)
@@ -235,6 +223,7 @@ impl State {
         tx.popup_menu(menu, anchor, move |s: &mut State, picked, _| {
             let Some(id) = picked else { return };
             let id = if id == "*cheapest" { "" } else { id }.to_string();
+            s.set_tested(kind, None);
             s.change(|p| {
                 if let Some(a) = p.ais.iter_mut().find(|a| a.id == kind.id()) {
                     a.model = id
@@ -262,28 +251,11 @@ impl State {
             }
         }
     }
-    /// Takes an AI off the list, and deletes its key if WheelAI saved one.
-    pub fn remove_ai(&mut self, kind: Kind) {
-        let mut p = self.settings.clone();
-        p.ais.retain(|a| a.id != kind.id());
-        // Still on the list, it keeps its key.
-        if let Err(e) = self.commit(p) {
-            self.status = e.into();
-            return;
-        }
-        self.status = "Saved".into();
-        if kind.door() != Door::App {
-            if let Err(e) = ai::forget(kind) {
-                self.status = e.words.into()
-            }
-            self.links[kind.index()] = Link::Checking;
-            if self.key.kind == Some(kind) {
-                self.key = KeyEntry::default()
-            }
-        }
-    }
     /// Opens the key field under this AI.
     pub fn ask_key(&mut self, kind: Kind) {
+        if self.key.kind == Some(kind) {
+            return;
+        }
         self.key = KeyEntry {
             kind: Some(kind),
             ..KeyEntry::default()
@@ -308,13 +280,13 @@ impl State {
         let key = self.key.input.take_secret();
         let address = self.key.address.text.clone();
         let model = self.key.model.text.clone();
-        let mine = Arc::new(());
+        let mine = self.begin(kind);
         self.key.check = Some(mine.clone());
         self.key.error = None;
         let h = self.handle();
         std::thread::spawn(move || {
-            let result = key
-                .expose_secret(|k| ai::add_key(kind, k, &address, &model, &AtomicBool::new(false)));
+            let result =
+                key.expose_secret(|k| ai::add_key(kind, k, &address, &model, &mine.cancel));
             drop(key);
             h.update(move |s, tx| {
                 tx.animated();
@@ -324,20 +296,23 @@ impl State {
     }
     /// The provider has answered about `kind`'s key. The box is only touched if it's still the
     /// one this check began in: another AI's may be open by now.
-    pub(crate) fn key_checked(&mut self, kind: Kind, mine: &Arc<()>, result: ai::Check<Account>) {
+    pub(crate) fn key_checked(
+        &mut self,
+        kind: Kind,
+        mine: &Arc<Ticket>,
+        result: ai::Check<Account>,
+    ) {
+        let counts = self.ended(kind, mine, result.is_ok());
         let open = self
             .key
             .check
             .as_ref()
             .is_some_and(|c| Arc::ptr_eq(c, mine));
         match result {
-            // Taken off the list meanwhile, it keeps no key.
-            Ok(_) if !self.listed().contains(&kind) => {
-                if let Err(e) = ai::forget(kind) {
-                    self.status = e.words.into()
-                }
-            }
+            // Taken off the list or cancelled meanwhile, it kept no key.
+            Ok(_) if !counts => {}
             Ok(a) => {
+                self.set_tested(kind, None);
                 self.links[kind.index()] = Link::Ready(a);
                 if open {
                     self.key = KeyEntry::default()

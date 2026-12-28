@@ -145,7 +145,7 @@ fn a_key_check_leaves_another_ais_box_alone() {
         .into();
     let begin = |s: &mut State, kind| {
         s.ask_key(kind);
-        let mine = Arc::new(());
+        let mine = s.begin(kind);
         s.key.check = Some(mine.clone());
         mine
     };

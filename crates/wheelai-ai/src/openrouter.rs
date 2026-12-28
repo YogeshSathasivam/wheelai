@@ -102,6 +102,10 @@ fn serve(mut s: TcpStream, path: &str) -> Option<String> {
 /// Signs in and saves the key to the key safe.
 pub fn sign_in(open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
     let key = key(open, cancel)?;
+    // Cancelled as the browser came back: nothing is kept.
+    if cancel.load(Ordering::Acquire) {
+        return Err(CANCELLED);
+    }
     keys::save(Kind::OpenRouter.id(), &key)?;
     crate::api::free::allow();
     Ok(())
