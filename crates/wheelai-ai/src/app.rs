@@ -114,7 +114,7 @@ impl Maker {
             // Stopped or never started: that says nothing about the app.
             let code = status.ok().and_then(|s| s.code());
             code.map(|c| c == 0)
-                .ok_or(Why::Unsigned.say("The app's signature verification failed"))
+                .ok_or(Why::Unsigned.say("The CLI's signature verification failed"))
         })
     }
     #[cfg(windows)]

@@ -23,7 +23,7 @@ WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Ma
 document, select it, and run an action without copying, switching apps or typing a prompt. It uses
 the AI you already have: your **ChatGPT** plan, your **GitHub Copilot** plan
 (Copilot Free included), a free **OpenRouter** account, your **Claude Console** sign-in through
-Anthropic's `ant` app on a Mac, or your own key for **Groq**, **Google Gemini**, **OpenAI**,
+Anthropic's `ant` CLI on a Mac, or your own key for **Groq**, **Google Gemini**, **OpenAI**,
 **Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**, **Cloudflare Workers
 AI** or any OpenAI-compatible service. There is no WheelAI account, server or
 subscription.
@@ -84,7 +84,7 @@ Then:
 
 1. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
    needs it to read and replace the text you select.
-2. Connect an AI. WheelAI checks this computer once for AI apps you're already signed in to and
+2. Connect an AI. WheelAI checks this computer once for AI CLIs you're already signed in to and
    adds the ones that are free or on your plan. If there are none, **Start free with OpenRouter** gets
    you going, or add another on the **AI** page. Any one of these works:
    - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
@@ -92,24 +92,24 @@ Then:
      paid ones, and reads which are free again every day.
    - **Your paid ChatGPT plan, nothing to install:** add **ChatGPT (Plans)** and sign in with
      your browser. ChatGPT Free can't be used this way.
-   - **A plan, through its app:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`,
+   - **A plan, through its CLI:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`,
      with a ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
-     Copilot Free included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
-     (`agy`, with a Google account and its free weekly allowance).
+     Copilot Free and its monthly limit included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
+     (`agy`, with a Google account and its free weekly limit).
    - **Your Claude Console sign-in (Mac):** add **Anthropic sign-in** and sign in through
-     Anthropic's [`ant` app](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
+     Anthropic's [`ant` CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
      No key to paste; Claude is billed per use to your Console organization, apart from Claude
      plans. The sign-in is the one `ant` shares with Anthropic's other tools on your Mac.
    - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
-     [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
+     [Google AI Studio](https://aistudio.google.com/apikey), which both have a free daily limit, or
      from the [OpenAI API](https://platform.openai.com/api-keys) (a ChatGPT plan doesn't work here),
      [Anthropic](https://platform.claude.com/settings/keys),
-     [Mistral](https://console.mistral.ai/api-keys),
+     [Mistral](https://console.mistral.ai/api-keys) (needs a paid Mistral plan),
      [DeepSeek](https://platform.deepseek.com/api_keys) or
      [xAI](https://console.x.ai/team/default/api-keys), which charge per use.
    - **Your own service:** [Azure OpenAI](https://ai.azure.com) (its endpoint, a deployment name
      and a key), [Cloudflare Workers AI](https://dash.cloudflare.com/profile/api-tokens) (your
-     account ID and an API token for Workers AI; pay per use past a daily allowance), or **Other**: any
+     account ID and an API token for Workers AI; free up to a daily limit, after which free accounts stop and paid ones are charged), or **Other**: any
      service that speaks the OpenAI API, at an `https://` address you give.
 
 <details>
@@ -299,7 +299,7 @@ As on the Mac, source builds don't update themselves.
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
 | `crates/wheelai-core` | Preferences, actions, usage counts and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
-| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
+| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity CLIs, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
 | `docs/` | Start at the [index](docs/README.md): [architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md), Windows and the plans behind each feature |
 | `scripts/` | Installers, packaging, icons and release helpers |
 

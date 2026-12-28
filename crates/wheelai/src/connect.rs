@@ -152,7 +152,7 @@ impl State {
             self.key = KeyEntry::default()
         }
         if kind.door() == Door::App {
-            self.status = "Removed. The app itself is still signed in.".into();
+            self.status = "Removed. The CLI itself is still signed in.".into();
             return;
         }
         if let Err(e) = forget(kind) {

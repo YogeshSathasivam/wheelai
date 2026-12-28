@@ -65,7 +65,7 @@ confirmed issues. We'll credit you in the release notes unless you'd rather we d
   OpenAI's reply also names who signed in, which WheelAI doesn't keep. Removing ChatGPT or resetting
   deletes all of it and asks OpenAI to end the sign-in; without a connection, it ends by itself
   within 30 days. Requests go only to `api.openai.com`, which is asked not to store them.
-- **Anthropic sign-in (Mac):** you sign in through Anthropic's own `ant` app, and WheelAI runs it
+- **Anthropic sign-in (Mac):** you sign in through Anthropic's own `ant` CLI, and WheelAI runs it
   only if it carries Anthropic's Developer ID signature. WheelAI asks `ant` for a short-lived
   access token, keeps it in memory for ten minutes at most and sends it only to Anthropic's API.
   The token is never saved, shown or logged. WheelAI never sees your password, never reads `ant`'s

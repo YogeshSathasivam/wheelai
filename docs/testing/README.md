@@ -116,13 +116,13 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   window. On Actions ▸ Your wheel, point at a row (the wheel turns to it), drag a row, move one
   with ↑ ↓ on its handle, remove all but one, and add from the Library until it says **Wheel full**.
 - **Memory (Mac).** Quit and reopen WheelAI, leave its window closed for a minute, then add up
-  `footprint` for it and any AI app it started. Expect 40 MB or less and no AI app. With the
+  `footprint` for it and any AI CLI it started. Expect 40 MB or less and no AI CLI. With the
   window open and nothing going on, expect about 90 to 105 MB between blinks, twice that for a
   second at each blink, and under 1 % CPU in between. Click into another app, leaving the window
   uncovered, and it shouldn't blink or rise at all until you come back. Keep the window in plain
   view: covered by another one, it gives back nearly everything and reads about 40 MB. After
   closing it, expect about 70 MB, the same however often you open it. Two to three minutes after
-  an action, its AI app is gone.
+  an action, its AI CLI is gone.
 
   ```bash
   for p in $(pgrep -x wheelai; pgrep -P "$(pgrep -x wheelai)"); do footprint "$p" | grep phys_footprint:; done
@@ -199,7 +199,7 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   options first** is on. With a paid key at the top of the list and a free AI below it, the free one
   reads **Runs actions** and the paid one **Backup**. Switch it off and restart: it stays off.
 - **Quitting is quick.** Open the wheel, which starts Copilot or Antigravity, and quit from the menu
-  within a second: WheelAI is gone within about a second, and so is the AI app soon after.
+  within a second: WheelAI is gone within about a second, and so is the AI CLI soon after.
 - **Two keys at once.** Save a key for one AI and, while it's checked, open another's key box and
   type: the box stays as it is when the first answer arrives.
 - **Dragging past a tall row.** With an AI on the list that shows its install steps, drag another
@@ -208,7 +208,7 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   floating button, or to set a shortcut, and never "press Not set".
 - **Checking keeps its place.** Click **Check this computer**, then **Check again**: each keeps the
   focus while it looks, and the search box never takes it.
-- **An AI app that updates.** Run an action with Codex or Copilot, update that app without quitting
+- **An AI CLI that updates.** Run an action with Codex or Copilot, update that app without quitting
   WheelAI, and run it again: it works. Uninstall it: the next AI takes over.
 - **An app that hangs (Mac).** With the floating button on, run `kill -STOP` on a test app's process
   id with that app in front: WheelAI's window still scrolls and switches pages, and the wheel's

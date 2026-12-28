@@ -1,5 +1,5 @@
 //! AI providers. Apps: the Codex CLI, the GitHub Copilot CLI and the Google Antigravity CLI, each a
-//! signed executable run with every tool switched off or denied, and Anthropic's signed `ant` app,
+//! signed executable run with every tool switched off or denied, and Anthropic's signed `ant` CLI,
 //! which only hands over its sign-in's token for the Anthropic API. Keys: OpenRouter, Groq, Gemini,
 //! OpenAI, Anthropic, Mistral, DeepSeek and xAI over their official HTTPS APIs. Addresses as well
 //! as keys: Azure OpenAI, Cloudflare Workers AI and any OpenAI-compatible service, HTTPS only.

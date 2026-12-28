@@ -125,7 +125,7 @@ lose:
   points as well (junctions and symlinks).
 - The same JSON loads on both systems, so moving between machines works.
 
-## 12. Providers: the AI apps on Windows
+## 12. Providers: the AI CLIs on Windows
 
 ### 12.1 What upstream says (checked 18 Dec 2026)
 
@@ -270,7 +270,7 @@ between providers follows the same rules.
   (`CredWriteW`, `CRED_PERSIST_LOCAL_MACHINE`), for the signed-in user only. The address for
   Azure, Cloudflare or Other sits next to it as `WheelAI/<id>-address`. Removing the AI or
   Settings ▸ Reset deletes them (`CredDeleteW`).
-- **Not offered on Windows:** the Anthropic sign-in, because Anthropic's `ant` app has no signed
+- **Not offered on Windows:** the Anthropic sign-in, because Anthropic's `ant` CLI has no signed
   Windows build. An Anthropic key works.
 - **OpenRouter sign-in** opens the default browser and waits up to five minutes on a one-time
   `localhost` port. Windows Firewall doesn't prompt for loopback listeners.
@@ -580,7 +580,7 @@ macOS.
 
 | # | Scenario | Expected |
 | --- | --- | --- |
-| P1 | No AI app installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
+| P1 | No AI CLI installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
 | P2 | npm copy only | "Install the signed …" help; never runs it |
 | P3 | Signed Copilot outside the tested line; a Codex release WheelAI hasn't seen | Copilot: same message as macOS. Codex: runs, with every enabled feature off |
 | P4 | Signed out | "Sign in to Codex"; sign-in opens the browser with no console flash |

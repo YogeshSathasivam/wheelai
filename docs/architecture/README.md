@@ -123,7 +123,7 @@ hands the action to the next AI.
   replaced, its folder deleted. It also serves a local HTTP port guarded by a token kept in that
   folder. Signatures: Authenticode "Google LLC" on Windows; Developer ID team `EQHXZ8M8AV`,
   identifier `cli` on macOS.
-- **Anthropic sign-in** (macOS): Anthropic's `ant` app, found at `~/.local/bin`,
+- **Anthropic sign-in** (macOS): Anthropic's `ant` CLI, found at `~/.local/bin`,
   `/opt/homebrew/bin` or `/usr/local/bin` and signed with Developer ID team `Q6L2SF6YDW` (the
   requirement Anthropic's install script checks), so Apache Ant or a `go install` build is passed
   over. WheelAI runs only `ant auth print-credentials --access-token`, which Anthropic documents
@@ -214,7 +214,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 - **ChatGPT Free through Codex:** should work like any ChatGPT plan, but hasn't been tested with
   a Free account.
 - **A stronger cage for the apps:** on Windows, see
-  [the trial](../windows/app.md#12-providers-the-ai-apps-on-windows). On macOS the only
+  [the trial](../windows/app.md#12-providers-the-ai-clis-on-windows). On macOS the only
   per-process sandbox a non-App Store app can apply, `sandbox-exec`, is deprecated, and macOS
   already asks before any app reads Desktop, Documents or Downloads; the tool lockdown and
   throwaway folders stay the boundary.
@@ -388,7 +388,7 @@ resetting voids it, so a key saved at the last moment is deleted as it ends.
 The AI page marks OpenRouter **Easiest free start** while the list is empty.
 
 Someone new has an empty list, and `Preferences::find_ais` is on. At launch `State::find_ais`
-then asks every AI for its account once: the signed AI apps, and the keys WheelAI saved. No
+then asks every AI for its account once: the signed AI CLIs, and the keys WheelAI saved. No
 other app or file is read. Each that's ready joins the list in the order the AI page offers them
 (`Kind::ALL`, grouped by `Kind::offer`), except those billed per use, which are only offered. When
 the last has answered the flag goes off and leaves the file, so an update never looks again; a
@@ -433,7 +433,7 @@ calls `set_dock_icon(true)` before opening the window, which also brings in the 
 ⌘Q; closing the window (`on_close`) and finishing the first run switch back. `standard_menus`
 adds Window ▸ Close ⌘W and the Edit keys, which Rune hands to text fields first. Every quit, from
 ⌘Q, the Dock, the tray, Settings or a restart, runs `State::wind_down` (cancel the action, stop
-the AI) through `on_quit`. An AI app that's still starting, or an update partway, doesn't hold it
+the AI) through `on_quit`. An AI CLI that's still starting, or an update partway, doesn't hold it
 up: both are told to stop and waited for at most a second and two seconds.
 
 Either click on the icon opens its menu (`tray.rs`), which `State::update_menu` rebuilds when
@@ -767,7 +767,7 @@ The exe is its own installer and uninstaller (`setup.rs`).
 
 **Providers** (`wheelai-ai/src/win.rs`): each Codex, Copilot or Antigravity run, and the warm
 ACP processes, lives in a Job Object that kills everything it started when the run ends or WheelAI
-exits. The job holds one process, so an AI app can't start any other program; only sign-in,
+exits. The job holds one process, so an AI CLI can't start any other program; only sign-in,
 which opens the browser, may. An executable runs only with a valid Authenticode signature from
 its maker ("OpenAI OpCo, LLC", "GitHub, Inc." or "Google LLC"), checked with revocation; npm
 copies, signed by none of them, are refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11

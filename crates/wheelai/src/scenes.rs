@@ -181,14 +181,14 @@ pub const SCENES: &[Scene] = &[
         #[cfg(debug_assertions)]
         providers::preview(s)
     }),
-    // The Anthropic sign-in with no `ant` app installed yet.
+    // The Anthropic sign-in with no `ant` CLI installed yet.
     ("anthropic-install", |s| {
         s.tab = Tab::Ai;
         s.settings.ais = ["codex", "anthropic-signin"]
             .map(wheelai_core::Ai::new)
             .into();
         s.links[ai::Kind::AnthropicSignIn.index()] =
-            providers::Link::Failed(ai::Why::Missing.say("Install the ant app"));
+            providers::Link::Failed(ai::Why::Missing.say("Install the ant CLI"));
         #[cfg(debug_assertions)]
         providers::preview(s)
     }),

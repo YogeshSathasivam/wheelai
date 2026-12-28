@@ -86,7 +86,8 @@ impl State {
             .collect()
     }
 }
-/// Whether an AI fits what's typed: each word is in its name, its company, its group or its note.
+/// Whether an AI fits what's typed: each word is in its name, its company, its group or its note. "Free"
+/// goes by the group alone, as other notes say what isn't free.
 fn fits(kind: Kind, typed: &str) -> bool {
     let about = [
         kind.name(),
@@ -96,10 +97,10 @@ fn fits(kind: Kind, typed: &str) -> bool {
     ]
     .join(" ")
     .to_lowercase();
-    typed
-        .to_lowercase()
-        .split_whitespace()
-        .all(|w| about.contains(w))
+    typed.to_lowercase().split_whitespace().all(|w| match w {
+        "free" => kind.offer() == Offer::Free,
+        _ => about.contains(w),
+    })
 }
 /// An AI not on the list yet: what it costs, who sees the text, and how it's added.
 fn addable(s: &State, p: Paint, kind: Kind) -> El {

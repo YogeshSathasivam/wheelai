@@ -1,4 +1,4 @@
-//! The Agent Client Protocol engine shared by the AI apps that speak it. Each app is a short
+//! The Agent Client Protocol engine shared by the AI CLIs that speak it. Each app is a short
 //! [`Recipe`]: how to find and start it locked down, and how to read its failures.
 //!
 //! One app process is kept warm, so an action waits only for the model instead of the app's
@@ -36,7 +36,7 @@ pub(crate) struct Launch {
     /// Who is signed in, for the AI page.
     pub login: String,
 }
-/// One AI app on the shared engine.
+/// One AI CLI on the shared engine.
 pub(crate) struct Recipe {
     /// Its warm slot, below [`SLOTS`].
     pub slot: usize,
@@ -478,7 +478,7 @@ mod tests {
             assert!(session_id(&json!({"result": {"sessionId": bad}})).is_none());
         }
     }
-    /// A stand-in for an AI app: a shell script that answers `initialize` and `session/new`.
+    /// A stand-in for an AI CLI: a shell script that answers `initialize` and `session/new`.
     #[cfg(unix)]
     static FAKE: Recipe = Recipe {
         slot: 0,

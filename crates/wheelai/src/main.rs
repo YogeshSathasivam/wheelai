@@ -175,7 +175,7 @@ struct State {
     visits: u32,
     /// Whether a rewrite has gone through since launch: the first run's last step.
     tried: bool,
-    /// When a missing AI app was last looked for.
+    /// When a missing AI CLI was last looked for.
     rechecked: Instant,
     /// When AIs that couldn't be reached were last tried again.
     retried: Instant,

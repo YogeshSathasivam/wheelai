@@ -1,7 +1,7 @@
 //! AIs reached over their official HTTPS APIs with the user's own key: OpenRouter, Groq, Gemini,
 //! OpenAI, Mistral and DeepSeek through the OpenAI-style chat API, xAI through its Responses API
 //! and Anthropic through its Messages API. The Anthropic sign-in sends the same Anthropic request
-//! with the `ant` app's token in place of a key (see `ant`). Azure OpenAI, Cloudflare Workers AI
+//! with the `ant` CLI's token in place of a key (see `ant`). Azure OpenAI, Cloudflare Workers AI
 //! and any other OpenAI-compatible service use the chat API at the address the user gave (see
 //! `place`).
 //!
@@ -166,7 +166,7 @@ impl Client {
         }
     }
     /// The AI's saved key, and its saved address when it has no fixed one. The Anthropic sign-in
-    /// has the `ant` app's token instead, and no key at all.
+    /// has the `ant` CLI's token instead, and no key at all.
     fn saved(kind: Kind, cancel: &AtomicBool) -> Check<Self> {
         if kind == Kind::AnthropicSignIn {
             return Ok(Self {

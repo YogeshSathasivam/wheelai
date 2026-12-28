@@ -4,7 +4,7 @@
 /// How someone reaches an AI.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Door {
-    /// The maker's own command-line app, signed in with the user's account.
+    /// The maker's own CLI, signed in with the user's account.
     App,
     /// A sign-in in the browser, which WheelAI keeps.
     Account,
@@ -167,7 +167,7 @@ impl Kind {
     pub fn from_id(id: &str) -> Option<Self> {
         Kind::ALL.into_iter().find(|k| k.id() == id)
     }
-    /// Whether this system can use it. Anthropic's `ant` app has no signed Windows build yet, so
+    /// Whether this system can use it. Anthropic's `ant` CLI has no signed Windows build yet, so
     /// the Anthropic sign-in is offered only on macOS.
     pub fn offered(self) -> bool {
         self != Kind::AnthropicSignIn || cfg!(target_os = "macos")
@@ -255,48 +255,52 @@ impl Kind {
             _ => None,
         }
     }
-    /// What to know before adding it: cost and privacy, in a sentence.
+    /// What to know before adding it: its limits or cost, what it needs, and who may use the text.
     pub fn note(self) -> &'static str {
         match self {
             Kind::ChatGpt => {
-                "Use your paid ChatGPT plan by signing in with your browser. No API key and nothing to install."
+                "Uses your paid ChatGPT plan and its limits. Sign in with your browser, nothing to install."
             }
-            Kind::Codex => "Uses OpenAI's Codex app and the ChatGPT plan it's signed in to.",
-            Kind::Copilot => "Uses the Copilot app and your GitHub plan, including Copilot Free.",
+            Kind::Codex => "Uses your ChatGPT plan and its limits. Needs the Codex CLI.",
+            Kind::Copilot => {
+                "Uses your Copilot plan and its limits. The free plan has a small monthly limit. Needs the Copilot CLI."
+            }
             Kind::Antigravity => {
-                "Uses the Antigravity app and your Google account, including its free weekly allowance. Unless you turn off Enable Telemetry in Antigravity, Google may use your text to improve its models."
+                "Free up to a weekly limit with a Google account. Needs the Antigravity CLI. Google may use your text unless you turn off telemetry."
             }
             Kind::OpenRouter => {
-                "Free models with a free account. WheelAI never uses its paid ones. Your OpenRouter privacy settings apply."
+                "About 50 free rewrites a day with a free account. WheelAI never uses paid models."
             }
-            Kind::Groq => {
-                "Very fast, with a free daily allowance. Groq doesn't train on your text."
-            }
+            Kind::Groq => "Very fast. Free up to a daily limit. Needs an API key.",
             Kind::Gemini => {
-                "A free allowance on some models. On the free tier, Google may use your text to improve its products."
+                "Free up to a daily limit on some models. Needs an API key. Google may use your text to improve its products."
             }
             Kind::OpenAi => {
                 "Needs an API key and is billed separately. Your ChatGPT plan doesn't work here."
             }
             Kind::Anthropic => {
-                "Claude, pay per use with an API key, billed apart from Claude plans."
+                "Claude, billed per use. Needs an API key. Your Claude plan doesn't work here."
             }
             Kind::AnthropicSignIn => {
-                "Claude, pay per use through your Claude Console sign-in in the ant app. No key needed. Billed apart from Claude plans."
+                "Claude, billed per use to your Claude Console account. Needs the ant CLI, not an API key. Your Claude plan doesn't work here."
             }
-            Kind::Mistral => "Pay per use, from Mistral AI in France.",
+            Kind::Mistral => {
+                "Needs an API key and a paid Mistral plan. The free plan doesn't work here."
+            }
             Kind::DeepSeek => {
-                "Low prices, pay per use. DeepSeek keeps your text on its servers in China."
+                "Low prices, billed per use. Needs an API key. Your text is stored in China."
             }
-            Kind::Xai => "Grok, pay per use, billed apart from X and SuperGrok plans.",
+            Kind::Xai => {
+                "Billed per use. Needs an API key. Your X or SuperGrok plan doesn't work here."
+            }
             Kind::Azure => {
-                "Your organization's own Azure OpenAI, pay per use. Needs its endpoint and a deployment name."
+                "Billed to your company's Azure account. Needs an endpoint, a deployment name and a key."
             }
             Kind::Cloudflare => {
-                "Pay per use past a daily allowance. Needs your Cloudflare account ID and an API token for Workers AI."
+                "Free up to a daily limit. After that, free accounts stop and paid accounts are charged. Needs an account ID and API token."
             }
             Kind::Compatible => {
-                "Any service that speaks the OpenAI API. It sees your text and key, so use one you trust."
+                "Any service that works with OpenAI's API. Its own prices and limits apply. It sees your text and key, so use one you trust."
             }
         }
     }

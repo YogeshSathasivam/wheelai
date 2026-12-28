@@ -185,7 +185,7 @@ pub const PLAN_REFUSED: &str = "If ChatGPT says you can't continue with your pla
 /// What signing in to Anthropic through `ant` also does, said before the person signs in.
 fn shared_note(kind: Kind, why: Why) -> Option<String> {
     (kind == Kind::AnthropicSignIn && why == Why::SignedOut).then(|| {
-        "Signing in here signs in the ant app itself, which Anthropic's other tools on this Mac share. Use is billed to your Claude Console organization.".to_string()
+        "Signing in here signs in the ant CLI itself, which Anthropic's other tools on this Mac share. Use is billed to your Claude Console organization.".to_string()
     })
 }
 /// How far the drag handle moves a row's name along.
