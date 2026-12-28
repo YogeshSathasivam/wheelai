@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/YogeshSathasivam/wheelai"
-homepage = "https://wheelai.myscopy.com/"
+homepage = "https://wheelai.yogeshdesign.com/"
 publish = false
 
 [workspace.dependencies]

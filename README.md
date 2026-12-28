@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Your AI, one action away.</strong><br>
   Select text in any app, pick an action, and WheelAI rewrites it in place. Undo if you change your mind.<br>
-  <a href="https://wheelai.myscopy.com/"><strong>wheelai.myscopy.com</strong></a><br>
+  <a href="https://wheelai.yogeshdesign.com/"><strong>wheelai.yogeshdesign.com</strong></a><br>
   <sub>Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></sub>
 </p>
 
@@ -326,4 +326,4 @@ are [Phosphor Icons](https://phosphoricons.com) (MIT). The AIs' logos come from
 you're using. WheelAI isn't affiliated with OpenAI, GitHub, OpenRouter, Groq, Google, Anthropic,
 Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
 
-<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a> · <a href="https://wheelai.myscopy.com/">wheelai.myscopy.com</a></p>
+<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a> · <a href="https://wheelai.yogeshdesign.com/">wheelai.yogeshdesign.com</a></p>
