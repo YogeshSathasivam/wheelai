@@ -125,13 +125,13 @@ pub const SCENES: &[Scene] = &[
     ("start-found", |s| {
         new_here(s, Tab::Home);
         s.links[ai::Kind::Codex.index()] =
-            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"))
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in with your ChatGPT account"))
     }),
     // The AI page with nothing on the list, and Codex found signed out.
     ("ai-empty", |s| {
         new_here(s, Tab::Ai);
         s.links[ai::Kind::Codex.index()] =
-            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"))
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in with your ChatGPT account"))
     }),
     ("ai-search", |s| {
         new_here(s, Tab::Ai);

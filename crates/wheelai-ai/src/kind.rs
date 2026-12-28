@@ -135,13 +135,13 @@ impl Kind {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Codex => "Codex",
+            Kind::Codex => "ChatGPT (Plans) / Codex",
             Kind::Copilot => "GitHub Copilot",
             Kind::Antigravity => "Google Antigravity",
             Kind::OpenRouter => "OpenRouter",
             Kind::Groq => "Groq",
             Kind::Gemini => "Google Gemini",
-            Kind::OpenAi => "OpenAI",
+            Kind::OpenAi => "OpenAI API",
             Kind::Anthropic => "Anthropic",
             Kind::AnthropicSignIn => "Anthropic sign-in",
             Kind::Mistral => "Mistral",
@@ -150,6 +150,13 @@ impl Kind {
             Kind::Azure => "Azure OpenAI",
             Kind::Cloudflare => "Cloudflare Workers AI",
             Kind::Compatible => "Other (OpenAI-compatible)",
+        }
+    }
+    /// Its name inside a sentence, where the full one of Codex would read badly.
+    pub fn short(self) -> &'static str {
+        match self {
+            Kind::Codex => "ChatGPT",
+            _ => self.name(),
         }
     }
     /// The AI with this id; one this build doesn't know is never used.
@@ -243,7 +250,9 @@ impl Kind {
     /// What to know before adding it: cost and privacy, in a sentence.
     pub fn note(self) -> &'static str {
         match self {
-            Kind::Codex => "Uses the Codex app and your ChatGPT plan.",
+            Kind::Codex => {
+                "Use your ChatGPT plan. No API key needed. Works through OpenAI's Codex app."
+            }
             Kind::Copilot => "Uses the Copilot app and your GitHub plan, including Copilot Free.",
             Kind::Antigravity => {
                 "Uses the Antigravity app and your Google account, including its free weekly allowance. Unless you turn off Enable Telemetry in Antigravity, Google may use your text to improve its models."
@@ -257,7 +266,9 @@ impl Kind {
             Kind::Gemini => {
                 "A free allowance on some models. On the free tier, Google may use your text to improve its products."
             }
-            Kind::OpenAi => "Pay per use, billed apart from ChatGPT plans.",
+            Kind::OpenAi => {
+                "Needs an API key and is billed separately. Your ChatGPT plan doesn't work here."
+            }
             Kind::Anthropic => {
                 "Claude, pay per use with an API key, billed apart from Claude plans."
             }

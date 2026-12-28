@@ -251,7 +251,10 @@ mod tests {
     #[test]
     fn an_app_thats_signed_out_is_offered_and_a_missing_one_isnt() {
         let (s, _dir) = first_run(&[
-            (Codex, Failed(ai::Why::SignedOut.say("Sign in to Codex"))),
+            (
+                Codex,
+                Failed(ai::Why::SignedOut.say("Sign in with your ChatGPT account")),
+            ),
             (
                 Copilot,
                 Failed(ai::Why::Missing.say("Install the GitHub Copilot CLI")),
@@ -281,8 +284,10 @@ mod tests {
     /// The button stays in place while it looks, so it can be pressed again: that does nothing.
     #[test]
     fn checking_twice_starts_one_search() {
-        let (mut s, _dir) =
-            first_run(&[(Codex, Failed(ai::Why::SignedOut.say("Sign in to Codex")))]);
+        let (mut s, _dir) = first_run(&[(
+            Codex,
+            Failed(ai::Why::SignedOut.say("Sign in with your ChatGPT account")),
+        )]);
         s.finding = vec![Copilot];
         s.check_computer();
         assert_eq!(s.finding, [Copilot]);

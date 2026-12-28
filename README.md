@@ -90,7 +90,7 @@ Then:
    - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
      account and use its free models (about 50 uses a day). WheelAI never uses its
      paid ones, and reads which are free again every day.
-   - **Your plan:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
+   - **Your plan:** **ChatGPT (Plans) / Codex**, through the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
      ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
      Copilot Free included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
      (`agy`, with a Google account and its free weekly allowance).
@@ -100,7 +100,7 @@ Then:
      plans. The sign-in is the one `ant` shares with Anthropic's other tools on your Mac.
    - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
      [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
-     from [OpenAI](https://platform.openai.com/api-keys),
+     from the [OpenAI API](https://platform.openai.com/api-keys) (a ChatGPT plan doesn't work here),
      [Anthropic](https://platform.claude.com/settings/keys),
      [Mistral](https://console.mistral.ai/api-keys),
      [DeepSeek](https://platform.deepseek.com/api_keys) or
@@ -191,8 +191,8 @@ command to copy and picks the app up as soon as it's there. Under
 **Add an AI**, those with free limits come first, then the ones on a plan, then those that charge
 per use. Each says what it costs and who sees your text before you add it. Search by name,
 company or "free", and **Check this computer** looks for installed AIs again. You can remove any
-AI, even the last one. Codex and OpenRouter show how much is left and of which limit, as in
-"46% of daily limit left"; Codex shows whichever of its limits is closer to used up. An AI that is
+AI, even the last one. ChatGPT and OpenRouter show how much is left and of which limit, as in
+"46% of daily limit left"; ChatGPT shows whichever of its limits is closer to used up. An AI that is
 out of uses says when it's back, and the one running actions in its place reads **Standing in**.
 
 After that, Home greets you and shows a new tip each time you open it.

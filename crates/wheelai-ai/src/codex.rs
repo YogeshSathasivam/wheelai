@@ -37,7 +37,7 @@ const APP: app::App = app::App {
         identifier: Some("codex"),
         publisher: "OpenAI OpCo, LLC",
     },
-    missing: Why::Missing.say("Install the Codex CLI"),
+    missing: Why::Missing.say("Install Codex to use your ChatGPT plan"),
     unsigned: Why::Unsigned.say("Codex signature verification failed"),
 };
 /// The Codex on this computer, not checked yet.
@@ -148,7 +148,7 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
         }
         Some("apiKey") => "API key".into(),
         Some(_) => "Signed in".into(),
-        None => return Err(Why::SignedOut.say("Sign in to Codex")),
+        None => return Err(Why::SignedOut.say("Sign in with your ChatGPT account")),
     };
     let mut models: Vec<Model> = models["result"]["data"]
         .as_array()
@@ -200,7 +200,7 @@ pub fn sign_in(cancel: &AtomicBool) -> Check<()> {
     app::sign_in(
         Session::new(&p.executable, 300, cancel)?,
         &[&SANDBOX[..], &["login"]].concat(),
-        Why::Broken.say("Codex sign-in did not finish"),
+        Why::Broken.say("ChatGPT sign-in did not finish"),
     )
 }
 
@@ -221,15 +221,15 @@ fn failure(event: &Value) -> Fault {
         .unwrap_or_default()
         .to_lowercase();
     if message.contains("usage limit") {
-        Why::Limit.say("Codex usage limit reached. Try again later.")
+        Why::Limit.say("ChatGPT usage limit reached. Try again later.")
     } else if BUSY.iter().any(|b| message.contains(b)) {
-        Why::Busy.say("Codex is busy. Wait a minute, then try again.")
+        Why::Busy.say("ChatGPT is busy. Wait a minute, then try again.")
     } else if message.contains("log in") || message.contains("auth") || message.contains("401") {
-        Why::SignedOut.say("Sign in to Codex to continue")
+        Why::SignedOut.say("Sign in with ChatGPT to continue")
     } else if message.contains("network") || message.contains("stream") {
-        Why::Unreachable.say("Codex is unreachable. Check your connection.")
+        Why::Unreachable.say("ChatGPT is unreachable. Check your connection.")
     } else {
-        Why::Unfinished.say("Codex could not finish. Try again.")
+        Why::Unfinished.say("ChatGPT could not finish. Try again.")
     }
 }
 fn parse(raw: &[u8]) -> Check<String> {
@@ -396,7 +396,7 @@ mod tests {
 {"type":"error","message":"You've hit your usage limit."}"#;
         assert_eq!(
             parse(limit.as_bytes()),
-            Err(Why::Limit.say("Codex usage limit reached. Try again later."))
+            Err(Why::Limit.say("ChatGPT usage limit reached. Try again later."))
         );
         let busy = limit.replace(
             "You've hit your usage limit.",
@@ -404,7 +404,7 @@ mod tests {
         );
         assert_eq!(
             parse(busy.as_bytes()),
-            Err(Why::Busy.say("Codex is busy. Wait a minute, then try again."))
+            Err(Why::Busy.say("ChatGPT is busy. Wait a minute, then try again."))
         );
     }
     #[test]
@@ -469,7 +469,7 @@ mod tests {
         let out = json!({"result": {"account": null}});
         assert_eq!(
             catalog(&out, &models, &limits),
-            Err(Why::SignedOut.say("Sign in to Codex"))
+            Err(Why::SignedOut.say("Sign in with your ChatGPT account"))
         );
         let weekly = json!({"result": {"rateLimits": {
             "primary": {"usedPercent": 20, "resetsAt": 100},

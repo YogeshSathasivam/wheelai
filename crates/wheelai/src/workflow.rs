@@ -171,7 +171,7 @@ impl State {
         let (id, language) = &self.doing;
         let mut what = crate::reaction::summary(id, language, before, after);
         if let Some(k) = via {
-            what = format!("{what} · via {}", k.name())
+            what = format!("{what} · via {}", k.short())
         }
         Mode::Done(what, crate::reaction::cheer(id, crate::reaction::seed()))
     }

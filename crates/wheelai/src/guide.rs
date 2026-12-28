@@ -334,7 +334,7 @@ fn connect(s: &State, p: Paint) -> El {
         return card(
             p,
             "signing-in",
-            &format!("Finish in your browser: {}", kind.name()),
+            &format!("Finish in your browser: {}", kind.short()),
             "Its sign-in page has opened in your browser.",
             vec![
                 steps,
@@ -420,7 +420,7 @@ fn test(s: &State, p: Paint) -> El {
     let Some(kind) = runs(s) else {
         return connect(s, p);
     };
-    let name = kind.name();
+    let name = kind.short();
     if let Some(Tested::Failed(e)) = s.tested(kind) {
         return card(
             p,
@@ -460,7 +460,7 @@ fn rewrite(s: &State, p: Paint) -> El {
         })))
     }
     let answered = match runs(s).map(|k| (k, s.tested(k))) {
-        Some((k, Some(Tested::Works(_)))) => format!("{} works. ", k.name()),
+        Some((k, Some(Tested::Works(_)))) => format!("{} works. ", k.short()),
         _ => String::new(),
     };
     card(
