@@ -150,7 +150,7 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
         Some(_) => "Signed in".into(),
         None => return Err(Why::SignedOut.say("Sign in to Codex")),
     };
-    let models: Vec<Model> = models["result"]["data"]
+    let mut models: Vec<Model> = models["result"]["data"]
         .as_array()
         .ok_or(Why::Broken.say("Cannot read Codex models"))?
         .iter()
@@ -161,27 +161,26 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
                 id: id.into(),
                 name: m["displayName"].as_str().unwrap_or(id).into(),
                 detail: m["description"].as_str().unwrap_or_default().into(),
-                cost: cost(id),
+                cost: level(price(id)),
                 efforts: m["supportedReasoningEfforts"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(|e| e["reasoningEffort"].as_str().map(Into::into))
                     .collect(),
-                fast: m["additionalSpeedTiers"]
-                    .as_array()
-                    .is_some_and(|tiers| tiers.iter().any(|t| t == "fast")),
             })
         })
         .collect();
     if models.is_empty() {
         return Err(Why::Broken.say("No Codex models available"));
     }
+    models.sort_by(|a, b| price(&a.id).total_cmp(&price(&b.id)));
     let rate = &limits["result"]["rateLimits"];
     let window = |w: &Value| {
         w["usedPercent"].as_f64().map(|u| Usage {
             used: u.clamp(0., 100.) as u8,
             resets_at: w["resetsAt"].as_u64(),
+            window: w["windowDurationMins"].as_u64(),
         })
     };
     // The five-hour and weekly windows: whichever is closer to used up is what's left.
@@ -280,16 +279,20 @@ fn parse(raw: &[u8]) -> Check<String> {
     result.ok_or("Missing response".into())
 }
 
+/// How hard a model should think about a rewrite: as little as it allows, though `low` reads
+/// better than `minimal`.
+pub fn effort(model: &Model) -> Option<&'static str> {
+    ["low", "minimal", "medium"]
+        .into_iter()
+        .find(|e| model.efforts.is_empty() || model.efforts.iter().any(|m| m == e))
+}
 pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String> {
     let p = provider(cancel)?;
     let dir = scratch()?;
     let schema = json!({"type":"object","additionalProperties":false,"properties":{"text":{"type":"string"}},"required":["text"]});
     std::fs::write(dir.path().join("response.json"), schema.to_string())
         .map_err(|_| "Cannot prepare request")?;
-    let effort = ["low", "minimal", "medium"]
-        .into_iter()
-        .find(|e| model.efforts.is_empty() || model.efforts.iter().any(|m| m == e))
-        .unwrap_or("medium");
+    let effort = effort(model).unwrap_or("medium");
     let chosen = format!("model=\"{}\"", model.id);
     let effort = format!("model_reasoning_effort=\"{effort}\"");
     let mut args = SANDBOX.to_vec();
@@ -315,9 +318,6 @@ pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String
         "-c",
         &effort,
     ]);
-    if model.fast {
-        args.extend(["-c", "service_tier=\"fast\""])
-    }
     args.extend(["--output-schema", "response.json", "--json", "-"]);
     let raw = Session::new(&p.executable, 45, cancel)?.ask(dir, &args, prompt, ended)?;
     parse(&raw)
@@ -429,27 +429,45 @@ mod tests {
         assert!(features(b"").is_err());
     }
     #[test]
+    fn whats_left_names_its_limit() {
+        let left = |window| {
+            let used = 54;
+            Usage {
+                used,
+                resets_at: None,
+                window,
+            }
+            .left()
+        };
+        assert_eq!(left(Some(300)), "46% of 5-hour limit left");
+        assert_eq!(left(Some(1_440)), "46% of daily limit left");
+        assert_eq!(left(Some(10_080)), "46% of weekly limit left");
+        assert_eq!(left(Some(43_200)), "46% of monthly limit left");
+        // A length it can't name is left out, never guessed.
+        assert_eq!(left(Some(77)), "46% left");
+        assert_eq!(left(None), "46% left");
+    }
+    #[test]
     fn account_catalog() {
         let who = json!({"result": {"account": {"type": "chatgpt", "planType": "plus"}}});
         let models = json!({"result": {"data": [
-            {"id": "gpt-6.3-astra", "displayName": "GPT-6.3-Astra", "description": "Capable", "hidden": false, "additionalSpeedTiers": ["fast"], "supportedReasoningEfforts": [{"reasoningEffort": "low"}]},
+            {"id": "gpt-6.3-astra", "displayName": "GPT-6.3-Astra", "description": "Capable", "hidden": false, "supportedReasoningEfforts": [{"reasoningEffort": "low"}]},
             {"id": "gpt-reserve", "displayName": "Hidden", "description": "", "hidden": true},
             {"id": "Bad Id", "displayName": "Bad", "description": "", "hidden": false},
             {"id": "gpt-6-luna", "displayName": "GPT-6-Luna", "description": "Fast", "hidden": false}
         ]}});
-        let limits =
-            json!({"result": {"rateLimits": {"primary": {"usedPercent": 34.4, "resetsAt": 100}}}});
+        let limits = json!({"result": {"rateLimits": {"primary": {"usedPercent": 34.4, "resetsAt": 100, "windowDurationMins": 300}}}});
         let a = catalog(&who, &models, &limits).unwrap();
         assert_eq!(a.label, "ChatGPT Plus");
         let ids: Vec<_> = a.models.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["gpt-6.3-astra", "gpt-6-luna"]);
+        assert_eq!(ids, ["gpt-6-luna", "gpt-6.3-astra"]);
         assert_eq!(cheapest(&a.models).unwrap().id, "gpt-6-luna");
-        assert!(a.models[0].fast && !a.models[1].fast);
         assert_eq!(
             a.usage,
             Some(Usage {
                 used: 34,
-                resets_at: Some(100)
+                resets_at: Some(100),
+                window: Some(300)
             })
         );
         let out = json!({"result": {"account": null}});
@@ -459,14 +477,15 @@ mod tests {
         );
         let weekly = json!({"result": {"rateLimits": {
             "primary": {"usedPercent": 20, "resetsAt": 100},
-            "secondary": {"usedPercent": 100, "resetsAt": 900}
+            "secondary": {"usedPercent": 100, "resetsAt": 900, "windowDurationMins": 10080}
         }}});
         let a = catalog(&who, &models, &weekly).unwrap();
         assert_eq!(
             a.usage,
             Some(Usage {
                 used: 100,
-                resets_at: Some(900)
+                resets_at: Some(900),
+                window: Some(10_080)
             })
         );
     }

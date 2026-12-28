@@ -4,9 +4,9 @@
 /// How someone reaches an AI.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Door {
-    /// The maker's own command-line app, signed in with the user's account.
+    /// The maker's own CLI, signed in with the user's account.
     App,
-    /// A sign-in in the browser that hands WheelAI a key.
+    /// A sign-in in the browser, which WheelAI keeps.
     Account,
     /// A key the user pastes.
     Key,
@@ -80,7 +80,7 @@ pub enum Kind {
     Gemini,
     Copilot,
     Antigravity,
-    Cloudflare,
+    ChatGpt,
     Codex,
     OpenAi,
     Anthropic,
@@ -88,18 +88,19 @@ pub enum Kind {
     Mistral,
     DeepSeek,
     Xai,
+    Cloudflare,
     Azure,
     Compatible,
 }
 impl Kind {
     /// Every AI, in the order the AI page offers them: by [`Kind::offer`], free ones first.
-    pub const ALL: [Kind; 15] = [
+    pub const ALL: [Kind; 16] = [
         Kind::OpenRouter,
         Kind::Groq,
         Kind::Gemini,
         Kind::Copilot,
         Kind::Antigravity,
-        Kind::Cloudflare,
+        Kind::ChatGpt,
         Kind::Codex,
         Kind::OpenAi,
         Kind::Anthropic,
@@ -107,6 +108,7 @@ impl Kind {
         Kind::Mistral,
         Kind::DeepSeek,
         Kind::Xai,
+        Kind::Cloudflare,
         Kind::Azure,
         Kind::Compatible,
     ];
@@ -114,8 +116,9 @@ impl Kind {
     pub fn index(self) -> usize {
         self as usize
     }
-    pub fn id(self) -> &'static str {
+    pub const fn id(self) -> &'static str {
         match self {
+            Kind::ChatGpt => "chatgpt",
             Kind::Codex => "codex",
             Kind::Copilot => "copilot",
             Kind::Antigravity => "antigravity",
@@ -135,13 +138,14 @@ impl Kind {
     }
     pub fn name(self) -> &'static str {
         match self {
+            Kind::ChatGpt => "ChatGPT (Plans)",
             Kind::Codex => "Codex",
             Kind::Copilot => "GitHub Copilot",
             Kind::Antigravity => "Google Antigravity",
             Kind::OpenRouter => "OpenRouter",
             Kind::Groq => "Groq",
             Kind::Gemini => "Google Gemini",
-            Kind::OpenAi => "OpenAI",
+            Kind::OpenAi => "OpenAI API",
             Kind::Anthropic => "Anthropic",
             Kind::AnthropicSignIn => "Anthropic sign-in",
             Kind::Mistral => "Mistral",
@@ -152,11 +156,18 @@ impl Kind {
             Kind::Compatible => "Other (OpenAI-compatible)",
         }
     }
+    /// Its name inside a sentence, where the full one of ChatGPT would read badly.
+    pub fn short(self) -> &'static str {
+        match self {
+            Kind::ChatGpt => "ChatGPT",
+            _ => self.name(),
+        }
+    }
     /// The AI with this id; one this build doesn't know is never used.
     pub fn from_id(id: &str) -> Option<Self> {
         Kind::ALL.into_iter().find(|k| k.id() == id)
     }
-    /// Whether this system can use it. Anthropic's `ant` app has no signed Windows build yet, so
+    /// Whether this system can use it. Anthropic's `ant` CLI has no signed Windows build yet, so
     /// the Anthropic sign-in is offered only on macOS.
     pub fn offered(self) -> bool {
         self != Kind::AnthropicSignIn || cfg!(target_os = "macos")
@@ -164,36 +175,35 @@ impl Kind {
     pub fn door(self) -> Door {
         match self {
             Kind::Codex | Kind::Copilot | Kind::Antigravity | Kind::AnthropicSignIn => Door::App,
-            Kind::OpenRouter => Door::Account,
+            Kind::OpenRouter | Kind::ChatGpt => Door::Account,
             _ => Door::Key,
         }
     }
     /// What it offers someone who hasn't added it, as its maker published it in December 2026.
     pub fn offer(self) -> Offer {
         match self {
-            Kind::OpenRouter
-            | Kind::Groq
-            | Kind::Gemini
-            | Kind::Copilot
-            | Kind::Antigravity
-            | Kind::Cloudflare => Offer::Free,
-            Kind::Codex => Offer::Plan,
+            Kind::OpenRouter | Kind::Groq | Kind::Gemini | Kind::Copilot | Kind::Antigravity => {
+                Offer::Free
+            }
+            Kind::ChatGpt | Kind::Codex => Offer::Plan,
             _ => Offer::PerUse,
         }
     }
-    /// What an action costs with `model`.
-    pub fn billing(self, model: &str) -> Billing {
+    /// What an action costs.
+    pub fn billing(self) -> Billing {
         match self {
-            Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
-            Kind::OpenRouter if model.ends_with(":free") => Billing::Free,
-            Kind::Groq | Kind::Gemini | Kind::Cloudflare => Billing::Mixed,
+            Kind::ChatGpt | Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
+            // Only its free models are used (`api/free.rs`).
+            Kind::OpenRouter => Billing::Free,
+            // Cloudflare has a daily allowance too, but its paid plan charges past it unasked.
+            Kind::Groq | Kind::Gemini => Billing::Mixed,
             _ => Billing::PerUse,
         }
     }
     /// Who sees the text: the company the request goes to.
     pub fn company(self) -> &'static str {
         match self {
-            Kind::Codex | Kind::OpenAi => "OpenAI",
+            Kind::ChatGpt | Kind::Codex | Kind::OpenAi => "OpenAI",
             Kind::Copilot => "GitHub",
             Kind::OpenRouter => "OpenRouter and the model's maker",
             Kind::Groq => "Groq",
@@ -207,9 +217,10 @@ impl Kind {
             Kind::Compatible => "the service at the address you gave",
         }
     }
-    /// Where to create a key, for AIs that take one.
+    /// Where keys are created and cancelled, for AIs that use one.
     pub fn key_page(self) -> Option<&'static str> {
         match self {
+            Kind::OpenRouter => Some("https://openrouter.ai/settings/keys"),
             Kind::Groq => Some("https://console.groq.com/keys"),
             Kind::Gemini => Some("https://aistudio.google.com/apikey"),
             Kind::OpenAi => Some("https://platform.openai.com/api-keys"),
@@ -221,6 +232,10 @@ impl Kind {
             Kind::Cloudflare => Some("https://dash.cloudflare.com/profile/api-tokens"),
             _ => None,
         }
+    }
+    /// Where its maker shows how much of a plan is used.
+    pub fn usage_page(self) -> Option<&'static str> {
+        matches!(self, Kind::ChatGpt | Kind::Codex).then_some("https://chatgpt.com/settings/usage")
     }
     /// What an AI needs besides its key, when it has no fixed address.
     pub fn ask(self) -> Option<Ask> {
@@ -240,43 +255,52 @@ impl Kind {
             _ => None,
         }
     }
-    /// What to know before adding it: cost and privacy, in a sentence.
+    /// What to know before adding it: its limits or cost, what it needs, and who may use the text.
     pub fn note(self) -> &'static str {
         match self {
-            Kind::Codex => "Uses the Codex app and your ChatGPT plan.",
-            Kind::Copilot => "Uses the Copilot app and your GitHub plan, including Copilot Free.",
+            Kind::ChatGpt => {
+                "Uses your paid ChatGPT plan and its limits. Sign in with your browser, nothing to install."
+            }
+            Kind::Codex => "Uses your ChatGPT plan and its limits. Needs the Codex CLI.",
+            Kind::Copilot => {
+                "Uses your Copilot plan and its limits. The free plan has a small monthly limit. Needs the Copilot CLI."
+            }
             Kind::Antigravity => {
-                "Uses the Antigravity app and your Google account, including its free weekly allowance. Unless you turn off Enable Telemetry in Antigravity, Google may use your text to improve its models."
+                "Free up to a weekly limit with a Google account. Needs the Antigravity CLI. Google may use your text unless you turn off telemetry."
             }
             Kind::OpenRouter => {
-                "Free models with a free account, or hundreds of paid ones. Your OpenRouter privacy settings apply."
+                "About 50 free rewrites a day with a free account. WheelAI never uses paid models."
             }
-            Kind::Groq => {
-                "Very fast, with a free daily allowance. Groq doesn't train on your text."
-            }
+            Kind::Groq => "Very fast. Free up to a daily limit. Needs an API key.",
             Kind::Gemini => {
-                "A free allowance on some models. On the free tier, Google may use your text to improve its products."
+                "Free up to a daily limit on some models. Needs an API key. Google may use your text to improve its products."
             }
-            Kind::OpenAi => "Pay per use, billed apart from ChatGPT plans.",
+            Kind::OpenAi => {
+                "Needs an API key and is billed separately. Your ChatGPT plan doesn't work here."
+            }
             Kind::Anthropic => {
-                "Claude, pay per use with an API key, billed apart from Claude plans."
+                "Claude, billed per use. Needs an API key. Your Claude plan doesn't work here."
             }
             Kind::AnthropicSignIn => {
-                "Claude, pay per use through your Claude Console sign-in in the ant app. No key needed. Billed apart from Claude plans."
+                "Claude, billed per use to your Claude Console account. Needs the ant CLI, not an API key. Your Claude plan doesn't work here."
             }
-            Kind::Mistral => "Pay per use, from Mistral AI in France.",
+            Kind::Mistral => {
+                "Needs an API key and a paid Mistral plan. The free plan doesn't work here."
+            }
             Kind::DeepSeek => {
-                "Low prices, pay per use. DeepSeek keeps your text on its servers in China."
+                "Low prices, billed per use. Needs an API key. Your text is stored in China."
             }
-            Kind::Xai => "Grok, pay per use, billed apart from X and SuperGrok plans.",
+            Kind::Xai => {
+                "Billed per use. Needs an API key. Your X or SuperGrok plan doesn't work here."
+            }
             Kind::Azure => {
-                "Your organization's own Azure OpenAI, pay per use. Needs its endpoint and a deployment name."
+                "Billed to your company's Azure account. Needs an endpoint, a deployment name and a key."
             }
             Kind::Cloudflare => {
-                "A free daily allowance, then pay per use. Needs your Cloudflare account ID and an API token for Workers AI."
+                "Free up to a daily limit. After that, free accounts stop and paid accounts are charged. Needs an account ID and API token."
             }
             Kind::Compatible => {
-                "Any service that speaks the OpenAI API. It sees your text and key, so use one you trust."
+                "Any service that works with OpenAI's API. Its own prices and limits apply. It sees your text and key, so use one you trust."
             }
         }
     }
@@ -295,12 +319,24 @@ mod tests {
         assert!(Kind::ALL.is_sorted_by_key(|k| k.offer() as u8));
     }
     #[test]
+    fn cloudflare_counts_as_charged_per_use() {
+        let k = Kind::Cloudflare;
+        assert_eq!((k.offer(), k.billing()), (Offer::PerUse, Billing::PerUse));
+    }
+    /// Two ways to the same plan, each on its own row.
+    #[test]
+    fn chatgpt_and_codex_are_both_a_plan() {
+        for k in [Kind::ChatGpt, Kind::Codex] {
+            assert_eq!((k.offer(), k.billing()), (Offer::Plan, Billing::Plan));
+            assert!(k.usage_page().is_some() && k.key_page().is_none());
+        }
+        assert_eq!(Kind::ChatGpt.door(), Door::Account);
+        assert_eq!(Kind::Codex.door(), Door::App);
+    }
+    #[test]
     fn the_anthropic_sign_in_is_an_app_billed_per_use() {
         let k = Kind::AnthropicSignIn;
-        assert_eq!(
-            (k.door(), k.billing("claude-haiku-5-5")),
-            (Door::App, Billing::PerUse)
-        );
+        assert_eq!((k.door(), k.billing()), (Door::App, Billing::PerUse));
         assert_eq!(k.company(), Kind::Anthropic.company());
         assert!(k.key_page().is_none() && k.ask().is_none());
         assert_eq!(k.offered(), cfg!(target_os = "macos"));

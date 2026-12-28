@@ -1,4 +1,4 @@
-//! Anthropic's `ant` app, for the Anthropic sign-in. WheelAI asks it for the signed-in account's
+//! Anthropic's `ant` CLI, for the Anthropic sign-in. WheelAI asks it for the signed-in account's
 //! short-lived token, as Anthropic documents for other HTTP clients, and sends the request itself
 //! (see `api`). It never reads `ant`'s files, never passes it the user's environment and never
 //! signs out, since the sign-in is shared with Anthropic's other tools.
@@ -33,7 +33,7 @@ const APP: app::App = app::App {
         identifier: None,
         publisher: "",
     },
-    missing: Why::Missing.say("Install the ant app"),
+    missing: Why::Missing.say("Install the ant CLI"),
     unsigned: Why::Unsigned.say("ant signature verification failed"),
 };
 /// Anthropic's signed `ant`. Another program named `ant`, such as Apache Ant or a `go install`

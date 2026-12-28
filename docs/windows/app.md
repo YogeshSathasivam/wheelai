@@ -125,7 +125,7 @@ lose:
   points as well (junctions and symlinks).
 - The same JSON loads on both systems, so moving between machines works.
 
-## 12. Providers: the AI apps on Windows
+## 12. Providers: the AI CLIs on Windows
 
 ### 12.1 What upstream says (checked 18 Dec 2026)
 
@@ -270,10 +270,12 @@ between providers follows the same rules.
   (`CredWriteW`, `CRED_PERSIST_LOCAL_MACHINE`), for the signed-in user only. The address for
   Azure, Cloudflare or Other sits next to it as `WheelAI/<id>-address`. Removing the AI or
   Settings ▸ Reset deletes them (`CredDeleteW`).
-- **Not offered on Windows:** the Anthropic sign-in, because Anthropic's `ant` app has no signed
+- **Not offered on Windows:** the Anthropic sign-in, because Anthropic's `ant` CLI has no signed
   Windows build. An Anthropic key works.
 - **OpenRouter sign-in** opens the default browser and waits up to five minutes on a one-time
   `localhost` port. Windows Firewall doesn't prompt for loopback listeners.
+- **ChatGPT sign-in** works the same way, and is kept as `WheelAI/chatgpt`. It's a way to use a
+  ChatGPT plan where Codex can't run.
 - Codex's Windows 11 24H2 requirement doesn't apply: these AIs work on any Windows 11.
 
 ## 13. Never use in: the app picker
@@ -580,7 +582,7 @@ macOS.
 
 | # | Scenario | Expected |
 | --- | --- | --- |
-| P1 | No AI app installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
+| P1 | No AI CLI installed | AI page install help (PowerShell, winget); the watcher picks up an install within 4 s |
 | P2 | npm copy only | "Install the signed …" help; never runs it |
 | P3 | Signed Copilot outside the tested line; a Codex release WheelAI hasn't seen | Copilot: same message as macOS. Codex: runs, with every enabled feature off |
 | P4 | Signed out | "Sign in to Codex"; sign-in opens the browser with no console flash |
@@ -594,6 +596,7 @@ macOS.
 | P12 | Antigravity asked, through the selected text, to read a file or run a command | Its deny rules refuse, and WheelAI ends the action on the tool call; the text isn't replaced |
 | P13 | A key-based AI: wrong key, an `http://` or non-Azure address for Azure, a badly formed Cloudflare account ID | Each is refused with WheelAI's own message and nothing is saved |
 | P14 | Remove a key-based AI | Its `WheelAI/<id>` entry, and `WheelAI/<id>-address` for Azure, Cloudflare or Other, are gone from Credential Manager |
+| P15 | Sign in to ChatGPT with a paid plan, reopen WheelAI, run an action, then remove it | The browser returns to WheelAI with no firewall prompt; it's still signed in after reopening; `WheelAI/chatgpt` is gone from Credential Manager |
 
 ### 15.6 Updates and install
 

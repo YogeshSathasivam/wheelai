@@ -86,7 +86,8 @@ impl State {
             .collect()
     }
 }
-/// Whether an AI fits what's typed: each word is in its name, its company, its group or its note.
+/// Whether an AI fits what's typed: each word is in its name, its company, its group or its note. "Free"
+/// goes by the group alone, as other notes say what isn't free.
 fn fits(kind: Kind, typed: &str) -> bool {
     let about = [
         kind.name(),
@@ -96,10 +97,10 @@ fn fits(kind: Kind, typed: &str) -> bool {
     ]
     .join(" ")
     .to_lowercase();
-    typed
-        .to_lowercase()
-        .split_whitespace()
-        .all(|w| about.contains(w))
+    typed.to_lowercase().split_whitespace().all(|w| match w {
+        "free" => kind.offer() == Offer::Free,
+        _ => about.contains(w),
+    })
 }
 /// An AI not on the list yet: what it costs, who sees the text, and how it's added.
 fn addable(s: &State, p: Paint, kind: Kind) -> El {
@@ -110,6 +111,14 @@ fn addable(s: &State, p: Paint, kind: Kind) -> El {
         Door::Account => "Sign in…",
         Door::Key => "Add key…",
     };
+    // With no AI yet, the free one that needs nothing installed and no key leads.
+    let lead = kind == Kind::OpenRouter && s.listed().is_empty();
+    let name = if lead {
+        format!("{} · Easiest free start", kind.name())
+    } else {
+        kind.name().to_string()
+    };
+    let start = move |s: &mut State| s.add_ai(kind);
     row()
         .key(format!("add-{}", kind.id()))
         .min_h(48.)
@@ -123,11 +132,15 @@ fn addable(s: &State, p: Paint, kind: Kind) -> El {
                 .gap(2.)
                 .grow(1.)
                 .shrink()
-                .child(label(p, kind.name()))
+                .child(label(p, name))
                 .child(note(p, kind.note()))
                 .help(format!("Your text goes to {}.", kind.company())),
         )
-        .child(button(p, add, move |s: &mut State| s.add_ai(kind)))
+        .child(if lead {
+            primary(p, add, start)
+        } else {
+            button(p, add, start)
+        })
 }
 /// Looks for AIs on this computer. It stays the same button while it looks: were it replaced, the
 /// focus it was clicked into would move on to the search box.
@@ -285,7 +298,7 @@ mod tests {
         assert_eq!(find(" CLAUDE "), [Anthropic, AnthropicSignIn]);
         assert_eq!(find("google"), [Kind::Gemini, Kind::Antigravity]);
         assert!(find("free").iter().all(|k| k.offer() == Offer::Free));
-        assert_eq!(find("free").len(), 6);
+        assert_eq!(find("free").len(), 5);
         assert_eq!(find("pay per use").last(), Some(&Compatible));
         assert!(find("nothing like this").is_empty());
     }

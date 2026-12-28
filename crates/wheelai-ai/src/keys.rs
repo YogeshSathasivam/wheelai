@@ -113,9 +113,29 @@ pub fn save(id: &str, key: &str) -> crate::Check<()> {
     }
     store::save(id, key)
 }
-/// Deletes this AI's key; nothing to delete is fine.
+/// The most Windows keeps in one place.
+const LONG: usize = 2560;
+/// Whether a sign-in, kept as one line of JSON, fits the safe.
+fn fits(line: &str) -> bool {
+    line.len() <= LONG && line.bytes().all(|b| b.is_ascii_graphic())
+}
+/// A saved sign-in, which is longer than a key.
+pub fn load_sign_in(id: &str) -> Option<String> {
+    String::from_utf8(store::load(id)?).ok().filter(|l| fits(l))
+}
+pub fn save_sign_in(id: &str, line: &str) -> crate::Check<()> {
+    if !fits(line) {
+        return Err("Couldn't save the sign-in".into());
+    }
+    store::save(id, line)
+}
+/// Deletes this AI's key and looks that it's gone; nothing to delete is fine.
 pub fn forget(id: &str) -> crate::Check<()> {
-    store::forget(id)
+    store::forget(id)?;
+    match store::load(id) {
+        Some(_) => Err("Couldn't remove the key".into()),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

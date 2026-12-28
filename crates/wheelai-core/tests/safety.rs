@@ -245,6 +245,29 @@ fn an_update_keeps_the_ais() {
     let back = Preferences::load(&file).unwrap();
     assert_eq!((back.ais, back.find_ais), (p.ais, false));
 }
+/// Free options go first for everyone: files from when it was off, and left out, turn it on. Off
+/// is written down from then on, so it stays off.
+#[test]
+fn free_options_go_first_until_switched_off() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("prefs");
+    let mut p = Preferences::default();
+    assert!(p.free_first);
+    p.save(&file).unwrap();
+    let old = std::fs::read_to_string(&file).unwrap();
+    assert!(!old.contains("free_first"));
+    assert!(Preferences::load(&file).unwrap().free_first);
+    // As the versions before wrote it when it was on.
+    let on = old.replacen('{', r#"{"free_first": true,"#, 1);
+    std::fs::write(&file, on).unwrap();
+    assert!(Preferences::load(&file).unwrap().free_first);
+    p.free_first = false;
+    for _ in 0..2 {
+        p.save(&file).unwrap();
+        p = Preferences::load(&file).unwrap();
+        assert!(!p.free_first);
+    }
+}
 #[test]
 fn personality() {
     let mut p = Preferences::default();
@@ -594,4 +617,19 @@ fn a_broken_link_is_refused_and_kept() {
     assert!(Preferences::load(&link).is_err());
     assert!(link.is_symlink());
     assert_eq!(read_capped(&d.path().join("nothing")), Ok(None));
+}
+#[test]
+fn files_that_asked_codex_to_hurry_still_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("preferences.json");
+    let json = serde_json::to_string(&Preferences::default()).unwrap();
+    std::fs::write(&file, json.replacen('{', r#"{"fast_codex": true,"#, 1)).unwrap();
+    let p = Preferences::load(&file).unwrap();
+    assert!(p == Preferences::default());
+    p.save(&file).unwrap();
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("fast_codex")
+    );
 }

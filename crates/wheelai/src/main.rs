@@ -8,7 +8,9 @@ mod ai_tests;
 mod apps;
 mod beat;
 mod bubble;
+mod connect;
 mod glyph;
+mod guide;
 mod history;
 mod history_page;
 mod icons;
@@ -93,6 +95,12 @@ struct State {
     reorder: Option<reorder::Reorder>,
     /// How tall each AI's row on the AI page is, for dragging one past another.
     row_heights: [f32; ai::Kind::ALL.len()],
+    /// The sign-ins, key checks and tests of the AIs.
+    connecting: connect::Connecting,
+    /// When OpenRouter's free models were last read, in Unix seconds.
+    free_read: u64,
+    /// Where someone is in the guided setup.
+    guide: guide::Guide,
     /// The action whose row in Your wheel the pointer is over.
     wheel_at: Option<String>,
     login: login::Login,
@@ -167,9 +175,7 @@ struct State {
     visits: u32,
     /// Whether a rewrite has gone through since launch: the first run's last step.
     tried: bool,
-    /// The first run's steps done, and when the latest one was, so Orbit can cheer it.
-    cheer: (Option<usize>, Option<Instant>),
-    /// When a missing AI app was last looked for.
+    /// When a missing AI CLI was last looked for.
     rechecked: Instant,
     /// When AIs that couldn't be reached were last tried again.
     retried: Instant,
@@ -231,6 +237,9 @@ impl State {
             resting: [None; ai::Kind::ALL.len()],
             reorder: None,
             row_heights: [0.; ai::Kind::ALL.len()],
+            connecting: Default::default(),
+            free_read: 0,
+            guide: Default::default(),
             wheel_at: None,
             key: providers::KeyEntry::default(),
             finding: vec![],
@@ -263,7 +272,6 @@ impl State {
             forward: true,
             visits: 0,
             tried: false,
-            cheer: (None, None),
             rechecked: Instant::now(),
             retried: Instant::now(),
             asked_access: false,
@@ -439,6 +447,10 @@ impl State {
         self.cancel();
         self.close_prompt();
         self.commit(Preferences::default())?;
+        self.void(None);
+        for kind in ai::Kind::ALL {
+            self.set_tested(kind, None)
+        }
         self.key = Default::default();
         let insights = self.clear_usage();
         let history = self.clear_history();

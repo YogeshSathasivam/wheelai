@@ -329,12 +329,8 @@ fn home(s: &State, p: Paint) -> Page {
         view = view.child(row)
     }
     // The first run walks through setup; after it, Home shows how WheelAI is doing.
-    if !s.settings.onboarding_done {
-        return view
-            .child(welcome::hero(s, p))
-            .child(welcome::steps(s, p))
-            .child(try_it(s, p))
-            .child(welcome::footer(s, p));
+    if s.setting_up() {
+        return view.children(guide::page(s, p, try_it(s, p)).0);
     }
     let tip = if s.needs_access() {
         welcome::regrant(s, p)
@@ -485,6 +481,12 @@ fn settings(s: &State, p: Paint) -> Page {
             "reset",
             "",
             [
+                item(
+                    p,
+                    "Set up again",
+                    "Go through the setup steps once more. Your settings and AIs stay.",
+                    button(p, "Set up…", State::set_up_again),
+                ),
                 item(
                     p,
                     "Reset all settings",

@@ -53,6 +53,7 @@ body:
       description: The one running the action. The AI page shows it.
       options:
         - Not relevant
+        - ChatGPT (Plans)
         - Codex
         - GitHub Copilot
         - Google Antigravity
@@ -60,7 +61,7 @@ body:
         - Anthropic sign-in (ant)
         - Groq
         - Google Gemini
-        - OpenAI
+        - OpenAI API
         - Anthropic
         - Mistral
         - DeepSeek

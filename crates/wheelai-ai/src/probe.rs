@@ -5,7 +5,6 @@ use std::time::Instant;
 /// Every built-in prompt on every message of a file, for judging the prompts side by side.
 /// `WHEELAI_PROBE` names one AI, `WHEELAI_PROBE_MODEL` one of its models instead of the cheapest,
 /// and `WHEELAI_PROBE_ACTIONS` some actions, as `expand,friendly`.
-/// `WHEELAI_PROBE_FAST` asks for a model's faster answers, which use more of the plan.
 /// `WHEELAI_PROBE_FILE` is an HTML file, read as an app's copy, or plain messages with a line of
 /// `===` between them; without it, the samples below are used. Use text of your own making.
 #[test]
@@ -49,10 +48,6 @@ fn live_probe() {
                 }),
             None => cheapest(&account.models).unwrap(),
         };
-        let model = &Model {
-            fast: model.fast && var("WHEELAI_PROBE_FAST").is_some(),
-            ..model.clone()
-        };
         for (id, _) in wheelai_core::DEFAULTS {
             if actions
                 .as_ref()
@@ -91,5 +86,25 @@ fn live_probe() {
             }
         }
     }
+    shutdown();
+}
+
+/// The model each connected AI would use by default, among those it offers. Sends no text.
+#[test]
+#[ignore = "Reads the models of the signed-in accounts"]
+fn live_defaults() {
+    let cancel = &AtomicBool::new(false);
+    thread::scope(|t| {
+        for kind in Kind::ALL {
+            t.spawn(move || match account(kind, cancel) {
+                Ok(a) => {
+                    let of = a.models.iter().map(|m| (m.id.as_str(), m.cost));
+                    let picked = cheapest(&a.models).map(|m| m.id.as_str());
+                    eprintln!("{kind:?}: {picked:?} of {:?}", of.collect::<Vec<_>>())
+                }
+                Err(e) => eprintln!("{kind:?}: {e}"),
+            });
+        }
+    });
     shutdown();
 }

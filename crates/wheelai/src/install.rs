@@ -1,4 +1,4 @@
-//! Helping someone install an AI app WheelAI can't find, and noticing once they have.
+//! Helping someone install an AI CLI WheelAI can't find, and noticing once they have.
 use super::*;
 use crate::providers::Link;
 use crate::ui::*;
@@ -69,7 +69,7 @@ pub fn setup(kind: Kind, why: Why) -> Option<Setup> {
             docs: "https://antigravity.google/docs/cli",
         },
         Kind::AnthropicSignIn => Setup {
-            app: "the ant app",
+            app: "the ant CLI",
             lead: if unsigned {
                 "WheelAI found a program named ant that isn't Anthropic's signed build, such as Apache Ant or a go install build. Install Anthropic's one of these ways."
             } else {
@@ -155,6 +155,10 @@ impl State {
             return;
         }
         self.rechecked = Instant::now();
+        // What OpenRouter gives away changes, so its free models are read again every day.
+        if self.free_due(ai::now()) {
+            self.refresh(Kind::OpenRouter)
+        }
         let retry = self.retried.elapsed() >= Duration::from_secs(30);
         if retry {
             self.retried = Instant::now();

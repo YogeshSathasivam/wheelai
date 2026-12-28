@@ -29,7 +29,9 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
 3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to
    the first AI in the person's list (`Preferences::ais`), and moves down the list when one is
    missing, signed out, out of usage or offline. **Use free options first** (`free_first`) puts
-   plans and free AIs ahead of paid keys without changing the saved order. An AI that hits a
+   plans and free AIs ahead of paid keys without changing the saved order. It's on by default:
+   a file without it means on, which also switched it on once for files from when off was the
+   default, and off is written as `false`. An AI that hits a
    limit rests ten minutes, and a busy or unreachable one a minute (`State::rest`); `route`
    tries resting or spent AIs last, so the next action goes straight to one that can run it.
    Only one AI ever gets the text at a time. When a backup answers, the done capsule names it
@@ -97,9 +99,7 @@ hands the action to the next AI.
   `features list` and switches off everything enabled, so features a later release adds are off
   too; tools and web search are off. Of `exec --json`'s events it skips notices, reasoning,
   streamed updates and commentary, takes one final answer, and refuses any tool. The answer is used
-  as soon as the turn ends (`Session::ask`), while Codex closes by itself. **Faster Codex**
-  (`Preferences::fast_codex`, off by default) adds `service_tier="fast"` when the account's
-  model lists that tier.
+  as soon as the turn ends (`Session::ask`), while Codex closes by itself.
 - **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions, run as a
   recipe on the shared ACP engine (below). On Copilot Free, which lists no models, actions run
   with Auto.
@@ -114,7 +114,7 @@ hands the action to the next AI.
   replaced, its folder deleted. It also serves a local HTTP port guarded by a token kept in that
   folder. Signatures: Authenticode "Google LLC" on Windows; Developer ID team `EQHXZ8M8AV`,
   identifier `cli` on macOS.
-- **Anthropic sign-in** (macOS): Anthropic's `ant` app, found at `~/.local/bin`,
+- **Anthropic sign-in** (macOS): Anthropic's `ant` CLI, found at `~/.local/bin`,
   `/opt/homebrew/bin` or `/usr/local/bin` and signed with Developer ID team `Q6L2SF6YDW` (the
   requirement Anthropic's install script checks), so Apache Ant or a `go install` build is passed
   over. WheelAI runs only `ant auth print-credentials --access-token`, which Anthropic documents
@@ -125,6 +125,19 @@ hands the action to the next AI.
   `ant`'s files and never signs out, because the sign-in is shared with Anthropic's other tools,
   and it asks `ant` for nothing until the entry is on the list. It isn't offered on Windows,
   where `ant` has no signed build.
+
+**ChatGPT** (`chatgpt.rs`). The same plan as Codex's, with nothing to install, as its
+own AI. It's OpenAI's [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) for
+open-source apps, a preview: a new registration per sign-in, then the Responses API with
+`store: false` and a strict JSON answer. The renewal token is replaced each time it's used, so
+renewals run one at a time on their own thread and are never cancelled, and only OpenAI's word
+that it's spent (`refusal`) deletes the sign-in. The ID token's signature isn't checked, as it
+comes straight from OpenAI over HTTPS and nothing goes by it. OpenAI gives no plan name or usage
+here, and stops an account it won't take on its own page without telling WheelAI, so the row says
+what to do while that page is open.
+It signs in and renews at `auth.openai.com` and runs actions at `api.openai.com`. Removing it deletes
+the sign-in first, then asks OpenAI to end it, up to three times. A renewal still under way then is
+thrown away.
 
 **The ACP engine** (`acp.rs`). Apps that speak the
 [Agent Client Protocol](https://agentclientprotocol.com) share one client. Each app is a short
@@ -148,10 +161,20 @@ address the user gives:
   as the updater does, so WheelAI ships no TLS stack. The request, key and text included, goes
   to curl on stdin as a config file. Only `https://`, no redirects, a deadline and a size cap.
 - `keys.rs` keeps each key in the macOS Keychain (service `WheelAI`, account = the AI's id) or
-  Windows Credential Manager (`WheelAI/<id>`). Keys are never written to settings or logs.
+  Windows Credential Manager (`WheelAI/<id>`), and the ChatGPT sign-in the same way. Neither is ever
+  written to settings or logs.
+- `loopback.rs` is what the browser sign-ins share: the one-time listener on `127.0.0.1` and
+  `::1`, random values and encodings.
 - `openrouter.rs` signs in with OpenRouter's PKCE flow: a random verifier and path, a one-time
-  listener on `127.0.0.1` and `::1`, five minutes to finish in the browser, then the code is
-  exchanged for a key that goes to the key store.
+  listener (`loopback.rs`), five minutes to finish in the browser, then the code is
+  exchanged for a key that goes to the key store. The sign-in page is asked to suggest a limit of
+  $0.01 for the key, the least it takes.
+- `api/free.rs` keeps OpenRouter free. It alone sends OpenRouter's requests: only `:free` models
+  whose every listed price is zero, with `provider.max_price` zero and web search off. The list is
+  read at launch, every day (`State::free_due`) and before an action when it's over a day old. If
+  the models asked for are gone or busy, it's read again and up to three others are asked, once. An
+  answer that reports a cost ends the use of OpenRouter until the next sign-in or launch.
+  OpenRouter refuses a whole request over one plugin it can't read, so only `web` is turned off.
 - `place.rs` checks and keeps those addresses: `https://` only, with no name, password, query,
   fragment or dot segments; Azure only at `*.openai.azure.com`, `*.services.ai.azure.com` or
   `*.cognitiveservices.azure.com` (sent to its `/openai/v1` API with an `api-key` header);
@@ -160,7 +183,12 @@ address the user gives:
   deletes the old address first and saves the new one last, so a failure in between never leaves
   the old key with the new address.
 - `api/catalog.rs` lists models: only those that can answer in JSON, cheapest first, and on
-  OpenRouter the free ones first. Cloudflare uses a fixed list of Workers AI models that support
+  OpenRouter only the free ones, tiny ones last. A chosen one that stops being free gives way to
+  Auto (`State::picks`). With no model chosen, `cheapest` takes a free one before any
+  that's charged for, then the lowest price. Only OpenRouter sends prices, so `prices.rs` keeps
+  the ones makers publish, and guesses high for a model it doesn't know, so one with a known price
+  goes first. Codex, Copilot and Antigravity use it too: Copilot's own low-to-high categories come
+  before it, and Antigravity's default leads among equals. Cloudflare uses a fixed list of Workers AI models that support
   JSON mode, narrowed to those its model search returns. Azure uses the deployment the user named,
   and **Other** the model the user named or the service's own list.
 - `api.rs` reads the account (OpenRouter's free uses left, "Key ending 1234", or "Signed in
@@ -171,9 +199,8 @@ address the user gives:
   `store: false`; DeepSeek's thinking is off and it gets one retry if it answers with nothing. Errors become WheelAI's own fixed messages; provider text is never
   shown or logged. A missing address or model (404) hands the action to the next AI.
 
-**Looked at, not added** (checked December 2026). The list of AIs above is complete: by the
-owner's decision, no more providers are planned beyond the Anthropic sign-in, added December
-2026. These were looked at and left out, or wait for the reason given:
+**Looked at, not added** (checked December 2026). The list of AIs above is complete: after the
+Anthropic sign-in and the ChatGPT one, both added in December 2026, no more are planned. These were looked at and left out, or wait for the reason given:
 
 - **Claude Code:** Anthropic's terms are unclear on whether another app may drive a Claude plan
   through it. Claude is reached with an Anthropic key, or the Console sign-in in `ant`, instead.
@@ -185,10 +212,13 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
   (`model_instructions_file`) was tried too: the middle answer took 2.9 s instead of 4.8 s over
   eight rewrites, but Fix grammar then left two sentences joined by a comma every time, so
   Codex keeps its own.
+- **ChatGPT Free through its own sign-in:** OpenAI's sign-in for open-source apps refused
+  a Free account ("You can't continue with this workspace and plan"). A paid account worked; which
+  plans do isn't published.
 - **ChatGPT Free through Codex:** should work like any ChatGPT plan, but hasn't been tested with
   a Free account.
 - **A stronger cage for the apps:** on Windows, see
-  [the trial](../windows/app.md#12-providers-the-ai-apps-on-windows). On macOS the only
+  [the trial](../windows/app.md#12-providers-the-ai-clis-on-windows). On macOS the only
   per-process sandbox a non-App Store app can apply, `sandbox-exec`, is deprecated, and macOS
   already asks before any app reads Desktop, Documents or Downloads; the tool lockdown and
   throwaway folders stay the boundary.
@@ -200,7 +230,7 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `main.rs` | App state, startup and timers |
 | `scenes.rs` | The pages `--snap` can draw, each in a named state |
 | `views.rs`, `pages.rs`, `providers.rs`, `ai_page.rs`, `shortcuts.rs`, `about.rs` | The window's pages. A control lives on the page of the thing it changes: how the wheel shows and where Translate goes on Actions, the floating button with the wheel's shortcut, app-wide choices, Reset and Quit in Settings, and only information on About |
-| `add_ai.rs` | Looking for the AIs this computer already has, and the AI page's Add an AI: search, those found here, then the rest by what they cost |
+| `add_ai.rs` | Looking for the AIs this computer already has, and the AI page's Add an AI: search, those found here, then the rest by what they cost. Searching for "free" goes by the group, as other AIs' notes say what isn't free |
 | `history_page.rs` | The History page: results by day with Copy and Delete, search, the switch, how long they're kept, Clear and the warnings, and Home's note about it |
 | `history.rs` | Keeping results as actions end, and loading, saving, expiring and deleting `history.json` |
 | `insights_page.rs` | The Insights page: time saved, actions, words, each action and AI, how actions start, the old-way stepper, the switch and Clear |
@@ -217,13 +247,15 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
 | `panel_wheel.rs`, `panel_search.rs` | The overlay's wheel and its list form; Search, which ranks every action by name |
 | `status.rs` | The overlay's status capsules, and the step each message offers |
 | `reaction.rs` | What each action means to the person using it: its line on the wheel, the words while it runs, what changed once it's done, Orbit's celebration and the face for each message |
-| `welcome.rs` | The first run on Home: allow Accessibility (on Windows, check the shortcut), connect an AI, try a first rewrite |
+| `guide.rs` | The guided setup on Home, one step at a time: allow Accessibility (on Windows, check the shortcut), connect an AI, test it, try a first rewrite |
+| `welcome.rs` | The setup's Windows pieces, and allowing Accessibility again |
+| `connect.rs` | Signing in, again or for the first time, testing an AI, its ⋯ menu, and removing it with nothing left behind |
 | `install.rs` | The install and update commands the AI page offers for Codex, Copilot, Antigravity and `ant` |
 | `apps.rs` | Settings ▸ Never use in: the apps WheelAI skips and the picker of installed apps |
 | `tips.rs` | Home after setup: Orbit's greeting for the time of day and a rotating tip; Orbit's replies to taps |
 | `glyph.rs` | The menu-bar and tray glyph and its states: ready, working, done and paused |
 | `tray.rs` | The menu-bar or tray icon's menu, what its items do, the switch that hides it, and whether the window opens at launch |
-| `logos.rs` | Each AI's own logo in its own colours, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and OpenRouter's brand page, with how to add one |
+| `logos.rs` | Each AI's own logo in its own colours, from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT) and OpenRouter's brand page, with how to add one. ChatGPT's is OpenAI's mark on green, which tells it from Codex and the OpenAI API |
 | `icons.rs` | Every other icon, from [Phosphor](https://phosphoricons.com) (MIT): regular weight, filled for the sidebar's chosen page. Copy new ones from `@phosphor-icons/core` |
 | `ui.rs` | The type scale and every shared control: buttons, text boxes, links and rows |
 | `ui/paint.rs` | The palette, in light and dark |
@@ -346,16 +378,22 @@ button.
 
 ## First run
 
-Until it's finished, Home walks through three steps (`welcome.rs`): allow Accessibility,
-connect an AI (`State::route` succeeds), and a first rewrite (`State::tried`, set when the overlay
-shows Done). Each step reads live state, so a step done in System Settings or on the AI page
-ticks here too; `track_first_run` notices it on the next tick and Orbit cheers for a few
-seconds. **Skip for now** or **Done** ends it.
-The AI step has one button, **Add AI**, which opens the AI page: signing in happens there, and an AI
-is named only when it's in use or was found on this computer.
+Until it's finished, Home walks through the setup one step at a time (`guide.rs`): a welcome,
+allow Accessibility, connect an AI (`State::route` succeeds), WheelAI testing it (`ai::test`), and
+a first rewrite (`State::tried`, set when the overlay shows Done). `guide::step` works the step out
+from live state, so one done in System Settings or on the AI page counts and setup left for later
+goes on where it was; `track_first_run` notices it on the next tick, starts the test and lets Orbit
+cheer. It can't be left before an AI has answered (`guide::can_skip`); then **Skip** ends it without the
+first rewrite. Closing the window keeps it unfinished: it's back the next time WheelAI opens, and a
+shortcut pressed before then opens it (`State::needs_setup`). **Settings ▸ Set up again** runs it with every setting kept.
+
+Each sign-in and key check holds a `Ticket` (`connect.rs`). Cancelling stops it. Removing its AI or
+resetting voids it, so a key saved at the last moment is deleted as it ends.
+The AI page marks OpenRouter **Easiest free start** while the list is empty. Setup leads with it too,
+and offers **Sign in with ChatGPT** below for someone who already pays for a plan.
 
 Someone new has an empty list, and `Preferences::find_ais` is on. At launch `State::find_ais`
-then asks every AI for its account once: the signed AI apps, and the keys WheelAI saved. No
+then asks every AI for its account once: the signed AI CLIs, and the keys and sign-ins WheelAI saved. No
 other app or file is read. Each that's ready joins the list in the order the AI page offers them
 (`Kind::ALL`, grouped by `Kind::offer`), except those billed per use, which are only offered. When
 the last has answered the flag goes off and leaves the file, so an update never looks again; a
@@ -400,7 +438,7 @@ calls `set_dock_icon(true)` before opening the window, which also brings in the 
 ⌘Q; closing the window (`on_close`) and finishing the first run switch back. `standard_menus`
 adds Window ▸ Close ⌘W and the Edit keys, which Rune hands to text fields first. Every quit, from
 ⌘Q, the Dock, the tray, Settings or a restart, runs `State::wind_down` (cancel the action, stop
-the AI) through `on_quit`. An AI app that's still starting, or an update partway, doesn't hold it
+the AI) through `on_quit`. An AI CLI that's still starting, or an update partway, doesn't hold it
 up: both are told to stop and waited for at most a second and two seconds.
 
 Either click on the icon opens its menu (`tray.rs`), which `State::update_menu` rebuilds when
@@ -528,7 +566,7 @@ shows the makers' own install commands to copy: their installer scripts first, w
 (`OpenAI.Codex`, `GitHub.Copilot`); a Codex too old for its Windows sandbox gets the same
 commands under "Update Codex". `watch_ai` looks again every four seconds and only changes the
 row when the result does. AIs that need nothing installed have no install help: OpenRouter
-offers **Sign in**, and the key-based AIs a masked field (Rune's `SecretInput`) and a link to
+and ChatGPT offer **Sign in…**, and the key-based AIs a masked field (Rune's `SecretInput`) and a link to
 their key page.
 
 ## Insights
@@ -734,7 +772,7 @@ The exe is its own installer and uninstaller (`setup.rs`).
 
 **Providers** (`wheelai-ai/src/win.rs`): each Codex, Copilot or Antigravity run, and the warm
 ACP processes, lives in a Job Object that kills everything it started when the run ends or WheelAI
-exits. The job holds one process, so an AI app can't start any other program; only sign-in,
+exits. The job holds one process, so an AI CLI can't start any other program; only sign-in,
 which opens the browser, may. An executable runs only with a valid Authenticode signature from
 its maker ("OpenAI OpCo, LLC", "GitHub, Inc." or "Google LLC"), checked with revocation; npm
 copies, signed by none of them, are refused. Codex runs in its MXC Windows sandbox (`windows.sandbox="mxc"`), which needs Windows 11

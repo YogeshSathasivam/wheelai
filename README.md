@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Your AI, one action away.</strong><br>
   Select text in any app, pick an action, and WheelAI rewrites it in place. Undo if you change your mind.<br>
-  <a href="https://wheelai.yogeshdesign.com/"><strong>wheelai.yogeshdesign.com</strong></a><br>
+  <a href="https://wheelai.myscopy.com/"><strong>wheelai.myscopy.com</strong></a><br>
   <sub>Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a></sub>
 </p>
 
@@ -21,9 +21,9 @@
 
 WheelAI is a free, open-source menu-bar app. Draft a message in Teams, Slack, Mail, a browser or a
 document, select it, and run an action without copying, switching apps or typing a prompt. It uses
-the AI you already have: your **ChatGPT** plan through Codex, your **GitHub Copilot** plan
-(Copilot Free included), a free **OpenRouter** account, your **Claude Console** sign-in through
-Anthropic's `ant` app on a Mac, or your own key for **Groq**, **Google Gemini**, **OpenAI**,
+the AI you already have: your paid **ChatGPT** plan, **Codex**, your **GitHub Copilot** plan
+(Copilot Free included), **Google Antigravity**, a free **OpenRouter** account, your **Claude Console** sign-in through
+Anthropic's `ant` CLI on a Mac, or your own key for **Groq**, **Google Gemini**, **OpenAI**,
 **Anthropic**, **Mistral**, **DeepSeek**, **xAI Grok**, **Azure OpenAI**, **Cloudflare Workers
 AI** or any OpenAI-compatible service. There is no WheelAI account, server or
 subscription.
@@ -55,9 +55,10 @@ subscription.
 - **Works where you write.** Native text fields, browsers and apps built on Chromium, such as
   Teams, Slack and Claude.
 - **Choose your AIs and models.** List the AIs you have in the order to try them (drag a row by its
-  handle, or use the arrow keys), each with the cheapest model by default. When the first is
+  handle, or use the arrow keys), each with its cheapest model unless you
+  pick another. When the first is
   offline, signed out, busy or out of usage, the next one runs the action. **Use free options
-  first** tries plans and free AIs before paid ones.
+  first**, on unless you switch it off, tries plans and free AIs before paid ones.
 - **Insights.** See the time WheelAI saved you, how many actions ran and words it rewrote, your
   streak, which actions and AIs you use most and how you start them, what kind of text you
   rewrite (AI prompts, messages, emails, documents, code) and which apps you use it in, over 7
@@ -83,30 +84,36 @@ Then:
 
 1. On the **Home** page, click **Allow…** next to Accessibility and turn WheelAI on. WheelAI
    needs it to read and replace the text you select.
-2. Connect an AI. WheelAI checks this computer once for AI apps you're already signed in to and
-   adds the ones that are free or on your plan. If there are none, add one on the **AI** page. Any
-   one of these works:
+2. Connect an AI. WheelAI checks this computer once for AI CLIs you're already signed in to and
+   adds the ones that are free or on your plan. If there are none, **Start free with OpenRouter** gets
+   you going, or add another on the **AI** page. Any one of these works:
    - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
-     account and use its free models (about 50 uses a day).
-   - **Your plan:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
-     ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
-     Copilot Free included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
-     (`agy`, with a Google account and its free weekly allowance).
+     account and use its free models (about 50 uses a day). WheelAI never uses its
+     paid ones, and reads which are free again every day.
+   - **Your paid ChatGPT plan, nothing to install:** add **ChatGPT (Plans)** and sign in with
+     your browser. ChatGPT Free can't be used this way.
+   - **A plan, through its CLI:** the [OpenAI Codex CLI](https://github.com/openai/codex)
+     (`codex`, with a ChatGPT plan), the
+     [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`, Copilot Free and its
+     monthly limit included) or the
+     [Google Antigravity CLI](https://antigravity.google/docs/cli) (`agy`, with a Google account
+     and its free weekly limit).
    - **Your Claude Console sign-in (Mac):** add **Anthropic sign-in** and sign in through
-     Anthropic's [`ant` app](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
+     Anthropic's [`ant` CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
      No key to paste; Claude is billed per use to your Console organization, apart from Claude
      plans. The sign-in is the one `ant` shares with Anthropic's other tools on your Mac.
    - **Your own key:** paste a key from [Groq](https://console.groq.com/keys) or
-     [Google AI Studio](https://aistudio.google.com/apikey), which both have a free allowance, or
-     from [OpenAI](https://platform.openai.com/api-keys),
+     [Google AI Studio](https://aistudio.google.com/apikey), which both have a free daily limit, or
+     from the [OpenAI API](https://platform.openai.com/api-keys) (a ChatGPT plan doesn't work here),
      [Anthropic](https://platform.claude.com/settings/keys),
-     [Mistral](https://console.mistral.ai/api-keys),
+     [Mistral](https://console.mistral.ai/api-keys) (needs a paid Mistral plan),
      [DeepSeek](https://platform.deepseek.com/api_keys) or
      [xAI](https://console.x.ai/team/default/api-keys), which charge per use.
    - **Your own service:** [Azure OpenAI](https://ai.azure.com) (its endpoint, a deployment name
      and a key), [Cloudflare Workers AI](https://dash.cloudflare.com/profile/api-tokens) (your
-     account ID and an API token for Workers AI, with a free daily allowance), or **Other**: any
-     service that speaks the OpenAI API, at an `https://` address you give.
+     account ID and an API token for Workers AI; free up to a daily limit, after which free
+     accounts stop and paid ones are charged), or **Other**: any service that speaks the OpenAI
+     API, at an `https://` address you give.
 
 <details>
 <summary>Install by hand instead</summary>
@@ -152,7 +159,7 @@ permission is needed, but WheelAI can't edit apps running as administrator, or t
 Codex with `winget install OpenAI.Codex` (Codex needs Windows 11 24H2 or later), Copilot with
 `winget install GitHub.Copilot`, or Antigravity with Google's installer
 (`irm https://antigravity.google/cli/install.ps1 | iex`); copies installed with npm aren't signed
-by their makers and are refused. OpenRouter and the key-based AIs need nothing installed.
+by their makers and are refused. ChatGPT, OpenRouter and the key-based AIs need nothing installed.
 The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 [Windows compatibility](docs/windows/compatibility.md) lists what has been tested and what hasn't.
 
@@ -175,21 +182,28 @@ The Anthropic sign-in is for the Mac only; on Windows, use an Anthropic key.
 | **Settings ▸ General ▸ Open at login** | On once you finish setting up, so WheelAI is ready when you log in. Switch it off here |
 | **Settings ▸ Never use in** | Keep WheelAI out of apps: **Choose apps…** to search your installed apps, each shown with its icon, and tick the ones to skip |
 
-The first time it opens, Home walks you through three steps: allow Accessibility, connect an
-AI, and try a first rewrite in the **Try it here** box. For the second step WheelAI looks once for
-Codex, Copilot, Antigravity, `ant` and keys it saved before; it reads no other files or apps. Those
-ready to use go on your list, free ones first. Otherwise the step names one it found that's signed
-out or charged per use, and **Add AI** opens the AI page, where you choose one and sign in.
+The first time it opens, Home walks you through setup one step at a time: allow Accessibility,
+connect an AI, see WheelAI test that it answers, and try a first rewrite. For the second step
+WheelAI looks once for Codex, Copilot, Antigravity, `ant`, and keys and sign-ins it saved before; it
+reads no other files or apps. Those ready to use go on your list, free ones first. Otherwise **Start free
+with OpenRouter** opens its sign-in in your browser: a free account is all it needs. **Sign in with
+ChatGPT** uses a plan you already pay for. **I already have an AI** opens the AI page. WheelAI needs
+an AI to work, so setup can't be skipped until one has answered; after that, **Skip** leaves out the
+first rewrite. Close the window and it keeps your place. **Settings ▸ Set up again** goes through it
+once more and changes nothing.
 Updating WheelAI keeps your AIs, their order and their models, and never looks again; Reset does.
 
 If Codex, Copilot, Antigravity or `ant` isn't installed, the AI page shows the install
-command to copy and picks the app up as soon as it's there. Under
+command to copy and picks the CLI up as soon as it's there. Under
 **Add an AI**, those with free limits come first, then the ones on a plan, then those that charge
-per use. Each says what it costs and who sees your text before you add it. Search by name,
-company or "free", and **Check this computer** looks for installed AIs again. You can remove any
-AI, even the last one. When your Codex model offers it, **Faster Codex** asks for sooner answers,
-which use more of your ChatGPT plan; it's off until you turn it on. An AI that
-is out of uses says when it's back, and the one running actions in its place reads
+per use. Each says its limits or cost and what it needs, and some warn that their maker may use or
+store your text. Point at one to see which company gets the text. Search by name, company or "free",
+and **Check this computer** looks for installed AIs again. You can remove any
+AI, even the last one. Codex and OpenRouter show how much is left and of which limit, as in
+"46% of daily limit left"; Codex shows whichever of its limits is closer to used up. OpenAI doesn't
+tell WheelAI how much of ChatGPT is left, so **⋯ ▸ See usage on its website** opens its page.
+ChatGPT and Codex on the same account use the same plan, so one may not help when the other runs
+out. An AI that is out of uses says when it's back, and the one running actions in its place reads
 **Standing in**.
 
 After that, Home greets you and shows a new tip each time you open it.
@@ -236,9 +250,16 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
   **Count which apps** to keep app names out (and forget those already counted), or switch
   counting off or clear it on that page.
 - Every AI runs without tools, web search or access to your files.
+- OpenRouter can't run up a bill through WheelAI: only models it gives away are used, each request
+  says it may cost nothing, and the key WheelAI asks for is limited to one cent.
 - Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
   in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when
-  you remove that AI or reset WheelAI.
+  you remove that AI or reset WheelAI. That deletes them from your computer; to cancel a key for
+  good, delete it on the AI's website too (**⋯ ▸ Manage keys on its website**).
+- Your ChatGPT sign-in is kept in the same place. It lets WheelAI use your plan; your name and email
+  aren't kept. Removing ChatGPT deletes it and ends it at OpenAI.
+- The **⋯** beside an AI tests the connection with a sentence of WheelAI's own, signs in again or
+  changes the key. The old key stays until the new one works.
 - For the Anthropic sign-in, WheelAI asks `ant` for a short-lived token, holds it in memory only
   and sends it only to Anthropic. `ant` keeps the sign-in itself.
 - Password fields are never read.
@@ -285,7 +306,7 @@ As on the Mac, source builds don't update themselves.
 | `crates/wheelai` | The app: window, wheel, shortcuts, tray and updater ([Rune](https://github.com/anomalyco/rune) UI) |
 | `crates/wheelai-core` | Preferences, actions, usage counts and the edit transaction with verified Undo |
 | `crates/wheelai-platform` | Reading and replacing selected text (macOS Accessibility, Windows UI Automation) |
-| `crates/wheelai-ai` | The AIs: the Codex, Copilot and Antigravity apps, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
+| `crates/wheelai-ai` | The AIs: the ChatGPT sign-in, the Codex, Copilot and Antigravity CLIs, the Anthropic sign-in through `ant`, OpenRouter and the key-based APIs, isolated from tools and your files |
 | `docs/` | Start at the [index](docs/README.md): [architecture](docs/architecture/README.md), [testing](docs/testing/README.md), [releases](docs/release/README.md), Windows and the plans behind each feature |
 | `scripts/` | Installers, packaging, icons and release helpers |
 
@@ -305,4 +326,4 @@ are [Phosphor Icons](https://phosphoricons.com) (MIT). The AIs' logos come from
 you're using. WheelAI isn't affiliated with OpenAI, GitHub, OpenRouter, Groq, Google, Anthropic,
 Mistral, DeepSeek, xAI, Microsoft or Cloudflare.
 
-<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a> · <a href="https://wheelai.yogeshdesign.com/">wheelai.yogeshdesign.com</a></p>
+<p align="center">Written with ❤️ by <a href="https://yogeshdesign.com/">Yogesh</a> · <a href="https://wheelai.myscopy.com/">wheelai.myscopy.com</a></p>

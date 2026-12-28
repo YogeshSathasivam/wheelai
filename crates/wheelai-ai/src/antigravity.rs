@@ -106,8 +106,9 @@ pub fn account(cancel: &AtomicBool) -> Check<Account> {
     let (_, reply) = acp::catalog(&RECIPE, cancel)?;
     catalog(&reply)
 }
-/// The plan and models in a `session/new` reply. Antigravity's default model comes first and is
-/// treated as the cheapest, as it uses the least of the plan's allowance.
+/// The plan and models in a `session/new` reply. Google doesn't say how much of the
+/// allowance each model uses, so their API prices order them, Antigravity's own default first
+/// among equals.
 fn catalog(reply: &Value) -> Check<Account> {
     let options = reply["result"]["configOptions"]
         .as_array()
@@ -128,15 +129,17 @@ fn catalog(reply: &Value) -> Check<Account> {
             id: id.into(),
             name: o["name"].as_str().unwrap_or(id).to_string(),
             detail: String::new(),
-            cost: u8::from(id != current),
+            cost: level(price(id)),
             efforts: vec![],
-            fast: false,
         })
     }
     if models.is_empty() {
         return Err(Why::Broken.say("No Antigravity models available"));
     }
-    models.sort_by_key(|m| m.cost);
+    models.sort_by(|a, b| {
+        let by_price = price(&a.id).total_cmp(&price(&b.id));
+        by_price.then((a.id != current).cmp(&(b.id != current)))
+    });
     let plan = reply["result"]["_meta"]["antigravity"]["tier"]["name"]
         .as_str()
         .filter(|s| {
@@ -226,6 +229,7 @@ mod tests {
             "configOptions": [
                 {"id": "mode", "options": []},
                 {"id": "model", "currentValue": "gemini-helium", "options": [
+                    {"name": "Gemini Carbon", "value": "gemini-4-carbon"},
                     {"name": "Gemini Hydrogen", "value": "gemini-4-hydrogen"},
                     {"name": "Gemini Helium", "value": "gemini-helium"},
                     {"name": "Bad", "value": "x --flag"}
@@ -234,7 +238,7 @@ mod tests {
         }});
         let a = catalog(&reply).unwrap();
         assert_eq!(a.label, "Google AI Pro · Trial");
-        assert_eq!(a.models.len(), 2);
+        assert_eq!(a.models.len(), 3);
         assert_eq!(cheapest(&a.models).unwrap().id, "gemini-helium");
         let signed_out = json!({"result": {"configOptions": []}});
         assert_eq!(

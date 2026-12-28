@@ -11,7 +11,6 @@ pub(crate) fn ready(model: &str, usage: Option<ai::Usage>) -> providers::Link {
             detail: String::new(),
             cost: 0,
             efforts: vec![],
-            fast: false,
         }],
         usage,
     })
@@ -28,6 +27,7 @@ fn tired_ais_wait_while_another_can_run() {
     let spent = ai::Usage {
         used: 100,
         resets_at: Some(ai::now() + 3600),
+        window: None,
     };
     s.links[Codex.index()] = ready("gpt-6-luna", Some(spent));
     s.links[OpenRouter.index()] = ready("a/b:free", None);
@@ -49,22 +49,6 @@ fn tired_ais_wait_while_another_can_run() {
     };
     s.links[Codex.index()] = ready("gpt-6-luna", Some(reset));
     assert_eq!(kinds(&s), [Codex]);
-}
-#[test]
-fn codex_hurries_only_when_asked_to() {
-    let (mut s, _dir) = scratch_state();
-    s.settings.ais = vec![wheelai_core::Ai::new(ai::Kind::Codex.id())];
-    s.links[ai::Kind::Codex.index()] = ready("gpt-6-luna", None);
-    let asks = |s: &State| s.route().unwrap()[0].1.fast;
-    // A model that offers no faster answers is never asked for them.
-    s.settings.fast_codex = true;
-    assert!(!s.can_hurry() && !asks(&s));
-    if let providers::Link::Ready(a) = &mut s.links[ai::Kind::Codex.index()] {
-        a.models[0].fast = true
-    }
-    assert!(s.can_hurry() && asks(&s));
-    s.settings.fast_codex = false;
-    assert!(s.can_hurry() && !asks(&s));
 }
 #[test]
 fn the_anthropic_sign_in_stands_beside_the_key_and_leaves_it_alone() {
@@ -145,7 +129,7 @@ fn a_key_check_leaves_another_ais_box_alone() {
         .into();
     let begin = |s: &mut State, kind| {
         s.ask_key(kind);
-        let mine = Arc::new(());
+        let mine = s.begin(kind);
         s.key.check = Some(mine.clone());
         mine
     };
@@ -177,4 +161,40 @@ fn a_key_check_leaves_another_ais_box_alone() {
     let third = begin(&mut s, OpenAi);
     s.key_checked(OpenAi, &third, account());
     assert_eq!(s.key.kind, None);
+}
+/// The model someone chose can stop being free while WheelAI runs for weeks.
+#[test]
+fn a_chosen_model_that_stops_being_free_gives_way_to_auto() {
+    let free = ai::Kind::OpenRouter;
+    let (mut s, _dir) = scratch_state();
+    s.change(|p| {
+        p.ais = vec![wheelai_core::Ai::new(free.id())];
+        p.ais[0].model = "a/chosen:free".into()
+    });
+    let uses = |s: &State| s.route().unwrap()[0].1.id.clone();
+    let offers = |s: &mut State, ids: &[&str]| {
+        let mut link = ready(ids[0], None);
+        if let providers::Link::Ready(a) = &mut link {
+            let one = a.models[0].clone();
+            let named = |id: &&str| ai::Model {
+                id: id.to_string(),
+                ..one.clone()
+            };
+            a.models = ids.iter().map(named).collect()
+        }
+        s.links[free.index()] = link
+    };
+    offers(&mut s, &["a/first:free", "a/chosen:free"]);
+    assert_eq!((uses(&s).as_str(), s.picks(free)), ("a/chosen:free", false));
+    offers(&mut s, &["a/first:free", "a/other:free"]);
+    assert_eq!((uses(&s).as_str(), s.picks(free)), ("a/first:free", true));
+    // Free again, the choice comes back by itself.
+    offers(&mut s, &["a/first:free", "a/chosen:free"]);
+    assert_eq!(uses(&s), "a/chosen:free");
+    // The list is due once a day, and only for someone using it.
+    let now = ai::now();
+    s.free_read = now;
+    assert!(!s.free_due(now + ai::DAY - 1) && s.free_due(now + ai::DAY));
+    s.settings.ais.clear();
+    assert!(!s.free_due(now + ai::DAY));
 }

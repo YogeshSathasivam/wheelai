@@ -171,7 +171,7 @@ impl State {
         let (id, language) = &self.doing;
         let mut what = crate::reaction::summary(id, language, before, after);
         if let Some(k) = via {
-            what = format!("{what} · via {}", k.name())
+            what = format!("{what} · via {}", k.short())
         }
         Mode::Done(what, crate::reaction::cheer(id, crate::reaction::seed()))
     }
@@ -239,6 +239,10 @@ impl State {
     pub fn activate(&mut self, id: &str, from: Start) {
         if self.paused || self.job.is_some() {
             return;
+        }
+        // Not set up yet: the step that's left, not an error.
+        if self.needs_setup() {
+            return self.open_tab(Tab::Home);
         }
         self.cancel();
         let (start, end) = self.scratch.range();

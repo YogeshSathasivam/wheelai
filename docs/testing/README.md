@@ -65,10 +65,10 @@ cargo run -p wheelai -- --snap home.png --scene home --theme light --scale 1 --a
 
 | Page | Scenes |
 | --- | --- |
-| Home | `home`; `update-ready` (an update waiting to start); `updated` (the run after it did); `start` (the first run with no AI found); `start-found` (Codex found, signed out); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
+| Home | `home`; `update-ready` (an update waiting to start); `updated` (the run after it did); `start` (the first run with no AI found); `start-found` (Codex found, signed out); `guide-welcome`, `guide-reach`, `guide-sign-in`, `guide-test`, `guide-test-failed`, `guide-rewrite`, `guide-done` (the setup's other steps); `guide-chatgpt` (its ChatGPT sign-in waiting for the browser); `ready` (after setup); `access` (macOS wants Accessibility again; on Windows it matches `ready`) |
 | History | `history` (a few results, one open); `history-warning` (turning it off); `history-empty`; `history-off` |
 | Actions | `actions`; `wheel-drag` (one of the wheel's actions being dragged); `create` (the Create action dialog as the wheel's Add opens it); `create-full` (the dialog over a full wheel, refusing a name that's taken); `prompt` (Friendly's rewritten prompt open in the Library); `prompt-translate` (Translate's prompt open) |
-| AI | `ai`; `ai-empty` (nothing on the list, Codex found signed out); `ai-search` (searching for "free"); `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed) |
+| AI | `ai`; `ai-empty` (nothing on the list, Codex found signed out); `ai-search` (searching for "free"); `keys` (pasting a key); `drag` (an AI being dragged); `spent` (Codex out of uses with OpenRouter standing in); `anthropic-signin` (signed out, with an Anthropic key below it); `anthropic-install` (no `ant` installed); `chatgpt` (waiting for the browser, above Codex) |
 | Insights | `insights` (sample use); `insights-empty` (nothing counted yet); `insights-off` (counting switched off); `insights-apps` (every app listed and Code's Try › tip open); `insights-no-apps` (Count which apps off) |
 | Shortcuts | `shortcuts` |
 | Settings | `settings`; `reset` (the warning before Reset); `updating` (an update partway through its download); `apps` (Never use in with its picker open); `skipped` (an app already kept out) |
@@ -116,13 +116,13 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   window. On Actions ▸ Your wheel, point at a row (the wheel turns to it), drag a row, move one
   with ↑ ↓ on its handle, remove all but one, and add from the Library until it says **Wheel full**.
 - **Memory (Mac).** Quit and reopen WheelAI, leave its window closed for a minute, then add up
-  `footprint` for it and any AI app it started. Expect 40 MB or less and no AI app. With the
+  `footprint` for it and any AI CLI it started. Expect 40 MB or less and no AI CLI. With the
   window open and nothing going on, expect about 90 to 105 MB between blinks, twice that for a
   second at each blink, and under 1 % CPU in between. Click into another app, leaving the window
   uncovered, and it shouldn't blink or rise at all until you come back. Keep the window in plain
   view: covered by another one, it gives back nearly everything and reads about 40 MB. After
   closing it, expect about 70 MB, the same however often you open it. Two to three minutes after
-  an action, its AI app is gone.
+  an action, its AI CLI is gone.
 
   ```bash
   for p in $(pgrep -x wheelai; pgrep -P "$(pgrep -x wheelai)"); do footprint "$p" | grep phys_footprint:; done
@@ -175,10 +175,33 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   Insights, and deletes every `WheelAI` key in Keychain Access or Credential Manager.
 - **A new start.** With no `preferences.json`, open WheelAI: Home says it's checking this computer,
   then the AIs you're signed in to are on the AI page, free ones first, and one that's signed out
-  shows **Sign in…** there. Home's setup offers only **Add AI**, and with none found names no AI. Remove them all and restart: the list stays empty. **Check this computer**
+  shows **Sign in…** there. With none found, Home's setup leads with **Start free with OpenRouter** and
+  offers **Sign in with ChatGPT** below it. Each opens its sign-in; close that tab, then **Open the page again** and **Cancel** both work at once. Signed
+  in, setup tests the AI by itself; for OpenRouter, the AI page shows **Auto (free)**. No step before
+  **Try your first rewrite** can be skipped, and a shortcut only brings setup back. Quit halfway and
+  open WheelAI again: the same step shows. Remove them all and restart: the list stays empty. **Check this computer**
   finds them again. Update or reinstall with AIs on the list: they, their order and models stay.
+- **OpenRouter never charges.** `cargo test -p wheelai-ai live_openrouter -- --ignored --nocapture`
+  checks every offered model's price, then signs in and rewrites with each free model, one that's
+  gone and a paid one. It passes only if they answer and OpenRouter's own total hasn't moved. Run it
+  after any change to `api/free.rs`; it uses about nine free uses and leaves a key to delete at
+  OpenRouter.
+- **ChatGPT.** `cargo test -p wheelai-ai live_chatgpt -- --ignored --nocapture` signs in
+  with a paid account, rewrites with every model, renews the sign-in (three actions at once,
+  cancelled midway, after a relaunch), then removes it and checks that OpenAI refuses it. Run it
+  after any change to `chatgpt.rs`; it uses a little of the plan. In the app, with Codex on the list
+  too: add ChatGPT and sign in; quit, reopen and run an action; remove it. Codex stays, and no
+  `WheelAI` item named `chatgpt` is left in Keychain Access or Credential Manager. With a ChatGPT
+  Free account, OpenAI's page refuses it, and the row says to cancel and try another AI.
+- **Reconnect.** On a working AI, **⋯ ▸ Test connection** says it works and how fast. **Sign in
+  again…**, then **Cancel**: it still works. **Change key…** with a wrong key: refused, and the old
+  one still works. Remove OpenRouter while its page is open, then approve there: no `WheelAI` key
+  appears in Keychain Access or Credential Manager.
+- **Free options first.** Take `free_first` out of `preferences.json` and open WheelAI: **Use free
+  options first** is on. With a paid key at the top of the list and a free AI below it, the free one
+  reads **Runs actions** and the paid one **Backup**. Switch it off and restart: it stays off.
 - **Quitting is quick.** Open the wheel, which starts Copilot or Antigravity, and quit from the menu
-  within a second: WheelAI is gone within about a second, and so is the AI app soon after.
+  within a second: WheelAI is gone within about a second, and so is the AI CLI soon after.
 - **Two keys at once.** Save a key for one AI and, while it's checked, open another's key box and
   type: the box stays as it is when the first answer arrives.
 - **Dragging past a tall row.** With an AI on the list that shows its install steps, drag another
@@ -187,7 +210,7 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   floating button, or to set a shortcut, and never "press Not set".
 - **Checking keeps its place.** Click **Check this computer**, then **Check again**: each keeps the
   focus while it looks, and the search box never takes it.
-- **An AI app that updates.** Run an action with Codex or Copilot, update that app without quitting
+- **An AI CLI that updates.** Run an action with Codex or Copilot, update that CLI without quitting
   WheelAI, and run it again: it works. Uninstall it: the next AI takes over.
 - **An app that hangs (Mac).** With the floating button on, run `kill -STOP` on a test app's process
   id with that app in front: WheelAI's window still scrolls and switches pages, and the wheel's

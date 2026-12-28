@@ -1,5 +1,5 @@
 //! AI providers. Apps: the Codex CLI, the GitHub Copilot CLI and the Google Antigravity CLI, each a
-//! signed executable run with every tool switched off or denied, and Anthropic's signed `ant` app,
+//! signed executable run with every tool switched off or denied, and Anthropic's signed `ant` CLI,
 //! which only hands over its sign-in's token for the Anthropic API. Keys: OpenRouter, Groq, Gemini,
 //! OpenAI, Anthropic, Mistral, DeepSeek and xAI over their official HTTPS APIs. Addresses as well
 //! as keys: Azure OpenAI, Cloudflare Workers AI and any OpenAI-compatible service, HTTPS only.
@@ -13,21 +13,26 @@ mod ant;
 mod antigravity;
 mod api;
 mod app;
+mod chatgpt;
 mod codex;
 mod copilot;
 mod fault;
 mod keys;
 mod kind;
+mod loopback;
 mod net;
 mod openrouter;
 mod place;
+mod prices;
 mod session;
 #[cfg(windows)]
 mod win;
 pub use acp::shutdown;
+pub use api::free::DAY;
 use fault::UNREACHED;
 pub use fault::{CANCELLED, Fault, Why};
 pub use kind::{Ask, Billing, Door, Kind, Offer};
+use prices::{level, price};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use session::Session;
@@ -64,7 +69,7 @@ Markdown. Write < and & in the words as &lt; and &amp;.";
 /// Added to the instruction for the one more try a broken answer gets.
 const AGAIN: &str = "\n\nYour last answer lost or broke the tags. Return every tag of `text`.";
 
-/// A model the signed-in account may use, cheapest `cost` first.
+/// A model the signed-in account may use. Accounts list them cheapest first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub id: String,
@@ -74,9 +79,6 @@ pub struct Model {
     pub cost: u8,
     /// Reasoning levels the model accepts, when the provider says.
     pub efforts: Vec<String>,
-    /// Whether it can answer sooner for more of the plan's usage: offered, in an account's list,
-    /// and asked for, in a rewrite.
-    pub fast: bool,
 }
 /// How much of the current usage window is spent.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,8 +86,25 @@ pub struct Usage {
     pub used: u8,
     /// Unix seconds.
     pub resets_at: Option<u64>,
+    /// How long the window lasts, in minutes, when the provider says.
+    pub window: Option<u64>,
 }
 impl Usage {
+    /// What's left, and of which limit: "46% of daily limit left".
+    pub fn left(&self) -> String {
+        let left = 100 - self.used.min(100);
+        let limit = match self.window {
+            Some(1_440) => "daily".to_string(),
+            Some(10_080) => "weekly".to_string(),
+            // 28 to 31 days.
+            Some(40_320..=44_640) => "monthly".to_string(),
+            Some(m) if (60..1_440).contains(&m) && m.is_multiple_of(60) => {
+                format!("{}-hour", m / 60)
+            }
+            _ => return format!("{left}% left"),
+        };
+        format!("{left}% of {limit} limit left")
+    }
     /// Whether the window is used up and hasn't reset yet.
     pub fn spent(&self) -> bool {
         self.used >= 100 && self.resets_at.is_none_or(|r| r > now())
@@ -110,6 +129,7 @@ pub struct Account {
 /// Reads the account's plan, models and usage. Fails with a short, user-facing reason.
 pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
     match kind {
+        Kind::ChatGpt => chatgpt::account(cancel),
         Kind::Codex => codex::account(cancel),
         Kind::Copilot => copilot::account(cancel),
         Kind::Antigravity => antigravity::account(cancel),
@@ -117,9 +137,11 @@ pub fn account(kind: Kind, cancel: &AtomicBool) -> Check<Account> {
     }
 }
 /// Runs the provider's own browser sign-in, waiting up to five minutes. App tokens stay with the
-/// CLI; OpenRouter's key goes to the key safe. `open` shows a web page in the browser.
+/// CLI; OpenRouter's key and the ChatGPT sign-in go to the key safe. `open` shows a web page
+/// in the browser.
 pub fn sign_in(kind: Kind, open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
     match kind {
+        Kind::ChatGpt => chatgpt::sign_in(open, cancel),
         Kind::Codex => codex::sign_in(cancel),
         Kind::Copilot => copilot::sign_in(cancel),
         Kind::Antigravity => antigravity::sign_in(cancel),
@@ -142,10 +164,25 @@ pub fn add_key(
     }
     api::add_key(kind, key, address, model, cancel)
 }
+/// Asks an AI to correct a sentence of WheelAI's own, to show that it answers. The user's text
+/// isn't sent.
+pub fn test(kind: Kind, model: &Model, cancel: &AtomicBool) -> Check<()> {
+    let (instruction, text) = ("Fix the spelling mistakes.", "Thank you for yor help tday.");
+    match rewrite(kind, model, instruction, text, None, false, cancel) {
+        Ok(_) => Ok(()),
+        // It answered, and that's what counts.
+        Err(e) if e.why == Why::Unchanged => Ok(()),
+        Err(e) if e.why == Why::Other => {
+            Err("It answered, but not with a rewrite. Try another model.".into())
+        }
+        Err(e) => Err(e),
+    }
+}
 /// Deletes the saved key, and any address, for this AI. App sign-ins stay with their app.
 pub fn forget(kind: Kind) -> Check<()> {
     match kind.door() {
         Door::App => Ok(()),
+        _ if kind == Kind::ChatGpt => chatgpt::forget(),
         _ if kind.ask().is_some() => keys::forget(kind.id()).and(place::forget(kind)),
         _ => keys::forget(kind.id()),
     }
@@ -167,26 +204,13 @@ pub fn prewarm(kind: Kind) {
         _ => {}
     }
 }
-/// The cheapest model, preferring the Luna family among equals, then the provider's own order.
+/// The cheapest model, which an AI uses until the person chooses another: a free one before any
+/// that's charged for, then the first of the lowest cost. Every AI lists its models by price
+/// (`prices`), so the first is the cheapest of its equals.
 pub fn cheapest(models: &[Model]) -> Option<&Model> {
     models
         .iter()
-        .enumerate()
-        .min_by_key(|(i, m)| (m.cost, !m.id.contains("luna"), *i))
-        .map(|(_, m)| m)
-}
-/// A cost estimate from the model's family name, for providers that publish no prices.
-fn cost(id: &str) -> u8 {
-    let has = |words: &[&str]| words.iter().any(|w| id.contains(w));
-    if has(&["luna", "mini", "nano", "flash", "haiku", "lite"]) {
-        0
-    } else if has(&["terra"]) {
-        1
-    } else if has(&["astra", "opus", "max"]) {
-        3
-    } else {
-        2
-    }
+        .min_by_key(|m| (!m.id.ends_with(":free"), m.cost))
 }
 /// A model id as providers spell them; anything else is refused before it reaches a command.
 fn model_id(id: &str) -> bool {
@@ -318,6 +342,7 @@ fn ask(
     }
     let prompt = || json!({"rules": rules, "instruction": instruction, "text": text}).to_string();
     let answer = match kind {
+        Kind::ChatGpt => chatgpt::rewrite(model, rules, instruction, text, cancel)?,
         Kind::Codex => codex::rewrite(model, &prompt(), cancel)?,
         Kind::Copilot => copilot::rewrite(model, &prompt(), cancel)?,
         Kind::Antigravity => antigravity::rewrite(model, &prompt(), cancel)?,
@@ -338,7 +363,6 @@ mod tests {
             detail: String::new(),
             cost,
             efforts: vec![],
-            fast: false,
         }
     }
     #[test]
@@ -358,17 +382,15 @@ mod tests {
         );
     }
     #[test]
-    fn cheapest_prefers_low_cost_luna() {
+    fn cheapest_is_free_or_else_the_first_of_the_lowest_cost() {
         let list = [
             model("gpt-6.3-astra", 3),
             model("claude-haiku-5.5", 0),
             model("gpt-6-luna", 0),
-            model("gpt-5.6-luna", 0),
         ];
-        assert_eq!(cheapest(&list).unwrap().id, "gpt-6-luna");
-        assert_eq!(cost("gpt-6-luna"), 0);
-        assert_eq!(cost("gpt-6.1-terra"), 1);
-        assert_eq!(cost("gpt-6.2-sol"), 2);
+        assert_eq!(cheapest(&list).unwrap().id, "claude-haiku-5.5");
+        let list = [model("a/paid", 0), model("a/b:free", 0)];
+        assert_eq!(cheapest(&list).unwrap().id, "a/b:free");
         assert!(cheapest(&[]).is_none());
     }
     #[test]

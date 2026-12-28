@@ -82,16 +82,71 @@ pub const SCENES: &[Scene] = &[
             a.usage = Some(ai::Usage {
                 used: 100,
                 resets_at: Some(ai::now() + 12_000),
+                window: Some(300),
             })
         }
     }),
     // The first run on a computer with no AI on it.
-    ("start", |s| new_here(s, Tab::Home)),
+    ("start", |s| {
+        new_here(s, Tab::Home);
+        s.links[ai::Kind::ChatGpt.index()] =
+            providers::Link::Failed(ai::Why::SignedOut.say("Sign in to ChatGPT"))
+    }),
+    // Each other step of the setup.
+    ("guide-welcome", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Welcome)
+    }),
+    ("guide-reach", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Reach)
+    }),
+    ("guide-sign-in", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Connect);
+        s.settings.ais = vec![wheelai_core::Ai::new("openrouter")];
+        s.links[ai::Kind::OpenRouter.index()] = providers::Link::SigningIn
+    }),
+    ("guide-test", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Test)
+    }),
+    ("guide-test-failed", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Test);
+        let busy = ai::Why::Busy.say("OpenRouter is busy. Try again soon.");
+        s.set_tested(ai::Kind::OpenRouter, Some(connect::Tested::Failed(busy)))
+    }),
+    ("guide-rewrite", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Rewrite)
+    }),
+    ("guide-done", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Done)
+    }),
     // The first run with Codex installed but signed out.
     ("start-found", |s| {
         new_here(s, Tab::Home);
         s.links[ai::Kind::Codex.index()] =
             providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Codex"))
+    }),
+    // Setup's sign-in to ChatGPT.
+    ("guide-chatgpt", |s| {
+        new_here(s, Tab::Home);
+        guide::preview(s, guide::Step::Connect);
+        s.settings.ais = vec![wheelai_core::Ai::new("chatgpt")];
+        s.links[ai::Kind::ChatGpt.index()] = providers::Link::SigningIn
+    }),
+    // ChatGPT waiting for the browser, above Codex.
+    ("chatgpt", |s| {
+        s.tab = Tab::Ai;
+        s.settings.ais = ["chatgpt", "codex", "openrouter"]
+            .map(wheelai_core::Ai::new)
+            .into();
+        s.links[ai::Kind::ChatGpt.index()] = providers::Link::SigningIn;
+        #[cfg(debug_assertions)]
+        providers::preview(s)
     }),
     // The AI page with nothing on the list, and Codex found signed out.
     ("ai-empty", |s| {
@@ -115,7 +170,6 @@ pub const SCENES: &[Scene] = &[
             detail: String::new(),
             cost: 0,
             efforts: vec![],
-            fast: false,
         };
         s.links[ai::Kind::AnthropicSignIn.index()] =
             providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Anthropic"));
@@ -127,14 +181,14 @@ pub const SCENES: &[Scene] = &[
         #[cfg(debug_assertions)]
         providers::preview(s)
     }),
-    // The Anthropic sign-in with no `ant` app installed yet.
+    // The Anthropic sign-in with no `ant` CLI installed yet.
     ("anthropic-install", |s| {
         s.tab = Tab::Ai;
         s.settings.ais = ["codex", "anthropic-signin"]
             .map(wheelai_core::Ai::new)
             .into();
         s.links[ai::Kind::AnthropicSignIn.index()] =
-            providers::Link::Failed(ai::Why::Missing.say("Install the ant app"));
+            providers::Link::Failed(ai::Why::Missing.say("Install the ant CLI"));
         #[cfg(debug_assertions)]
         providers::preview(s)
     }),

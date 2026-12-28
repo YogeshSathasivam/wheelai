@@ -1,5 +1,6 @@
 //! The AIs that run actions: linking them, choosing a model for each and the order they run in.
 use super::*;
+use crate::connect::Ticket;
 use crate::reorder::{self, List};
 use crate::ui::*;
 use ai::{Account, Billing, Door, Fault, Kind, Model, Why};
@@ -22,7 +23,7 @@ pub struct KeyEntry {
     pub address: TextEdit,
     pub model: TextEdit,
     /// The check under way, if any: a box opened since is told apart from the one it began in.
-    pub check: Option<Arc<()>>,
+    pub check: Option<Arc<Ticket>>,
     pub error: Option<&'static str>,
 }
 /// About one AI row with its hairline, for a row whose height hasn't been measured yet.
@@ -54,8 +55,15 @@ impl State {
     }
     /// Reads where this AI stands. One that's ready stays usable while it's read again.
     pub fn refresh(&mut self, kind: Kind) {
+        // It's read once its sign-in ends.
+        if matches!(self.link(kind), Link::SigningIn) {
+            return self.looked(kind);
+        }
         if !matches!(self.link(kind), Link::Ready(_)) {
             self.links[kind.index()] = Link::Checking;
+        }
+        if kind == Kind::OpenRouter {
+            self.free_read = ai::now()
         }
         let h = self.handle();
         std::thread::spawn(move || {
@@ -65,28 +73,11 @@ impl State {
             };
             h.update(move |s, tx| {
                 tx.animated();
-                s.links[kind.index()] = link;
-                s.looked(kind)
-            });
-        });
-    }
-    pub fn sign_in(&mut self, kind: Kind) {
-        self.links[kind.index()] = Link::SigningIn;
-        let h = self.handle();
-        std::thread::spawn(move || {
-            let browser = h.clone();
-            let open = move |url: String| {
-                browser.update(move |_, tx| {
-                    let _ = tx.open_url(&url);
-                })
-            };
-            let result = ai::sign_in(kind, &open, &AtomicBool::new(false));
-            h.update(move |s, tx| {
-                tx.animated();
-                if let Err(e) = result {
-                    s.status = e.words.into()
+                // A sign-in begun meanwhile speaks for it now.
+                if !matches!(s.link(kind), Link::SigningIn) {
+                    s.links[kind.index()] = link;
                 }
-                s.refresh(kind)
+                s.looked(kind)
             });
         });
     }
@@ -115,39 +106,52 @@ impl State {
             .or_else(|| ai::cheapest(&a.models))
             .cloned()
     }
-    /// The model as an action asks for it: with faster answers only when they're switched on.
-    fn asked(&self, kind: Kind) -> Option<Model> {
-        let mut model = self.model(kind)?;
-        model.fast &= kind == Kind::Codex && self.settings.fast_codex;
-        Some(model)
+    /// Whether WheelAI picks this AI's model: none was chosen, or the one that was isn't offered
+    /// any more, as when OpenRouter stops giving it away.
+    pub fn picks(&self, kind: Kind) -> bool {
+        let id = self.settings.model(kind.id());
+        match self.link(kind) {
+            Link::Ready(a) => !a.models.iter().any(|m| m.id == id),
+            _ => id.is_empty(),
+        }
     }
-    /// Whether Codex is on the list with a model that offers faster answers.
-    pub fn can_hurry(&self) -> bool {
-        self.listed().contains(&Kind::Codex) && self.model(Kind::Codex).is_some_and(|m| m.fast)
+    /// Whether the free models were read over a day ago, by the clock on the wall: the computer
+    /// may have slept.
+    pub fn free_due(&self, now: u64) -> bool {
+        let kind = Kind::OpenRouter;
+        self.listed().contains(&kind)
+            && matches!(self.link(kind), Link::Ready(_))
+            && now.abs_diff(self.free_read) >= ai::DAY
     }
     /// What an action costs with this AI's model.
     pub fn billing(&self, kind: Kind) -> Billing {
-        kind.billing(&self.model(kind).map(|m| m.id).unwrap_or_default())
+        kind.billing()
     }
     /// Whether this AI is out of usage, or resting after a limit or a busy reply.
     pub fn tired(&self, kind: Kind) -> bool {
         self.resting[kind.index()].is_some_and(|t| t > Instant::now())
             || matches!(self.link(kind), Link::Ready(a) if a.usage.is_some_and(|u| u.spent()))
     }
-    /// Who runs an action, in order: the list's order, free ones first when asked. Tired AIs
-    /// are skipped while another can run it, and tried last when none can.
-    pub fn route(&self) -> ai::Check<Vec<(Kind, Model)>> {
-        let mut kinds = self.listed();
-        let Some(&first) = kinds.first() else {
-            return Err(Why::NoModel.say("Add an AI on the AI page"));
-        };
+    /// `kinds` in the order they're tried while all is well: as given, or with the free ones
+    /// first when free options go first.
+    pub fn in_turn(&self, mut kinds: Vec<Kind>) -> Vec<Kind> {
         if self.settings.free_first {
             kinds.sort_by_key(|k| self.billing(*k).rank());
         }
+        kinds
+    }
+    /// Who runs an action, in order: the list's order, free ones first when asked. Tired AIs
+    /// are skipped while another can run it, and tried last when none can.
+    pub fn route(&self) -> ai::Check<Vec<(Kind, Model)>> {
+        let kinds = self.listed();
+        let Some(&first) = kinds.first() else {
+            return Err(Why::NoModel.say("Add an AI on the AI page"));
+        };
+        let mut kinds = self.in_turn(kinds);
         kinds.sort_by_key(|k| self.tired(*k));
         let mut route: Vec<_> = kinds
             .into_iter()
-            .filter_map(|k| self.asked(k).map(|m| (k, m)))
+            .filter_map(|k| self.model(k).map(|m| (k, m)))
             .collect();
         if route.iter().any(|(k, _)| !self.tired(*k)) {
             route.retain(|(k, _)| !self.tired(*k))
@@ -163,11 +167,7 @@ impl State {
     /// The AI that runs actions while all is well: the first on the list, or the first free one
     /// when free options go first.
     pub fn preferred(&self) -> Option<Kind> {
-        let mut kinds = self.listed();
-        if self.settings.free_first {
-            kinds.sort_by_key(|k| self.billing(*k).rank());
-        }
-        kinds.first().copied()
+        self.in_turn(self.listed()).first().copied()
     }
     /// After an AI didn't take an action: a limit or empty credit rests it ten minutes, and a
     /// busy or unreachable one a minute, so the others go first. Unless it was only busy, its
@@ -189,20 +189,31 @@ impl State {
         let Link::Ready(a) = self.link(kind) else {
             return;
         };
+        let auto = self.picks(kind);
         let current = self.settings.model(kind.id()).to_string();
+        // OpenRouter's are all free, so what each costs goes without saying.
+        let free = kind == Kind::OpenRouter;
+        let first = if free {
+            "Auto: always a free model"
+        } else {
+            "Cheapest available"
+        };
         let mut menu = PopupMenu::new()
-            .item(PopupItem::new("*cheapest", "Cheapest available").checked(current.is_empty()))
+            .item(PopupItem::new("*cheapest", first).checked(auto))
             .separator();
         for m in &a.models {
-            menu = menu.item(
-                PopupItem::new(m.id.clone(), format!("{} · {}", m.name, cost_word(m.cost)))
-                    .checked(m.id == current),
-            )
+            let name = if free {
+                m.name.clone()
+            } else {
+                format!("{} · {}", m.name, cost_word(m.cost))
+            };
+            menu = menu.item(PopupItem::new(m.id.clone(), name).checked(!auto && m.id == current))
         }
         let anchor = format!("model-{}", kind.id());
         tx.popup_menu(menu, anchor, move |s: &mut State, picked, _| {
             let Some(id) = picked else { return };
             let id = if id == "*cheapest" { "" } else { id }.to_string();
+            s.set_tested(kind, None);
             s.change(|p| {
                 if let Some(a) = p.ais.iter_mut().find(|a| a.id == kind.id()) {
                     a.model = id
@@ -230,28 +241,11 @@ impl State {
             }
         }
     }
-    /// Takes an AI off the list, and deletes its key if WheelAI saved one.
-    pub fn remove_ai(&mut self, kind: Kind) {
-        let mut p = self.settings.clone();
-        p.ais.retain(|a| a.id != kind.id());
-        // Still on the list, it keeps its key.
-        if let Err(e) = self.commit(p) {
-            self.status = e.into();
-            return;
-        }
-        self.status = "Saved".into();
-        if kind.door() != Door::App {
-            if let Err(e) = ai::forget(kind) {
-                self.status = e.words.into()
-            }
-            self.links[kind.index()] = Link::Checking;
-            if self.key.kind == Some(kind) {
-                self.key = KeyEntry::default()
-            }
-        }
-    }
     /// Opens the key field under this AI.
     pub fn ask_key(&mut self, kind: Kind) {
+        if self.key.kind == Some(kind) {
+            return;
+        }
         self.key = KeyEntry {
             kind: Some(kind),
             ..KeyEntry::default()
@@ -276,13 +270,13 @@ impl State {
         let key = self.key.input.take_secret();
         let address = self.key.address.text.clone();
         let model = self.key.model.text.clone();
-        let mine = Arc::new(());
+        let mine = self.begin(kind);
         self.key.check = Some(mine.clone());
         self.key.error = None;
         let h = self.handle();
         std::thread::spawn(move || {
-            let result = key
-                .expose_secret(|k| ai::add_key(kind, k, &address, &model, &AtomicBool::new(false)));
+            let result =
+                key.expose_secret(|k| ai::add_key(kind, k, &address, &model, &mine.cancel));
             drop(key);
             h.update(move |s, tx| {
                 tx.animated();
@@ -292,20 +286,23 @@ impl State {
     }
     /// The provider has answered about `kind`'s key. The box is only touched if it's still the
     /// one this check began in: another AI's may be open by now.
-    pub(crate) fn key_checked(&mut self, kind: Kind, mine: &Arc<()>, result: ai::Check<Account>) {
+    pub(crate) fn key_checked(
+        &mut self,
+        kind: Kind,
+        mine: &Arc<Ticket>,
+        result: ai::Check<Account>,
+    ) {
+        let counts = self.ended(kind, mine, result.is_ok());
         let open = self
             .key
             .check
             .as_ref()
             .is_some_and(|c| Arc::ptr_eq(c, mine));
         match result {
-            // Taken off the list meanwhile, it keeps no key.
-            Ok(_) if !self.listed().contains(&kind) => {
-                if let Err(e) = ai::forget(kind) {
-                    self.status = e.words.into()
-                }
-            }
+            // Taken off the list or cancelled meanwhile, it kept no key.
+            Ok(_) if !counts => {}
             Ok(a) => {
+                self.set_tested(kind, None);
                 self.links[kind.index()] = Link::Ready(a);
                 if open {
                     self.key = KeyEntry::default()
@@ -401,7 +398,6 @@ pub fn preview(s: &mut State) {
         detail: String::new(),
         cost,
         efforts: vec![],
-        fast: false,
     };
     for kind in Kind::ALL {
         // A scene may have set an AI already; the startup refresh keeps it.
@@ -413,16 +409,15 @@ pub fn preview(s: &mut State) {
                 label: "ChatGPT Plus".into(),
                 models: vec![
                     model("gpt-6.3-astra", "GPT-6.3-Astra", 3),
-                    Model {
-                        fast: true,
-                        ..model("gpt-6-luna", "GPT-6-Luna", 0)
-                    },
+                    model("gpt-6-luna", "GPT-6-Luna", 0),
                 ],
                 usage: Some(ai::Usage {
                     used: 66,
                     resets_at: None,
+                    window: Some(10_080),
                 }),
             }),
+            Kind::ChatGpt => Link::Failed(Why::SignedOut.say("Sign in to ChatGPT")),
             Kind::Copilot => Link::Failed(Why::SignedOut.say("Sign in to Copilot")),
             Kind::Antigravity => Link::Failed(Why::Missing.say("Install the Antigravity CLI")),
             Kind::OpenRouter => Link::Ready(Account {
@@ -431,6 +426,7 @@ pub fn preview(s: &mut State) {
                 usage: Some(ai::Usage {
                     used: 16,
                     resets_at: None,
+                    window: Some(1_440),
                 }),
             }),
             _ => Link::Failed(Why::NoKey.say("Add your key")),

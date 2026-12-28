@@ -190,13 +190,13 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
             .as_str()
             .and_then(|u| u.trim_end_matches('x').parse().ok())
             .unwrap_or(1.);
-        let price = match meta["copilotPriceCategory"].as_str() {
+        let category = match meta["copilotPriceCategory"].as_str() {
             Some("low") => 0,
             Some("medium") => 1,
             Some("high") => 2,
             Some("very_high") => 3,
             _ if id == "auto" => 1,
-            _ => cost(id),
+            _ => level(price(id)),
         };
         let (name, detail) = if id == "auto" {
             (
@@ -213,14 +213,18 @@ fn catalog(reply: &Value, login: String) -> Check<Account> {
             id: id.into(),
             name,
             detail,
-            cost: if multiplier > 1. { 3 } else { price },
+            cost: if multiplier > 1. { 3 } else { category },
             efforts: vec![],
-            fast: false,
         })
     }
     if models.is_empty() {
         return Err(Why::Broken.say("No Copilot models available"));
     }
+    // Copilot's categories are broad, so its published prices order the models within one.
+    models.sort_by(|a, b| {
+        let by_price = price(&a.id).total_cmp(&price(&b.id));
+        a.cost.cmp(&b.cost).then(by_price)
+    });
     Ok(Account {
         label: login,
         models,
@@ -286,14 +290,23 @@ mod tests {
                 {"value": "auto", "name": "Auto"},
                 {"value": "claude-opus-5.5", "name": "Claude Opus 5.5", "description": "Powerful", "_meta": {"copilotUsage": "15x", "copilotPriceCategory": "high"}},
                 {"value": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "_meta": {"copilotUsage": "1x", "copilotPriceCategory": "low"}},
+                {"value": "mai-code-2-flash", "name": "MAI Code 2 Flash", "_meta": {"copilotUsage": "1x", "copilotPriceCategory": "low"}},
                 {"value": "gpt-6-luna", "name": "GPT-6 Luna", "_meta": {"copilotUsage": "1x", "copilotPriceCategory": "low"}}
             ]}
         ]}});
         let a = catalog(&reply, "octo".into()).unwrap();
-        assert_eq!(a.models.len(), 4);
-        assert_eq!((a.models[0].id.as_str(), a.models[0].cost), ("auto", 1));
-        assert_eq!(a.models[1].cost, 3);
-        assert_eq!(cheapest(&a.models).unwrap().id, "gpt-6-luna");
+        let costs: Vec<_> = a.models.iter().map(|m| (m.id.as_str(), m.cost)).collect();
+        assert_eq!(
+            costs,
+            [
+                ("mai-code-2-flash", 0),
+                ("gpt-6-luna", 0),
+                ("gpt-6.1-terra", 0),
+                ("auto", 1),
+                ("claude-opus-5.5", 3)
+            ]
+        );
+        assert_eq!(cheapest(&a.models).unwrap().id, "mai-code-2-flash");
         // Copilot Free can offer only Auto; it must still be usable.
         let free = json!({"result": {"configOptions": [
             {"id": "model", "options": [{"value": "auto", "name": "Auto"}]}
