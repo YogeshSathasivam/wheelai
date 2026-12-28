@@ -134,16 +134,22 @@ impl State {
         self.resting[kind.index()].is_some_and(|t| t > Instant::now())
             || matches!(self.link(kind), Link::Ready(a) if a.usage.is_some_and(|u| u.spent()))
     }
-    /// Who runs an action, in order: the list's order, free ones first when asked. Tired AIs
-    /// are skipped while another can run it, and tried last when none can.
-    pub fn route(&self) -> ai::Check<Vec<(Kind, Model)>> {
-        let mut kinds = self.listed();
-        let Some(&first) = kinds.first() else {
-            return Err(Why::NoModel.say("Add an AI on the AI page"));
-        };
+    /// `kinds` in the order they're tried while all is well: as given, or with the free ones
+    /// first when free options go first.
+    pub fn in_turn(&self, mut kinds: Vec<Kind>) -> Vec<Kind> {
         if self.settings.free_first {
             kinds.sort_by_key(|k| self.billing(*k).rank());
         }
+        kinds
+    }
+    /// Who runs an action, in order: the list's order, free ones first when asked. Tired AIs
+    /// are skipped while another can run it, and tried last when none can.
+    pub fn route(&self) -> ai::Check<Vec<(Kind, Model)>> {
+        let kinds = self.listed();
+        let Some(&first) = kinds.first() else {
+            return Err(Why::NoModel.say("Add an AI on the AI page"));
+        };
+        let mut kinds = self.in_turn(kinds);
         kinds.sort_by_key(|k| self.tired(*k));
         let mut route: Vec<_> = kinds
             .into_iter()
@@ -163,11 +169,7 @@ impl State {
     /// The AI that runs actions while all is well: the first on the list, or the first free one
     /// when free options go first.
     pub fn preferred(&self) -> Option<Kind> {
-        let mut kinds = self.listed();
-        if self.settings.free_first {
-            kinds.sort_by_key(|k| self.billing(*k).rank());
-        }
-        kinds.first().copied()
+        self.in_turn(self.listed()).first().copied()
     }
     /// After an AI didn't take an action: a limit or empty credit rests it ten minutes, and a
     /// busy or unreachable one a minute, so the others go first. Unless it was only busy, its

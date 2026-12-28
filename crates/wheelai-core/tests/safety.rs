@@ -245,6 +245,29 @@ fn an_update_keeps_the_ais() {
     let back = Preferences::load(&file).unwrap();
     assert_eq!((back.ais, back.find_ais), (p.ais, false));
 }
+/// Free options go first for everyone: files from when it was off, and left out, turn it on. Off
+/// is written down from then on, so it stays off.
+#[test]
+fn free_options_go_first_until_switched_off() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("prefs");
+    let mut p = Preferences::default();
+    assert!(p.free_first);
+    p.save(&file).unwrap();
+    let old = std::fs::read_to_string(&file).unwrap();
+    assert!(!old.contains("free_first"));
+    assert!(Preferences::load(&file).unwrap().free_first);
+    // As the versions before wrote it when it was on.
+    let on = old.replacen('{', r#"{"free_first": true,"#, 1);
+    std::fs::write(&file, on).unwrap();
+    assert!(Preferences::load(&file).unwrap().free_first);
+    p.free_first = false;
+    for _ in 0..2 {
+        p.save(&file).unwrap();
+        p = Preferences::load(&file).unwrap();
+        assert!(!p.free_first);
+    }
+}
 #[test]
 fn personality() {
     let mut p = Preferences::default();

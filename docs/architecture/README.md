@@ -29,7 +29,9 @@ wheelai ──► wheelai-core       preferences, actions, edit transactions, us
 3. **Rewrite.** `wheelai-ai` sends only the selected text and the action's instruction to
    the first AI in the person's list (`Preferences::ais`), and moves down the list when one is
    missing, signed out, out of usage or offline. **Use free options first** (`free_first`) puts
-   plans and free AIs ahead of paid keys without changing the saved order. An AI that hits a
+   plans and free AIs ahead of paid keys without changing the saved order. It's on by default:
+   a file without it means on, which also switched it on once for files from when off was the
+   default, and off is written as `false`. An AI that hits a
    limit rests ten minutes, and a busy or unreachable one a minute (`State::rest`); `route`
    tries resting or spent AIs last, so the next action goes straight to one that can run it.
    Only one AI ever gets the text at a time. When a backup answers, the done capsule names it

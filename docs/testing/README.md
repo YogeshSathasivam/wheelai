@@ -177,6 +177,9 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   then the AIs you're signed in to are on the AI page, free ones first, and one that's signed out
   shows **Sign in…** there. Home's setup offers only **Add AI**, and with none found names no AI. Remove them all and restart: the list stays empty. **Check this computer**
   finds them again. Update or reinstall with AIs on the list: they, their order and models stay.
+- **Free options first.** Take `free_first` out of `preferences.json` and open WheelAI: **Use free
+  options first** is on. With a paid key at the top of the list and a free AI below it, the free one
+  reads **Runs actions** and the paid one **Backup**. Switch it off and restart: it stays off.
 - **Quitting is quick.** Open the wheel, which starts Copilot or Antigravity, and quit from the menu
   within a second: WheelAI is gone within about a second, and so is the AI app soon after.
 - **Two keys at once.** Save a key for one AI and, while it's checked, open another's key box and

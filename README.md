@@ -57,7 +57,7 @@ subscription.
 - **Choose your AIs and models.** List the AIs you have in the order to try them (drag a row by its
   handle, or use the arrow keys), each with the cheapest model by default. When the first is
   offline, signed out, busy or out of usage, the next one runs the action. **Use free options
-  first** tries plans and free AIs before paid ones.
+  first**, on unless you switch it off, tries plans and free AIs before paid ones.
 - **Insights.** See the time WheelAI saved you, how many actions ran and words it rewrote, your
   streak, which actions and AIs you use most and how you start them, what kind of text you
   rewrite (AI prompts, messages, emails, documents, code) and which apps you use it in, over 7

@@ -100,8 +100,10 @@ pub struct Preferences {
     /// the file when it's done, so files from before it never start it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub find_ais: bool,
-    /// Try the free AIs in the list before the ones that charge per use.
-    #[serde(default, skip_serializing_if = "is_false")]
+    /// Try the free AIs in the list before the ones that charge per use. Left out of the file
+    /// while on. It was off, and left out while off, before December 2026, so those files turn
+    /// it on, once: switching it off is written down and stays.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub free_first: bool,
     /// Ask Codex for its faster answers, which use more of the ChatGPT plan.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -250,7 +252,7 @@ impl Default for Preferences {
             login: true,
             ais: vec![],
             find_ais: true,
-            free_first: false,
+            free_first: true,
             fast_codex: false,
             provider: None,
             codex_model: None,

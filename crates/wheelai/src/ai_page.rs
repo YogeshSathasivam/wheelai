@@ -125,8 +125,8 @@ fn model_button(s: &State, p: Paint, kind: Kind) -> El {
 }
 /// An AI on the list, with how to fix it when it can't run actions. What opens under the row
 /// lines up with its name, past the drag handle when there is one.
-fn provider(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
-    let row = provider_row(s, p, kind, at, of);
+fn provider(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn: usize) -> El {
+    let row = provider_row(s, p, kind, (at, of), turn);
     let under = if s.key.kind == Some(kind) {
         key_entry(s, p, kind)
     } else if let Link::Failed(e) = s.link(kind) {
@@ -164,7 +164,16 @@ fn grip(p: Paint, kind: Kind, at: usize, of: usize) -> El {
         move |s, up| s.move_ai(kind, up),
     )
 }
-fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
+/// What an AI does now, from whether it runs actions and its turn: 0 goes first.
+fn place(runs: bool, turn: usize) -> String {
+    match (runs, turn) {
+        (true, 0) => "Runs actions".to_string(),
+        (true, _) => "Standing in".to_string(),
+        (false, 0) => "First choice".to_string(),
+        (false, _) => format!("Backup {turn}"),
+    }
+}
+fn provider_row(s: &State, p: Paint, kind: Kind, (at, of): (usize, usize), turn: usize) -> El {
     let (detail, trailing) = match s.link(kind) {
         Link::Checking => ("Connecting…".to_string(), spinner(p, 14.)),
         Link::SigningIn => (
@@ -205,12 +214,7 @@ fn provider_row(s: &State, p: Paint, kind: Kind, at: usize, of: usize) -> El {
         ),
     };
     let runs = s.route().ok().and_then(|r| r.first().map(|(k, _)| *k)) == Some(kind);
-    let place = match (runs, at) {
-        (true, 0) => "Runs actions".to_string(),
-        (true, _) => "Standing in".to_string(),
-        (false, 0) => "First choice".to_string(),
-        (false, _) => format!("Backup {at}"),
-    };
+    let place = place(runs, turn);
     let remove = quiet_tool(p, &CLOSE, "Remove", move |s: &mut State| s.remove_ai(kind));
     row()
         .key(kind.id())
@@ -240,13 +244,16 @@ pub fn page(s: &State, p: Paint) -> Page {
         r.apply(&mut shown)
     }
     let of = shown.len();
+    // With free options first, a paid AI at the top of the list isn't the first to run.
+    let turns = s.in_turn(shown.clone());
     let rows: Vec<El> = shown
         .iter()
         .enumerate()
         .map(|(at, k)| {
             let kind = *k;
             // Measured for dragging past it; nothing drawn depends on it, so no view reruns.
-            let row = provider(s, p, kind, at, of).on_layout_tx(
+            let turn = turns.iter().position(|k| *k == kind).unwrap_or(at);
+            let row = provider(s, p, kind, (at, of), turn).on_layout_tx(
                 move |s: &mut State, [_, _, _, h], tx: &mut Tx| {
                     s.row_heights[kind.index()] = h;
                     tx.live_only()
@@ -311,4 +318,31 @@ pub fn page(s: &State, p: Paint) -> Page {
         )
         .child(group(p, "order", "", order))
         .children(crate::add_ai::section(s, p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai_tests::ready;
+    use crate::native_tests::scratch_state;
+    #[test]
+    fn a_free_ai_goes_before_a_paid_one_above_it() {
+        use Kind::{Anthropic, Codex, OpenRouter};
+        let (mut s, _dir) = scratch_state();
+        assert!(s.settings.free_first);
+        s.settings.ais = [Anthropic, Codex, OpenRouter]
+            .map(|k| wheelai_core::Ai::new(k.id()))
+            .into();
+        s.links[Anthropic.index()] = ready("claude-haiku-5-5", None);
+        s.links[Codex.index()] = ready("gpt-6-luna", None);
+        s.links[OpenRouter.index()] = ready("a/b:free", None);
+        // Free ones and plans keep the list's order between them.
+        assert_eq!(s.in_turn(s.listed()), [Codex, OpenRouter, Anthropic]);
+        assert_eq!(s.route().unwrap()[0].0, Codex);
+        assert_eq!(s.preferred(), Some(Codex));
+        assert_eq!(place(true, 0), "Runs actions");
+        assert_eq!(place(false, 2), "Backup 2");
+        s.settings.free_first = false;
+        assert_eq!(s.in_turn(s.listed()), [Anthropic, Codex, OpenRouter]);
+    }
 }
