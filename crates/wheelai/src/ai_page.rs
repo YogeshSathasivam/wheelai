@@ -105,10 +105,16 @@ fn usage(p: Paint, a: &Account) -> El {
 }
 fn model_button(s: &State, p: Paint, kind: Kind) -> El {
     let Some(m) = s.model(kind) else { return el() };
+    let auto = kind == Kind::OpenRouter && s.picks(kind);
+    let name = if auto {
+        "Auto (free)".to_string()
+    } else {
+        m.name.clone()
+    };
     row()
         .key(format!("model-{}", kind.id()))
         .role("button")
-        .label(format!("{} model: {}", kind.name(), m.name))
+        .label(format!("{} model: {name}", kind.name()))
         .focusable(true)
         .h(28.)
         .pl(10.)
@@ -118,9 +124,18 @@ fn model_button(s: &State, p: Paint, kind: Kind) -> El {
         .center_y()
         .hover_fill(p.t.control_track)
         .press_scale(0.97)
-        .help(format!("{} · {}", m.detail, cost_word(m.cost)))
+        .help(if auto {
+            format!(
+                "Now {}. Checked every day, so it's always a free one.",
+                m.name
+            )
+        } else if kind == Kind::OpenRouter {
+            "Free. If that changes, WheelAI moves to another free one.".to_string()
+        } else {
+            format!("{} · {}", m.detail, cost_word(m.cost))
+        })
         .on_press(move |s: &mut State, tx: &mut Tx| s.pick_model(kind, tx))
-        .child(text(m.name).font(MEDIUM).color(p.t.text).a11y_hidden())
+        .child(text(name).font(MEDIUM).color(p.t.text).a11y_hidden())
         .child(icon(&CHEVRON, 12.).color(p.t.text_secondary))
 }
 /// An AI on the list, with how to fix it when it can't run actions. What opens under the row

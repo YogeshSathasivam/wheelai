@@ -21,13 +21,16 @@ mod kind;
 mod net;
 mod openrouter;
 mod place;
+mod prices;
 mod session;
 #[cfg(windows)]
 mod win;
 pub use acp::shutdown;
+pub use api::free::DAY;
 use fault::UNREACHED;
 pub use fault::{CANCELLED, Fault, Why};
 pub use kind::{Ask, Billing, Door, Kind, Offer};
+use prices::{level, price};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use session::Session;
@@ -64,7 +67,7 @@ Markdown. Write < and & in the words as &lt; and &amp;.";
 /// Added to the instruction for the one more try a broken answer gets.
 const AGAIN: &str = "\n\nYour last answer lost or broke the tags. Return every tag of `text`.";
 
-/// A model the signed-in account may use, cheapest `cost` first.
+/// A model the signed-in account may use. Accounts list them cheapest first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub id: String,
@@ -167,26 +170,13 @@ pub fn prewarm(kind: Kind) {
         _ => {}
     }
 }
-/// The cheapest model, preferring the Luna family among equals, then the provider's own order.
+/// The cheapest model, which an AI uses until the person chooses another: a free one before any
+/// that's charged for, then the first of the lowest cost. Every AI lists its models by price
+/// (`prices`), so the first is the cheapest of its equals.
 pub fn cheapest(models: &[Model]) -> Option<&Model> {
     models
         .iter()
-        .enumerate()
-        .min_by_key(|(i, m)| (m.cost, !m.id.contains("luna"), *i))
-        .map(|(_, m)| m)
-}
-/// A cost estimate from the model's family name, for providers that publish no prices.
-fn cost(id: &str) -> u8 {
-    let has = |words: &[&str]| words.iter().any(|w| id.contains(w));
-    if has(&["luna", "mini", "nano", "flash", "haiku", "lite"]) {
-        0
-    } else if has(&["terra"]) {
-        1
-    } else if has(&["astra", "opus", "max"]) {
-        3
-    } else {
-        2
-    }
+        .min_by_key(|m| (!m.id.ends_with(":free"), m.cost))
 }
 /// A model id as providers spell them; anything else is refused before it reaches a command.
 fn model_id(id: &str) -> bool {
@@ -358,17 +348,15 @@ mod tests {
         );
     }
     #[test]
-    fn cheapest_prefers_low_cost_luna() {
+    fn cheapest_is_free_or_else_the_first_of_the_lowest_cost() {
         let list = [
             model("gpt-6.3-astra", 3),
             model("claude-haiku-5.5", 0),
             model("gpt-6-luna", 0),
-            model("gpt-5.6-luna", 0),
         ];
-        assert_eq!(cheapest(&list).unwrap().id, "gpt-6-luna");
-        assert_eq!(cost("gpt-6-luna"), 0);
-        assert_eq!(cost("gpt-6.1-terra"), 1);
-        assert_eq!(cost("gpt-6.2-sol"), 2);
+        assert_eq!(cheapest(&list).unwrap().id, "claude-haiku-5.5");
+        let list = [model("a/paid", 0), model("a/b:free", 0)];
+        assert_eq!(cheapest(&list).unwrap().id, "a/b:free");
         assert!(cheapest(&[]).is_none());
     }
     #[test]

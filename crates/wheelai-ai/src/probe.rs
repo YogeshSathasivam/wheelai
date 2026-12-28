@@ -93,3 +93,23 @@ fn live_probe() {
     }
     shutdown();
 }
+
+/// The model each connected AI would use by default, among those it offers. Sends no text.
+#[test]
+#[ignore = "Reads the models of the signed-in accounts"]
+fn live_defaults() {
+    let cancel = &AtomicBool::new(false);
+    thread::scope(|t| {
+        for kind in Kind::ALL {
+            t.spawn(move || match account(kind, cancel) {
+                Ok(a) => {
+                    let of = a.models.iter().map(|m| (m.id.as_str(), m.cost));
+                    let picked = cheapest(&a.models).map(|m| m.id.as_str());
+                    eprintln!("{kind:?}: {picked:?} of {:?}", of.collect::<Vec<_>>())
+                }
+                Err(e) => eprintln!("{kind:?}: {e}"),
+            });
+        }
+    });
+    shutdown();
+}

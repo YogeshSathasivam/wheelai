@@ -177,6 +177,11 @@ the bubble (`busy` to `update`), use its own window, `--window "WheelAI status"`
   then the AIs you're signed in to are on the AI page, free ones first, and one that's signed out
   shows **Sign in…** there. Home's setup offers only **Add AI**, and with none found names no AI. Remove them all and restart: the list stays empty. **Check this computer**
   finds them again. Update or reinstall with AIs on the list: they, their order and models stay.
+- **OpenRouter never charges.** `cargo test -p wheelai-ai live_openrouter -- --ignored --nocapture`
+  checks every offered model's price, then signs in and rewrites with each free model, one that's
+  gone and a paid one. It passes only if they answer and OpenRouter's own total hasn't moved. Run it
+  after any change to `api/free.rs`; it uses about nine free uses and leaves a key to delete at
+  OpenRouter.
 - **Free options first.** Take `free_first` out of `preferences.json` and open WheelAI: **Use free
   options first** is on. With a paid key at the top of the list and a free AI below it, the free one
   reads **Runs actions** and the paid one **Backup**. Switch it off and restart: it stays off.

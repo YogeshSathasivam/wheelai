@@ -178,3 +178,39 @@ fn a_key_check_leaves_another_ais_box_alone() {
     s.key_checked(OpenAi, &third, account());
     assert_eq!(s.key.kind, None);
 }
+/// The model someone chose can stop being free while WheelAI runs for weeks.
+#[test]
+fn a_chosen_model_that_stops_being_free_gives_way_to_auto() {
+    let free = ai::Kind::OpenRouter;
+    let (mut s, _dir) = scratch_state();
+    s.change(|p| {
+        p.ais = vec![wheelai_core::Ai::new(free.id())];
+        p.ais[0].model = "a/chosen:free".into()
+    });
+    let uses = |s: &State| s.route().unwrap()[0].1.id.clone();
+    let offers = |s: &mut State, ids: &[&str]| {
+        let mut link = ready(ids[0], None);
+        if let providers::Link::Ready(a) = &mut link {
+            let one = a.models[0].clone();
+            let named = |id: &&str| ai::Model {
+                id: id.to_string(),
+                ..one.clone()
+            };
+            a.models = ids.iter().map(named).collect()
+        }
+        s.links[free.index()] = link
+    };
+    offers(&mut s, &["a/first:free", "a/chosen:free"]);
+    assert_eq!((uses(&s).as_str(), s.picks(free)), ("a/chosen:free", false));
+    offers(&mut s, &["a/first:free", "a/other:free"]);
+    assert_eq!((uses(&s).as_str(), s.picks(free)), ("a/first:free", true));
+    // Free again, the choice comes back by itself.
+    offers(&mut s, &["a/first:free", "a/chosen:free"]);
+    assert_eq!(uses(&s), "a/chosen:free");
+    // The list is due once a day, and only for someone using it.
+    let now = ai::now();
+    s.free_read = now;
+    assert!(!s.free_due(now + ai::DAY - 1) && s.free_due(now + ai::DAY));
+    s.settings.ais.clear();
+    assert!(!s.free_due(now + ai::DAY));
+}

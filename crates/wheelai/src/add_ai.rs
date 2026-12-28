@@ -110,6 +110,14 @@ fn addable(s: &State, p: Paint, kind: Kind) -> El {
         Door::Account => "Sign in…",
         Door::Key => "Add key…",
     };
+    // With no AI yet, the free one that needs nothing installed and no key leads.
+    let lead = kind == Kind::OpenRouter && s.listed().is_empty();
+    let name = if lead {
+        format!("{} · Easiest free start", kind.name())
+    } else {
+        kind.name().to_string()
+    };
+    let start = move |s: &mut State| s.add_ai(kind);
     row()
         .key(format!("add-{}", kind.id()))
         .min_h(48.)
@@ -123,11 +131,15 @@ fn addable(s: &State, p: Paint, kind: Kind) -> El {
                 .gap(2.)
                 .grow(1.)
                 .shrink()
-                .child(label(p, kind.name()))
+                .child(label(p, name))
                 .child(note(p, kind.note()))
                 .help(format!("Your text goes to {}.", kind.company())),
         )
-        .child(button(p, add, move |s: &mut State| s.add_ai(kind)))
+        .child(if lead {
+            primary(p, add, start)
+        } else {
+            button(p, add, start)
+        })
 }
 /// Looks for AIs on this computer. It stays the same button while it looks: were it replaced, the
 /// focus it was clicked into would move on to the search box.

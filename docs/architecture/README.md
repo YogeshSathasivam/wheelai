@@ -153,7 +153,14 @@ address the user gives:
   Windows Credential Manager (`WheelAI/<id>`). Keys are never written to settings or logs.
 - `openrouter.rs` signs in with OpenRouter's PKCE flow: a random verifier and path, a one-time
   listener on `127.0.0.1` and `::1`, five minutes to finish in the browser, then the code is
-  exchanged for a key that goes to the key store.
+  exchanged for a key that goes to the key store. The sign-in page is asked to suggest a limit of
+  $0.01 for the key, the least it takes.
+- `api/free.rs` keeps OpenRouter free. It alone sends OpenRouter's requests: only `:free` models
+  whose every listed price is zero, with `provider.max_price` zero and web search off. The list is
+  read at launch, every day (`State::free_due`) and before an action when it's over a day old. If
+  the models asked for are gone or busy, it's read again and up to three others are asked, once. An
+  answer that reports a cost ends the use of OpenRouter until the next sign-in or launch.
+  OpenRouter refuses a whole request over one plugin it can't read, so only `web` is turned off.
 - `place.rs` checks and keeps those addresses: `https://` only, with no name, password, query,
   fragment or dot segments; Azure only at `*.openai.azure.com`, `*.services.ai.azure.com` or
   `*.cognitiveservices.azure.com` (sent to its `/openai/v1` API with an `api-key` header);
@@ -162,7 +169,12 @@ address the user gives:
   deletes the old address first and saves the new one last, so a failure in between never leaves
   the old key with the new address.
 - `api/catalog.rs` lists models: only those that can answer in JSON, cheapest first, and on
-  OpenRouter the free ones first. Cloudflare uses a fixed list of Workers AI models that support
+  OpenRouter only the free ones, tiny ones last. A chosen one that stops being free gives way to
+  Auto (`State::picks`). With no model chosen, `cheapest` takes a free one before any
+  that's charged for, then the lowest price. Only OpenRouter sends prices, so `prices.rs` keeps
+  the ones makers publish, and guesses high for a model it doesn't know, so one with a known price
+  goes first. Codex, Copilot and Antigravity use it too: Copilot's own low-to-high categories come
+  before it, and Antigravity's default leads among equals. Cloudflare uses a fixed list of Workers AI models that support
   JSON mode, narrowed to those its model search returns. Azure uses the deployment the user named,
   and **Other** the model the user named or the service's own list.
 - `api.rs` reads the account (OpenRouter's free uses left, "Key ending 1234", or "Signed in
@@ -187,6 +199,8 @@ owner's decision, no more providers are planned beyond the Anthropic sign-in, ad
   (`model_instructions_file`) was tried too: the middle answer took 2.9 s instead of 4.8 s over
   eight rewrites, but Fix grammar then left two sentences joined by a comma every time, so
   Codex keeps its own.
+- **Sign in with ChatGPT:** OpenAI's sign-in for open-source apps refused a ChatGPT Free account
+  ("You can't continue with this workspace and plan"). Paid plans haven't been tested.
 - **ChatGPT Free through Codex:** should work like any ChatGPT plan, but hasn't been tested with
   a Free account.
 - **A stronger cage for the apps:** on Windows, see
@@ -355,6 +369,8 @@ ticks here too; `track_first_run` notices it on the next tick and Orbit cheers f
 seconds. **Skip for now** or **Done** ends it.
 The AI step has one button, **Add AI**, which opens the AI page: signing in happens there, and an AI
 is named only when it's in use or was found on this computer.
+
+The AI page marks OpenRouter **Easiest free start** while the list is empty.
 
 Someone new has an empty list, and `Preferences::find_ais` is on. At launch `State::find_ais`
 then asks every AI for its account once: the signed AI apps, and the keys WheelAI saved. No

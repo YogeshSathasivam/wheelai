@@ -181,11 +181,12 @@ impl Kind {
             _ => Offer::PerUse,
         }
     }
-    /// What an action costs with `model`.
-    pub fn billing(self, model: &str) -> Billing {
+    /// What an action costs.
+    pub fn billing(self) -> Billing {
         match self {
             Kind::Codex | Kind::Copilot | Kind::Antigravity => Billing::Plan,
-            Kind::OpenRouter if model.ends_with(":free") => Billing::Free,
+            // Only its free models are used (`api/free.rs`).
+            Kind::OpenRouter => Billing::Free,
             Kind::Groq | Kind::Gemini | Kind::Cloudflare => Billing::Mixed,
             _ => Billing::PerUse,
         }
@@ -249,7 +250,7 @@ impl Kind {
                 "Uses the Antigravity app and your Google account, including its free weekly allowance. Unless you turn off Enable Telemetry in Antigravity, Google may use your text to improve its models."
             }
             Kind::OpenRouter => {
-                "Free models with a free account, or hundreds of paid ones. Your OpenRouter privacy settings apply."
+                "Free models with a free account. WheelAI never uses its paid ones. Your OpenRouter privacy settings apply."
             }
             Kind::Groq => {
                 "Very fast, with a free daily allowance. Groq doesn't train on your text."
@@ -297,10 +298,7 @@ mod tests {
     #[test]
     fn the_anthropic_sign_in_is_an_app_billed_per_use() {
         let k = Kind::AnthropicSignIn;
-        assert_eq!(
-            (k.door(), k.billing("claude-haiku-5-5")),
-            (Door::App, Billing::PerUse)
-        );
+        assert_eq!((k.door(), k.billing()), (Door::App, Billing::PerUse));
         assert_eq!(k.company(), Kind::Anthropic.company());
         assert!(k.key_page().is_none() && k.ask().is_none());
         assert_eq!(k.offered(), cfg!(target_os = "macos"));

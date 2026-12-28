@@ -9,16 +9,14 @@
 //! or history. The answer is checked by [`crate::rewrite`] like any other. Provider errors become
 //! short, fixed messages; nothing the provider says reaches the screen or a log.
 mod catalog;
+pub(crate) mod free;
 
 use crate::place::{self, Place};
-use crate::{Account, Check, Fault, Kind, Model, Usage, Why, ant, cost, keys, net, reply};
+use crate::prices::{level, price};
+use crate::{Account, Check, Fault, Kind, Model, Usage, Why, ant, keys, net, reply};
 use catalog::{models, strict};
 use serde_json::{Value, json};
-use std::sync::{Mutex, atomic::AtomicBool};
-
-/// OpenRouter's free models, from the last time its list was read: a free model that's busy
-/// hands the action to another free one, so the request stays free.
-static FREE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+use std::sync::atomic::AtomicBool;
 
 /// What the user reads when this AI can't run an action. Fixed per AI, so no provider text is
 /// ever shown.
@@ -278,6 +276,7 @@ fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
     };
     let mut usage = None;
     if kind == Kind::OpenRouter {
+        free::allowed()?;
         let info = call(c, "/key", None, LIST, cancel)?;
         let d = &info["data"];
         label = "Signed in".into();
@@ -323,25 +322,25 @@ fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
             id: id.clone(),
             name: id.clone(),
             detail: String::new(),
-            cost: cost(id),
+            cost: level(price(id)),
             efforts: vec![],
             fast: false,
         }],
         None => models(wire(kind), &list),
     };
-    if models.is_empty() {
-        return Err(w.failed);
-    }
     if kind == Kind::OpenRouter {
-        let free = models.iter().filter(|m| m.id.ends_with(":free"));
-        if let Ok(mut f) = FREE.lock() {
-            *f = free.map(|m| m.id.clone()).collect()
+        free::remember(models.iter().map(|m| m.id.clone()).collect());
+        if models.is_empty() {
+            return Err(free::NONE_FREE);
         }
         // The free uses come back at midnight UTC.
         if let Some(u) = usage.as_mut() {
             let now = crate::now();
-            u.resets_at = Some(now - now % 86_400 + 86_400)
+            u.resets_at = Some(now - now % free::DAY + free::DAY)
         }
+    }
+    if models.is_empty() {
+        return Err(w.failed);
     }
     Ok(Account {
         label,
@@ -409,17 +408,6 @@ fn schema() -> Value {
         "additionalProperties": false
     })
 }
-/// A free OpenRouter model and up to two other free ones to try if it's busy. A paid model gets
-/// none, so a request never moves to a different price.
-fn fallbacks(model: &str, free: &[String]) -> Vec<String> {
-    if !model.ends_with(":free") {
-        return vec![];
-    }
-    let others = free.iter().filter(|m| *m != model && m.ends_with(":free"));
-    std::iter::once(model.to_string())
-        .chain(others.take(2).cloned())
-        .collect()
-}
 /// The request body for this AI.
 fn body(kind: Kind, model: &str, rules: &str, task: &str) -> Value {
     let kind = wire(kind);
@@ -461,15 +449,6 @@ fn body(kind: Kind, model: &str, rules: &str, task: &str) -> Value {
         Kind::OpenAi => b["store"] = json!(false),
         // Thinking is on by default and only slows a rewrite down.
         Kind::DeepSeek => b["thinking"] = json!({"type": "disabled"}),
-        // A provider that would ignore the strict answer format is skipped, not used.
-        Kind::OpenRouter => {
-            b["provider"] = json!({"require_parameters": true});
-            let free = FREE.lock().map(|f| f.clone()).unwrap_or_default();
-            let models = fallbacks(model, &free);
-            if models.len() > 1 {
-                b["models"] = json!(models)
-            }
-        }
         _ => {}
     }
     b
@@ -524,14 +503,35 @@ pub fn rewrite(
     text: &str,
     cancel: &AtomicBool,
 ) -> Check<String> {
+    rewrite_with(
+        &Client::saved(kind, cancel)?,
+        model,
+        rules,
+        instruction,
+        text,
+        cancel,
+    )
+}
+fn rewrite_with(
+    c: &Client,
+    model: &str,
+    rules: &str,
+    instruction: &str,
+    text: &str,
+    cancel: &AtomicBool,
+) -> Check<String> {
+    let kind = c.kind;
     let w = words(kind);
-    let c = Client::saved(kind, cancel)?;
     let task = json!({"instruction": instruction, "text": text}).to_string();
-    let body = body(kind, &model_for(&c, model), rules, &task);
+    let body = body(kind, &model_for(c, model), rules, &task);
     let mut tries = if kind == Kind::DeepSeek { 2 } else { 1 };
     loop {
         tries -= 1;
-        let r = call(&c, path(kind), Some(&body), RUN, cancel)?;
+        // OpenRouter goes through `free` alone, which lets nothing cost anything.
+        let r = match kind {
+            Kind::OpenRouter => free::ask(c, model, &body, RUN, cancel)?,
+            _ => call(c, path(kind), Some(&body), RUN, cancel)?,
+        };
         match answer(kind, &r) {
             Some(a) if a.trim().is_empty() && tries > 0 => continue,
             a => return reply(&a.ok_or(w.failed)?),
@@ -622,8 +622,6 @@ mod tests {
         assert!(b.get("tools").is_none());
         let b = body(Kind::Groq, "llama-4-scout", RULES, "{}");
         assert_eq!(b["response_format"]["type"], "json_object");
-        let b = body(Kind::OpenRouter, "a/b:free", RULES, "{}");
-        assert_eq!(b["provider"]["require_parameters"], true);
         let b = body(Kind::Anthropic, "claude-haiku-5-5", RULES, "{}");
         assert_eq!(b["output_config"]["format"]["type"], "json_schema");
         assert_eq!(b["system"], RULES);
@@ -638,15 +636,6 @@ mod tests {
         assert_eq!(b["text"]["format"]["strict"], true);
         assert!(b.get("tools").is_none() && b.get("messages").is_none());
         assert_eq!(path(Kind::Xai), "/responses");
-    }
-    #[test]
-    fn free_models_fall_back_to_free_ones() {
-        let free: Vec<String> = ["a:free", "b:free", "c:free", "d:free"]
-            .map(Into::into)
-            .into();
-        assert_eq!(fallbacks("b:free", &free), ["b:free", "a:free", "c:free"]);
-        assert!(fallbacks("paid/model", &free).is_empty());
-        assert_eq!(fallbacks("x:free", &[]), ["x:free"]);
     }
     #[test]
     fn rate_limits_pass_or_last() {
@@ -712,6 +701,85 @@ mod tests {
         assert_eq!(
             body(Kind::Cloudflare, "@x", RULES, "{}")["response_format"]["type"],
             "json_object"
+        );
+    }
+    /// OpenRouter's lists are public, so this needs no account. Each model WheelAI would offer is
+    /// looked up again on its own, where every provider that runs it says its price.
+    #[test]
+    #[ignore = "Reads OpenRouter's lists from the internet"]
+    fn live_openrouter_offers_only_free_models() {
+        let get = |path: &str| -> Value {
+            let url = format!("https://openrouter.ai/api/v1{path}");
+            let r = net::request(&url, &[], None, LIST.0, LIST.1, &AtomicBool::new(false)).unwrap();
+            assert_eq!(r.status, 200, "{path}");
+            serde_json::from_slice(&r.body).unwrap()
+        };
+        let models = models(Kind::OpenRouter, &get("/models"));
+        assert!(!models.is_empty());
+        for m in &models {
+            let one = get(&format!("/models/{}/endpoints", m.id));
+            let providers = one["data"]["endpoints"].as_array().unwrap();
+            for p in providers {
+                for (what, price) in p["pricing"].as_object().unwrap() {
+                    let price = price.as_str().map_or(price.as_f64(), |v| v.parse().ok());
+                    assert_eq!(price, Some(0.), "{} {what}", m.id);
+                }
+            }
+            eprintln!("FREE: {} from {} providers", m.id, providers.len());
+        }
+        eprintln!("AUTO WOULD PICK: {}", crate::cheapest(&models).unwrap().id);
+    }
+    /// Signs in to OpenRouter with the key kept in memory only, then rewrites with each free model,
+    /// with one that's gone and with a paid one, and checks that the account was charged nothing.
+    #[test]
+    #[ignore = "Opens the browser to sign in to OpenRouter, then uses some of its free uses"]
+    fn live_openrouter() {
+        let cancel = &AtomicBool::new(false);
+        let open = |url: String| {
+            let _ = std::process::Command::new("/usr/bin/open")
+                .arg(url)
+                .status();
+        };
+        let key = crate::openrouter::key(&open, cancel).unwrap();
+        let c = Client::new(Kind::OpenRouter, &key, None);
+        let spent = || {
+            let d = &call(&c, "/key", None, LIST, cancel).unwrap()["data"];
+            (d["usage"].as_f64().unwrap(), d["limit"].clone())
+        };
+        let before = spent();
+        eprintln!("SPENT BEFORE: {}, KEY LIMIT: {}", before.0, before.1);
+        let account = read(&c, cancel).unwrap();
+        let mut ids: Vec<_> = account.models.iter().map(|m| m.id.clone()).collect();
+        eprintln!("SIGNED IN: {}, offered {ids:?}", account.label);
+        ids.extend([
+            "gone/model:free".into(),
+            "openai/gpt-6-luna".into(),
+            String::new(),
+        ]);
+        let instruction = wheelai_core::Preferences::default()
+            .instruction("grammar", "")
+            .unwrap();
+        let text = "Please dont cancel order #123. The deadline are Friday at 9:30 AM.";
+        let mut answered = 0;
+        for id in &ids {
+            let start = std::time::Instant::now();
+            let got = rewrite_with(&c, id, RULES, &instruction, text, cancel);
+            eprintln!("{id:?} {:.1?}: {got:?}", start.elapsed());
+            assert!(free::allowed().is_ok(), "{id} cost something");
+            answered += usize::from(got.is_ok());
+        }
+        // A model that can't be had is passed over for ones that can.
+        free::remember(vec!["gone/one:free".into(), "gone/two:free".into()]);
+        let got = rewrite_with(&c, "", RULES, &instruction, text, cancel);
+        eprintln!("AFTER ALL KNOWN ONES WENT: {got:?}");
+        let after = spent();
+        eprintln!("SPENT AFTER: {}", after.0);
+        assert_eq!(before.0, after.0);
+        // Costing nothing isn't enough: it has to work.
+        assert!(
+            got.is_ok() && answered * 2 > ids.len(),
+            "{answered} of {} answered",
+            ids.len()
         );
     }
 }

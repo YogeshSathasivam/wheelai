@@ -96,7 +96,10 @@ some text, run an action and undo it.
 3. Give it its own logo in `logos.rs`, whose top comment says where logos come from, and a preview
    row in `providers::preview`.
 4. Add it to the README, [SECURITY.md](SECURITY.md) and the bug report form's list of AIs.
-5. Test model filtering and reply parsing on recorded JSON, never with a real key in the
+5. Add its models' published prices to `prices.rs`: the cheapest one is the default. Look them up
+   again when a maker changes its prices or brings out a cheaper model. To see what your connected
+   AIs would pick, run `cargo test -p wheelai-ai live_defaults -- --ignored --nocapture`.
+6. Test model filtering and reply parsing on recorded JSON, never with a real key in the
    repository, then try it by hand with your own key.
 
 ## Commit messages and releases

@@ -57,6 +57,9 @@ impl State {
         if !matches!(self.link(kind), Link::Ready(_)) {
             self.links[kind.index()] = Link::Checking;
         }
+        if kind == Kind::OpenRouter {
+            self.free_read = ai::now()
+        }
         let h = self.handle();
         std::thread::spawn(move || {
             let link = match ai::account(kind, &AtomicBool::new(false)) {
@@ -115,6 +118,23 @@ impl State {
             .or_else(|| ai::cheapest(&a.models))
             .cloned()
     }
+    /// Whether WheelAI picks this AI's model: none was chosen, or the one that was isn't offered
+    /// any more, as when OpenRouter stops giving it away.
+    pub fn picks(&self, kind: Kind) -> bool {
+        let id = self.settings.model(kind.id());
+        match self.link(kind) {
+            Link::Ready(a) => !a.models.iter().any(|m| m.id == id),
+            _ => id.is_empty(),
+        }
+    }
+    /// Whether the free models were read over a day ago, by the clock on the wall: the computer
+    /// may have slept.
+    pub fn free_due(&self, now: u64) -> bool {
+        let kind = Kind::OpenRouter;
+        self.listed().contains(&kind)
+            && matches!(self.link(kind), Link::Ready(_))
+            && now.abs_diff(self.free_read) >= ai::DAY
+    }
     /// The model as an action asks for it: with faster answers only when they're switched on.
     fn asked(&self, kind: Kind) -> Option<Model> {
         let mut model = self.model(kind)?;
@@ -127,7 +147,7 @@ impl State {
     }
     /// What an action costs with this AI's model.
     pub fn billing(&self, kind: Kind) -> Billing {
-        kind.billing(&self.model(kind).map(|m| m.id).unwrap_or_default())
+        kind.billing()
     }
     /// Whether this AI is out of usage, or resting after a limit or a busy reply.
     pub fn tired(&self, kind: Kind) -> bool {
@@ -191,15 +211,25 @@ impl State {
         let Link::Ready(a) = self.link(kind) else {
             return;
         };
+        let auto = self.picks(kind);
         let current = self.settings.model(kind.id()).to_string();
+        // OpenRouter's are all free, so what each costs goes without saying.
+        let free = kind == Kind::OpenRouter;
+        let first = if free {
+            "Auto: always a free model"
+        } else {
+            "Cheapest available"
+        };
         let mut menu = PopupMenu::new()
-            .item(PopupItem::new("*cheapest", "Cheapest available").checked(current.is_empty()))
+            .item(PopupItem::new("*cheapest", first).checked(auto))
             .separator();
         for m in &a.models {
-            menu = menu.item(
-                PopupItem::new(m.id.clone(), format!("{} · {}", m.name, cost_word(m.cost)))
-                    .checked(m.id == current),
-            )
+            let name = if free {
+                m.name.clone()
+            } else {
+                format!("{} · {}", m.name, cost_word(m.cost))
+            };
+            menu = menu.item(PopupItem::new(m.id.clone(), name).checked(!auto && m.id == current))
         }
         let anchor = format!("model-{}", kind.id());
         tx.popup_menu(menu, anchor, move |s: &mut State, picked, _| {

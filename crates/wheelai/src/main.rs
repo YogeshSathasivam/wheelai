@@ -93,6 +93,8 @@ struct State {
     reorder: Option<reorder::Reorder>,
     /// How tall each AI's row on the AI page is, for dragging one past another.
     row_heights: [f32; ai::Kind::ALL.len()],
+    /// When OpenRouter's free models were last read, in Unix seconds.
+    free_read: u64,
     /// The action whose row in Your wheel the pointer is over.
     wheel_at: Option<String>,
     login: login::Login,
@@ -231,6 +233,7 @@ impl State {
             resting: [None; ai::Kind::ALL.len()],
             reorder: None,
             row_heights: [0.; ai::Kind::ALL.len()],
+            free_read: 0,
             wheel_at: None,
             key: providers::KeyEntry::default(),
             finding: vec![],

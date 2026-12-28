@@ -1,6 +1,8 @@
 //! Which of a provider's models WheelAI offers: the ones that can rewrite text with a JSON
 //! answer, read from the provider's own list, or a fixed list where the provider has none.
-use crate::{Kind, Model, cost};
+use super::free;
+use crate::prices::{level, price};
+use crate::{Kind, Model};
 use serde_json::Value;
 
 /// Whether this model can rewrite text with a strict JSON answer, by its id.
@@ -15,6 +17,7 @@ fn offered(kind: Kind, id: &str) -> bool {
                 && !has(&[
                     "embedding",
                     "image",
+                    "banana",
                     "tts",
                     "live",
                     "audio",
@@ -82,12 +85,13 @@ pub(super) fn strict(kind: Kind, id: &str) -> bool {
         _ => true,
     }
 }
-/// Workers AI models that keep to a JSON answer, best first, by the ids WheelAI keeps without
+/// Workers AI models that keep to a JSON answer, cheapest first, by the ids WheelAI keeps without
 /// their leading `@`.
 pub(super) const WORKERS: [(&str, &str); 4] = [
-    ("cf/meta/llama-3.3-70b-instruct-fp8-fast", "Llama 3.3 70B"),
     ("cf/meta/llama-3.1-8b-instruct", "Llama 3.1 8B"),
     ("cf/meta/llama-3-8b-instruct", "Llama 3 8B"),
+    ("cf/meta/llama-3.3-70b-instruct-fp8-fast", "Llama 3.3 70B"),
+    // Cloudflare publishes no price for this one.
     ("hf/nousresearch/hermes-2-pro-mistral-7b", "Hermes 2 Pro 7B"),
 ];
 /// The Workers AI models this account offers, from Cloudflare's model search. All of them when
@@ -141,46 +145,32 @@ pub(super) fn models(kind: Kind, list: &Value) -> Vec<Model> {
                 id: id.into(),
                 name: name.into(),
                 detail: String::new(),
-                cost: cost(id),
+                cost: level(price(id)),
                 efforts: vec![],
                 fast: false,
             };
-            let mut price = 0.;
+            let mut dollars = price(id);
             if kind == Kind::OpenRouter {
                 let text = |v: &Value| v.as_array().is_none_or(|a| a.iter().any(|x| x == "text"));
                 let params = m["supported_parameters"].as_array()?;
-                if !params.iter().any(|p| p == "structured_outputs")
+                // Paid models aren't offered, so none can be chosen by mistake.
+                if !free::is_free(m)
+                    || !params.iter().any(|p| p == "structured_outputs")
                     || !text(&m["architecture"]["input_modalities"])
                     || !text(&m["architecture"]["output_modalities"])
                 {
                     return None;
                 }
-                // Dollars per million tokens sent.
-                price = m["pricing"]["prompt"].as_str()?.parse::<f64>().ok()? * 1e6;
-                if price < 0. {
-                    return None;
-                }
-                model.cost = match price {
-                    p if p < 1. => 0,
-                    p if p < 5. => 1,
-                    p if p < 15. => 2,
-                    _ => 3,
-                };
-                model.detail = if id.ends_with(":free") {
-                    "Free".into()
-                } else {
-                    format!("${price:.2} per million tokens sent")
-                };
-            } else if kind == Kind::Groq {
-                model.cost = u8::from(id.contains("120b") || id.contains("70b"));
+                // All cost nothing; the tiny ones, which rewrite poorly, go last.
+                dollars = f64::from(u8::from(free::small(id)));
+                model.cost = 0;
+                model.detail = "Free".into();
             }
-            Some((price, model))
+            Some((dollars, model))
         })
         .collect();
-    // OpenRouter offers hundreds: free ones first, then the cheapest.
-    if kind == Kind::OpenRouter {
-        models.sort_by(|a, b| a.0.total_cmp(&b.0));
-    }
+    // The cheapest first, so it's the default and leads the menu.
+    models.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Mistral lists a model once under each of its names; one is enough.
     let mut seen = std::collections::HashSet::new();
     models.retain(|(_, m)| seen.insert(m.name.clone()));
@@ -221,22 +211,33 @@ mod tests {
         );
         let list = json!({"data": [
             {"id": "openai/gpt-oss-120b", "supported_parameters": ["structured_outputs"],
-             "pricing": {"prompt": "0.0000001"}},
+             "pricing": {"prompt": "0.0000001", "completion": "0.0000001"}},
             {"id": "qwen/qwen3.8-27b:free", "name": "Qwen 3.8 (free)",
              "supported_parameters": ["structured_outputs", "response_format"],
              "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
-             "pricing": {"prompt": "0"}},
+             "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "sao10k/l3-lunaris-8b", "supported_parameters": ["structured_outputs"],
+             "pricing": {"prompt": "0.00000004", "completion": "0.00000004"}},
+            {"id": "openai/gpt-6-luna", "supported_parameters": ["structured_outputs"],
+             "pricing": {"prompt": "0.0000002", "completion": "0.0000002"}},
             {"id": "x/image:free", "supported_parameters": ["structured_outputs"],
-             "architecture": {"output_modalities": ["image"]}, "pricing": {"prompt": "0"}},
+             "architecture": {"output_modalities": ["image"]}, "pricing": {"prompt": "0", "completion": "0"}},
             {"id": "x/loose", "supported_parameters": ["response_format"],
-             "pricing": {"prompt": "0"}}
+             "pricing": {"prompt": "0", "completion": "0"}}
         ]});
         let m = models(Kind::OpenRouter, &list);
         let ids: Vec<_> = m.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["qwen/qwen3.8-27b:free", "openai/gpt-oss-120b"]);
-        assert_eq!(m[0].detail, "Free");
-        assert_eq!(Kind::OpenRouter.billing(&m[0].id), crate::Billing::Free);
-        assert_eq!(crate::cheapest(&m).unwrap().id, "qwen/qwen3.8-27b:free");
+        // Only the free one, even beside paid ones that cost next to nothing.
+        assert_eq!(ids, ["qwen/qwen3.8-27b:free"]);
+        assert_eq!((m[0].detail.as_str(), m[0].cost), ("Free", 0));
+        assert_eq!(Kind::OpenRouter.billing(), crate::Billing::Free);
+        let free = |id: &str| {
+            json!({"id": id, "supported_parameters": ["structured_outputs"],
+                   "pricing": {"prompt": "0", "completion": "0"}})
+        };
+        let list = json!({"data": [free("x/tiny-1.7b:free"), free("x/large-70b:free")]});
+        let m = models(Kind::OpenRouter, &list);
+        assert_eq!(crate::cheapest(&m).unwrap().id, "x/large-70b:free");
         let list = json!({"data": [
             {"id": "mistral-small-latest", "name": "mistral-small-2506",
              "capabilities": {"completion_chat": true}},
@@ -260,6 +261,77 @@ mod tests {
         let list = json!({"data": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]});
         let m = models(Kind::DeepSeek, &list);
         assert_eq!(crate::cheapest(&m).unwrap().id, "deepseek-flash");
+    }
+    /// Every AI with a key starts with its cheapest model, wherever its maker lists it.
+    #[test]
+    fn the_default_is_the_cheapest() {
+        let default = |kind, ids: &[&str]| {
+            let data: Vec<_> = ids.iter().map(|id| json!({"id": id})).collect();
+            let m = models(kind, &json!({"data": data}));
+            crate::cheapest(&m).unwrap().id.clone()
+        };
+        for (kind, ids, cheapest) in [
+            (
+                Kind::OpenAi,
+                &["gpt-6.3-astra", "gpt-5.6-luna", "gpt-4o-mini", "gpt-6-luna"][..],
+                "gpt-6-luna",
+            ),
+            (
+                Kind::Anthropic,
+                &[
+                    "claude-opus-5-6",
+                    "claude-haiku-4-5-20251001",
+                    "claude-haiku-5-5",
+                ],
+                "claude-haiku-5-5",
+            ),
+            (
+                Kind::Gemini,
+                &[
+                    "models/gemini-3.1-pro-preview",
+                    "models/gemini-nano-banana-3",
+                    "models/gemini-helium",
+                    "models/gemini-3.5-flash-lite",
+                    "models/gemini-2.5-flash-lite",
+                ],
+                "gemini-2.5-flash-lite",
+            ),
+            (
+                Kind::Groq,
+                &[
+                    "llama-3.1-8b-instant",
+                    "openai/gpt-oss-120b",
+                    "openai/gpt-oss-20b",
+                ],
+                "openai/gpt-oss-20b",
+            ),
+            (
+                Kind::Mistral,
+                &[
+                    "mistral-large-latest",
+                    "mistral-small-latest",
+                    "mistral-5-nano",
+                    "ministral-3b-2512",
+                ],
+                "ministral-3b-2512",
+            ),
+            (
+                Kind::DeepSeek,
+                &["deepseek-v4-pro", "deepseek-flash"],
+                "deepseek-flash",
+            ),
+            (Kind::Xai, &["grok-4.7", "grok-4.5", "grok-4.3"], "grok-4.3"),
+            (
+                Kind::Compatible,
+                &["Org/Model-7B", "gpt-6-luna"],
+                "gpt-6-luna",
+            ),
+        ] {
+            assert_eq!(default(kind, ids), cheapest, "{kind:?}");
+        }
+        let all = models(Kind::Cloudflare, &json!({"result": []}));
+        let cheapest = &crate::cheapest(&all).unwrap().id;
+        assert_eq!(cheapest, "cf/meta/llama-3.1-8b-instruct");
     }
     #[test]
     fn services_list_their_own() {

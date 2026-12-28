@@ -55,7 +55,8 @@ subscription.
 - **Works where you write.** Native text fields, browsers and apps built on Chromium, such as
   Teams, Slack and Claude.
 - **Choose your AIs and models.** List the AIs you have in the order to try them (drag a row by its
-  handle, or use the arrow keys), each with the cheapest model by default. When the first is
+  handle, or use the arrow keys), each with its cheapest model unless you
+  pick another. When the first is
   offline, signed out, busy or out of usage, the next one runs the action. **Use free options
   first**, on unless you switch it off, tries plans and free AIs before paid ones.
 - **Insights.** See the time WheelAI saved you, how many actions ran and words it rewrote, your
@@ -87,7 +88,8 @@ Then:
    adds the ones that are free or on your plan. If there are none, add one on the **AI** page. Any
    one of these works:
    - **No plan, nothing to install:** sign in to [OpenRouter](https://openrouter.ai) with a free
-     account and use its free models (about 50 uses a day).
+     account and use its free models (about 50 uses a day). WheelAI never uses its
+     paid ones, and reads which are free again every day.
    - **Your plan:** the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`, with a
      ChatGPT plan), the [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`,
      Copilot Free included) or the [Google Antigravity CLI](https://antigravity.google/docs/cli)
@@ -188,9 +190,8 @@ command to copy and picks the app up as soon as it's there. Under
 per use. Each says what it costs and who sees your text before you add it. Search by name,
 company or "free", and **Check this computer** looks for installed AIs again. You can remove any
 AI, even the last one. When your Codex model offers it, **Faster Codex** asks for sooner answers,
-which use more of your ChatGPT plan; it's off until you turn it on. An AI that
-is out of uses says when it's back, and the one running actions in its place reads
-**Standing in**.
+which use more of your ChatGPT plan; it's off until you turn it on. An AI that is
+out of uses says when it's back, and the one running actions in its place reads **Standing in**.
 
 After that, Home greets you and shows a new tip each time you open it.
 
@@ -236,6 +237,8 @@ remove the old WheelAI from the Accessibility list, then click **Allow…** and 
   **Count which apps** to keep app names out (and forget those already counted), or switch
   counting off or clear it on that page.
 - Every AI runs without tools, web search or access to your files.
+- OpenRouter can't run up a bill through WheelAI: only models it gives away are used, each request
+  says it may cost nothing, and the key WheelAI asks for is limited to one cent.
 - Keys, the OpenRouter sign-in and the addresses you give for Azure, Cloudflare or Other are kept
   in the macOS Keychain or Windows Credential Manager, sent only to their own AI, and deleted when
   you remove that AI or reset WheelAI.

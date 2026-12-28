@@ -155,6 +155,10 @@ impl State {
             return;
         }
         self.rechecked = Instant::now();
+        // What OpenRouter gives away changes, so its free models are read again every day.
+        if self.free_due(ai::now()) {
+            self.refresh(Kind::OpenRouter)
+        }
         let retry = self.retried.elapsed() >= Duration::from_secs(30);
         if retry {
             self.retried = Instant::now();

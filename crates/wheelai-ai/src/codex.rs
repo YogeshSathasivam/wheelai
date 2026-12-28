@@ -150,7 +150,7 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
         Some(_) => "Signed in".into(),
         None => return Err(Why::SignedOut.say("Sign in to Codex")),
     };
-    let models: Vec<Model> = models["result"]["data"]
+    let mut models: Vec<Model> = models["result"]["data"]
         .as_array()
         .ok_or(Why::Broken.say("Cannot read Codex models"))?
         .iter()
@@ -161,7 +161,7 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
                 id: id.into(),
                 name: m["displayName"].as_str().unwrap_or(id).into(),
                 detail: m["description"].as_str().unwrap_or_default().into(),
-                cost: cost(id),
+                cost: level(price(id)),
                 efforts: m["supportedReasoningEfforts"]
                     .as_array()
                     .into_iter()
@@ -177,6 +177,7 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
     if models.is_empty() {
         return Err(Why::Broken.say("No Codex models available"));
     }
+    models.sort_by(|a, b| price(&a.id).total_cmp(&price(&b.id)));
     let rate = &limits["result"]["rateLimits"];
     let window = |w: &Value| {
         w["usedPercent"].as_f64().map(|u| Usage {
@@ -442,14 +443,14 @@ mod tests {
         let a = catalog(&who, &models, &limits).unwrap();
         assert_eq!(a.label, "ChatGPT Plus");
         let ids: Vec<_> = a.models.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["gpt-6.3-astra", "gpt-6-luna"]);
+        assert_eq!(ids, ["gpt-6-luna", "gpt-6.3-astra"]);
         assert_eq!(cheapest(&a.models).unwrap().id, "gpt-6-luna");
-        assert!(a.models[0].fast && !a.models[1].fast);
+        assert!(!a.models[0].fast && a.models[1].fast);
         assert_eq!(
             a.usage,
             Some(Usage {
                 used: 34,
-                resets_at: Some(100)
+                resets_at: Some(100),
             })
         );
         let out = json!({"result": {"account": null}});
@@ -466,7 +467,7 @@ mod tests {
             a.usage,
             Some(Usage {
                 used: 100,
-                resets_at: Some(900)
+                resets_at: Some(900),
             })
         );
     }

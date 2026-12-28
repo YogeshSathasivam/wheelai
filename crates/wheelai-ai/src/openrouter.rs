@@ -12,6 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The spending limit the sign-in page suggests for WheelAI's key, in dollars: the least it takes.
+/// Free models don't use any of it, so a cent is all that could ever be spent.
+const LIMIT: &str = "0.01";
 const FAILED: Fault = Why::Unfinished.say("OpenRouter sign-in didn't finish. Try again.");
 
 /// Unpadded base64url, as PKCE wants it.
@@ -96,9 +99,16 @@ fn serve(mut s: TcpStream, path: &str) -> Option<String> {
     );
     found
 }
-/// Opens OpenRouter's sign-in with `open` and waits up to five minutes for the browser to come
-/// back. The key it returns is saved to the key safe.
+/// Signs in and saves the key to the key safe.
 pub fn sign_in(open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
+    let key = key(open, cancel)?;
+    keys::save(Kind::OpenRouter.id(), &key)?;
+    crate::api::free::allow();
+    Ok(())
+}
+/// Opens OpenRouter's sign-in with `open` and waits up to five minutes for the browser to come
+/// back with a key.
+pub(crate) fn key(open: &dyn Fn(String), cancel: &AtomicBool) -> Check<String> {
     let verifier = random(32)?;
     let challenge = base64url(&Sha256::digest(verifier.as_bytes()));
     // An unguessable path stands in for OAuth's `state`: other requests get a 404.
@@ -116,7 +126,7 @@ pub fn sign_in(open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
     .collect();
     let callback = format!("http://localhost:{port}/{path}");
     open(format!(
-        "https://openrouter.ai/auth?callback_url={}&code_challenge={challenge}&code_challenge_method=S256",
+        "https://openrouter.ai/auth?callback_url={}&code_challenge={challenge}&code_challenge_method=S256&key_label=WheelAI&limit={LIMIT}",
         encode(&callback)
     ));
     let deadline = Instant::now() + Duration::from_secs(300);
@@ -151,12 +161,11 @@ pub fn sign_in(open: &dyn Fn(String), cancel: &AtomicBool) -> Check<()> {
         }
         r => r?,
     };
-    let key = (r.status == 200)
+    (r.status == 200)
         .then(|| serde_json::from_slice::<Value>(&r.body).ok())
         .flatten()
         .and_then(|v| v["key"].as_str().map(str::to_string))
-        .ok_or(FAILED)?;
-    keys::save(Kind::OpenRouter.id(), &key)
+        .ok_or(FAILED)
 }
 
 #[cfg(test)]
