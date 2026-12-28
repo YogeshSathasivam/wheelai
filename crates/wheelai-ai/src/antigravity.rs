@@ -131,7 +131,6 @@ fn catalog(reply: &Value) -> Check<Account> {
             detail: String::new(),
             cost: level(price(id)),
             efforts: vec![],
-            fast: false,
         })
     }
     if models.is_empty() {

@@ -534,7 +534,6 @@ pub fn preview(s: &mut State, at: Step) {
                 detail: "Free".into(),
                 cost: 0,
                 efforts: vec![],
-                fast: false,
             }],
             usage: None,
         });

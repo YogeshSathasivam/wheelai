@@ -618,3 +618,18 @@ fn a_broken_link_is_refused_and_kept() {
     assert!(link.is_symlink());
     assert_eq!(read_capped(&d.path().join("nothing")), Ok(None));
 }
+#[test]
+fn files_that_asked_codex_to_hurry_still_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("preferences.json");
+    let json = serde_json::to_string(&Preferences::default()).unwrap();
+    std::fs::write(&file, json.replacen('{', r#"{"fast_codex": true,"#, 1)).unwrap();
+    let p = Preferences::load(&file).unwrap();
+    assert!(p == Preferences::default());
+    p.save(&file).unwrap();
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("fast_codex")
+    );
+}

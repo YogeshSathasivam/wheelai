@@ -168,9 +168,6 @@ fn catalog(account: &Value, models: &Value, limits: &Value) -> Check<Account> {
                     .flatten()
                     .filter_map(|e| e["reasoningEffort"].as_str().map(Into::into))
                     .collect(),
-                fast: m["additionalSpeedTiers"]
-                    .as_array()
-                    .is_some_and(|tiers| tiers.iter().any(|t| t == "fast")),
             })
         })
         .collect();
@@ -316,9 +313,6 @@ pub fn rewrite(model: &Model, prompt: &str, cancel: &AtomicBool) -> Check<String
         "-c",
         &effort,
     ]);
-    if model.fast {
-        args.extend(["-c", "service_tier=\"fast\""])
-    }
     args.extend(["--output-schema", "response.json", "--json", "-"]);
     let raw = Session::new(&p.executable, 45, cancel)?.ask(dir, &args, prompt, ended)?;
     parse(&raw)
@@ -433,7 +427,7 @@ mod tests {
     fn account_catalog() {
         let who = json!({"result": {"account": {"type": "chatgpt", "planType": "plus"}}});
         let models = json!({"result": {"data": [
-            {"id": "gpt-6.3-astra", "displayName": "GPT-6.3-Astra", "description": "Capable", "hidden": false, "additionalSpeedTiers": ["fast"], "supportedReasoningEfforts": [{"reasoningEffort": "low"}]},
+            {"id": "gpt-6.3-astra", "displayName": "GPT-6.3-Astra", "description": "Capable", "hidden": false, "supportedReasoningEfforts": [{"reasoningEffort": "low"}]},
             {"id": "gpt-reserve", "displayName": "Hidden", "description": "", "hidden": true},
             {"id": "Bad Id", "displayName": "Bad", "description": "", "hidden": false},
             {"id": "gpt-6-luna", "displayName": "GPT-6-Luna", "description": "Fast", "hidden": false}
@@ -445,7 +439,6 @@ mod tests {
         let ids: Vec<_> = a.models.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["gpt-6-luna", "gpt-6.3-astra"]);
         assert_eq!(cheapest(&a.models).unwrap().id, "gpt-6-luna");
-        assert!(!a.models[0].fast && a.models[1].fast);
         assert_eq!(
             a.usage,
             Some(Usage {

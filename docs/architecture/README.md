@@ -99,9 +99,7 @@ hands the action to the next AI.
   `features list` and switches off everything enabled, so features a later release adds are off
   too; tools and web search are off. Of `exec --json`'s events it skips notices, reasoning,
   streamed updates and commentary, takes one final answer, and refuses any tool. The answer is used
-  as soon as the turn ends (`Session::ask`), while Codex closes by itself. **Faster Codex**
-  (`Preferences::fast_codex`, off by default) adds `service_tier="fast"` when the account's
-  model lists that tier.
+  as soon as the turn ends (`Session::ask`), while Codex closes by itself.
 - **Copilot:** the `copilot` CLI with no tools, MCP servers or custom instructions, run as a
   recipe on the shared ACP engine (below). On Copilot Free, which lists no models, actions run
   with Auto.

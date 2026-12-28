@@ -112,7 +112,6 @@ fn workers(list: &Value) -> Vec<Model> {
             detail: "Free daily allowance".into(),
             cost: 0,
             efforts: vec![],
-            fast: false,
         })
         .collect()
 }
@@ -147,7 +146,6 @@ pub(super) fn models(kind: Kind, list: &Value) -> Vec<Model> {
                 detail: String::new(),
                 cost: level(price(id)),
                 efforts: vec![],
-                fast: false,
             };
             let mut dollars = price(id);
             if kind == Kind::OpenRouter {

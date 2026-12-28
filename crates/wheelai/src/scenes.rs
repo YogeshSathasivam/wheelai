@@ -148,7 +148,6 @@ pub const SCENES: &[Scene] = &[
             detail: String::new(),
             cost: 0,
             efforts: vec![],
-            fast: false,
         };
         s.links[ai::Kind::AnthropicSignIn.index()] =
             providers::Link::Failed(ai::Why::SignedOut.say("Sign in to Anthropic"));

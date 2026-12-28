@@ -105,9 +105,10 @@ pub struct Preferences {
     /// it on, once: switching it off is written down and stays.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub free_first: bool,
-    /// Ask Codex for its faster answers, which use more of the ChatGPT plan.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub fast_codex: bool,
+    /// Files saved while WheelAI could ask Codex for faster answers may name this. It's read so
+    /// they still open, then forgotten.
+    #[serde(default, skip_serializing)]
+    fast_codex: Option<bool>,
     /// Files from before the ordered list name one AI, a model for each of the two, and
     /// whether the other is a backup. They're read into `ais` on load and not written again.
     #[serde(default, skip_serializing)]
@@ -253,7 +254,7 @@ impl Default for Preferences {
             ais: vec![],
             find_ais: true,
             free_first: true,
-            fast_codex: false,
+            fast_codex: None,
             provider: None,
             codex_model: None,
             copilot_model: None,
@@ -515,6 +516,7 @@ impl Preferences {
     /// only the list.
     fn upgrade(&mut self, listed: bool) -> Check<()> {
         let provider = self.provider.take();
+        self.fast_codex = None;
         let codex = self.codex_model.take().unwrap_or_default();
         let copilot = self.copilot_model.take().unwrap_or_default();
         let fallback = self.fallback.take().unwrap_or(true);

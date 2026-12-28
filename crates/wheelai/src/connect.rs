@@ -177,7 +177,7 @@ impl State {
         if self.tested(kind) == Some(Tested::Running) {
             return;
         }
-        let Some(model) = self.asked(kind) else {
+        let Some(model) = self.model(kind) else {
             return self.refresh(kind);
         };
         self.set_tested(kind, Some(Tested::Running));

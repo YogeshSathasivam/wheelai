@@ -123,16 +123,6 @@ impl State {
             && matches!(self.link(kind), Link::Ready(_))
             && now.abs_diff(self.free_read) >= ai::DAY
     }
-    /// The model as an action asks for it: with faster answers only when they're switched on.
-    pub fn asked(&self, kind: Kind) -> Option<Model> {
-        let mut model = self.model(kind)?;
-        model.fast &= kind == Kind::Codex && self.settings.fast_codex;
-        Some(model)
-    }
-    /// Whether Codex is on the list with a model that offers faster answers.
-    pub fn can_hurry(&self) -> bool {
-        self.listed().contains(&Kind::Codex) && self.model(Kind::Codex).is_some_and(|m| m.fast)
-    }
     /// What an action costs with this AI's model.
     pub fn billing(&self, kind: Kind) -> Billing {
         kind.billing()
@@ -161,7 +151,7 @@ impl State {
         kinds.sort_by_key(|k| self.tired(*k));
         let mut route: Vec<_> = kinds
             .into_iter()
-            .filter_map(|k| self.asked(k).map(|m| (k, m)))
+            .filter_map(|k| self.model(k).map(|m| (k, m)))
             .collect();
         if route.iter().any(|(k, _)| !self.tired(*k)) {
             route.retain(|(k, _)| !self.tired(*k))
@@ -408,7 +398,6 @@ pub fn preview(s: &mut State) {
         detail: String::new(),
         cost,
         efforts: vec![],
-        fast: false,
     };
     for kind in Kind::ALL {
         // A scene may have set an AI already; the startup refresh keeps it.
@@ -420,10 +409,7 @@ pub fn preview(s: &mut State) {
                 label: "ChatGPT Plus".into(),
                 models: vec![
                     model("gpt-6.3-astra", "GPT-6.3-Astra", 3),
-                    Model {
-                        fast: true,
-                        ..model("gpt-6-luna", "GPT-6-Luna", 0)
-                    },
+                    model("gpt-6-luna", "GPT-6-Luna", 0),
                 ],
                 usage: Some(ai::Usage {
                     used: 66,

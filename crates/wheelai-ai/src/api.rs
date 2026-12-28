@@ -324,7 +324,6 @@ fn read(c: &Client, cancel: &AtomicBool) -> Check<Account> {
             detail: String::new(),
             cost: level(price(id)),
             efforts: vec![],
-            fast: false,
         }],
         None => models(wire(kind), &list),
     };

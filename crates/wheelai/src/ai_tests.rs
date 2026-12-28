@@ -11,7 +11,6 @@ pub(crate) fn ready(model: &str, usage: Option<ai::Usage>) -> providers::Link {
             detail: String::new(),
             cost: 0,
             efforts: vec![],
-            fast: false,
         }],
         usage,
     })
@@ -49,22 +48,6 @@ fn tired_ais_wait_while_another_can_run() {
     };
     s.links[Codex.index()] = ready("gpt-6-luna", Some(reset));
     assert_eq!(kinds(&s), [Codex]);
-}
-#[test]
-fn codex_hurries_only_when_asked_to() {
-    let (mut s, _dir) = scratch_state();
-    s.settings.ais = vec![wheelai_core::Ai::new(ai::Kind::Codex.id())];
-    s.links[ai::Kind::Codex.index()] = ready("gpt-6-luna", None);
-    let asks = |s: &State| s.route().unwrap()[0].1.fast;
-    // A model that offers no faster answers is never asked for them.
-    s.settings.fast_codex = true;
-    assert!(!s.can_hurry() && !asks(&s));
-    if let providers::Link::Ready(a) = &mut s.links[ai::Kind::Codex.index()] {
-        a.models[0].fast = true
-    }
-    assert!(s.can_hurry() && asks(&s));
-    s.settings.fast_codex = false;
-    assert!(s.can_hurry() && !asks(&s));
 }
 #[test]
 fn the_anthropic_sign_in_stands_beside_the_key_and_leaves_it_alone() {

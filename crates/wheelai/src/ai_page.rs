@@ -330,7 +330,7 @@ pub fn page(s: &State, p: Paint) -> Page {
     } else {
         (button(p, "Check again", State::refresh_all).h(24.), rows)
     };
-    let mut order = vec![item(
+    let order = item(
         p,
         "Use free options first",
         "Try AIs covered by your plan or free before ones charged per use.",
@@ -340,17 +340,7 @@ pub fn page(s: &State, p: Paint) -> Page {
             s.settings.free_first,
             |s: &mut State| s.change(|p| p.free_first = !p.free_first),
         ),
-    )];
-    if s.can_hurry() {
-        order.push(item(
-            p,
-            "Faster Codex",
-            "Codex answers sooner, but each action uses more of your ChatGPT plan.",
-            switch(p, "Faster Codex", s.settings.fast_codex, |s: &mut State| {
-                s.change(|p| p.fast_codex = !p.fast_codex)
-            }),
-        ))
-    }
+    );
     Page::new()
         .children(crate::guide::back(s, p))
         .child(note(
@@ -370,7 +360,7 @@ pub fn page(s: &State, p: Paint) -> Page {
                 )
                 .child(group(p, "list", "", rows)),
         )
-        .child(group(p, "order", "", order))
+        .child(group(p, "order", "", [order]))
         .children(crate::add_ai::section(s, p))
 }
 

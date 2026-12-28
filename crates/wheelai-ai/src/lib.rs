@@ -77,9 +77,6 @@ pub struct Model {
     pub cost: u8,
     /// Reasoning levels the model accepts, when the provider says.
     pub efforts: Vec<String>,
-    /// Whether it can answer sooner for more of the plan's usage: offered, in an account's list,
-    /// and asked for, in a rewrite.
-    pub fast: bool,
 }
 /// How much of the current usage window is spent.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -342,7 +339,6 @@ mod tests {
             detail: String::new(),
             cost,
             efforts: vec![],
-            fast: false,
         }
     }
     #[test]

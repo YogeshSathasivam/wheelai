@@ -191,8 +191,7 @@ command to copy and picks the app up as soon as it's there. Under
 **Add an AI**, those with free limits come first, then the ones on a plan, then those that charge
 per use. Each says what it costs and who sees your text before you add it. Search by name,
 company or "free", and **Check this computer** looks for installed AIs again. You can remove any
-AI, even the last one. When your Codex model offers it, **Faster Codex** asks for sooner answers,
-which use more of your ChatGPT plan; it's off until you turn it on. An AI that is
+AI, even the last one. An AI that is
 out of uses says when it's back, and the one running actions in its place reads **Standing in**.
 
 After that, Home greets you and shows a new tip each time you open it.
